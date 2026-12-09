@@ -18,6 +18,8 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: { baseURL, trace: 'retain-on-failure' },
+  // Without BASE_URL, test the local stack (seeded with `npm run seed`); reuse a dev server already up.
+  webServer: process.env.BASE_URL ? undefined : { command: 'npm run dev', url: `${baseURL}/live/state.json`, reuseExistingServer: true, timeout: 120_000 },
   projects: engines.flatMap((e) =>
     sizes.map((s) => ({
       name: `${e}-${s.name}`,

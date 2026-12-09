@@ -23,7 +23,8 @@
     "collect": "node collector/collect.ts --outbox raw/in-the-loop --key-file apps/ingest/.dev.vars",
     "dev:live": "node tools/dev-live.ts",
     "types:workers": "cd apps/site && wrangler types >/dev/null && cd ../ingest && wrangler types >/dev/null",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "trace": "node tools/trace-table.ts"
   },
   "engines": {
     "node": ">=24"

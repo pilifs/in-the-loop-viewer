@@ -25,6 +25,8 @@ jobs:
         run: npm test
       - name: Dependency rules
         run: npm run deps:check
+      - name: Trace table (every raw field reaches a view; docs/trace-table.md is current)
+        run: node tools/trace-table.ts --check && git diff --exit-code docs/trace-table.md
       - name: Copy is written (a release compile fails on any [bracketed placeholder])
         run: node tools/project-local.ts --strict
       - run: npm run -w @loop/site build

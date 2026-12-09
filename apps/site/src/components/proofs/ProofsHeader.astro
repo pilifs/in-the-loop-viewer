@@ -44,8 +44,8 @@ const sort = Astro.url.searchParams.get('sort') ?? 'reviewed';
       </div>
     )}
     <span class="label count">{countLabel(view, shown)}{view === 'proofs' ? ' · NEWEST FIRST' : ''}</span>
-    <button class:list={['filters-btn', { on: n > 0 }]} popovertarget="filters" aria-haspopup="dialog" aria-label={n ? `Filters, ${n} applied` : 'Filters'}>
-      <Icon name="filter" size={16} />Filters{n > 0 && <span class="badge">{n}</span>}
+    <button class:list={['filters-btn', { on: n > 0 }]} popovertarget="filters" aria-haspopup="dialog">
+      <Icon name="filter" size={16} />Filters{n > 0 && <span class="badge">{n}</span>}{n > 0 && <span class="sr-only"> applied</span>}
     </button>
   </div>
   <FilterPanel d={d} view={view} />

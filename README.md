@@ -101,7 +101,7 @@ the compiler); only `tools/ad-hoc-pull` mentions the in-the-loop checkout; `hand
   rows show both spellings. Normalize in the publisher or the adapter.
 - **The running session in snapshot 0 has no log sample**, because it has no trace folder yet.
 - **The Factory page's "Agents at once" and "Machine" rows** show only once those copy keys exist.
-- **Playwright has run on Chromium only** (38 passing). WebKit, Firefox, screenshot comparison against
+- **Playwright has run on Chromium only** (42 passing; Lighthouse accessibility and best practices score 100 locally). WebKit, Firefox, screenshot comparison against
   the artboards, and Lighthouse CI are configured for `release.yml` but have not run.
 - **Pages are 8–17 KB of HTML gzipped**, within the 25 KB budget, except a Live page with a selected
   agent (about 30 KB, from the 200 inline log rows). Lower the inline count or fold more rows if that

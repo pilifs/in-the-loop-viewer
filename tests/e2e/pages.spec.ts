@@ -1,14 +1,15 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-const PAGES = ['/', '/live', '/proofs', '/proofs/projects', '/issues', '/factory', '/trends', '/queue', '/about'];
+const PAGES = ['/', '/live', '/proofs', '/proofs?source=open-source&outcome=refuted', '/proofs/projects', '/issues', '/issues/RC-06f827b619', '/factory', '/trends', '/queue', '/about'];
 
 for (const path of PAGES) {
   test(`${path} renders, has one h1 or a named main, and passes axe`, async ({ page }) => {
     const res = await page.goto(path);
     expect(res?.status()).toBe(200);
     await expect(page.locator('main#main')).toBeVisible();
-    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    // label-content-name-mismatch (WCAG 2.5.3, Label in Name) is experimental in axe, so name it.
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'experimental']).analyze();
     expect(results.violations.map((v) => `${v.id}: ${v.nodes.length} × ${v.help}`)).toEqual([]);
   });
 }

@@ -6,8 +6,8 @@ const { fresh, asOf, poll } = Astro.props;
 const text = fresh === 'live' ? 'LIVE' : fresh === 'reconnecting' ? 'RECONNECTING…' : fresh === 'paused' ? 'LIVE UPDATES PAUSED' : 'LIVE';
 ---
 <live-state poll={poll} asof={asOf ?? ''} fresh={fresh}>
-  <a class="chip-live" href="/live" aria-label="Live: see what the factory is doing now" data-fresh={fresh}>
-    <span class="dot"></span><span data-ago>{text}</span>
+  <a class="chip-live" href="/live" data-fresh={fresh}>
+    <span class="dot"></span><span data-ago>{text}</span><span class="sr-only">: see what the factory is doing now</span>
   </a>
 </live-state>
 <script>

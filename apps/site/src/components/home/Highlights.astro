@@ -12,7 +12,8 @@ const { slides } = Astro.props;
   <highlight-carousel class="hl" interval="6000">
     <div class="hl-track" role="region" aria-roledescription="carousel" aria-label="Highlights" tabindex="0">
       {slides.map((s, i) => (
-        <a class="hl-slide" href={s.href} aria-roledescription="slide" aria-label={`${i + 1} of ${slides.length}: ${s.label}`}>
+        <a class="hl-slide" href={s.href} aria-roledescription="slide">
+          <span class="sr-only">{`${i + 1} of ${slides.length}: `}</span>
           <span class="hl-num">{int(s.num)}</span>
           <span class="hl-body">
             <span class="hl-label">{s.label}</span>

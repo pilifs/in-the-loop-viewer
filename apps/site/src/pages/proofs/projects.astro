@@ -37,7 +37,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
         <tbody>
           {rows.map((r) => (
             <tr class:list={{ hl: r.key === d.f.project }}>
-              <td><a class="pj" href={href('/proofs', {}, { project: r.key })} aria-label={`See ${r.name} changes in All`}><b>{r.name}</b><span class="sub">{r.src === 'syn' ? 'synthetic' : r.owner}</span></a></td>
+              <td><a class="pj" href={href('/proofs', {}, { project: r.key })} ><b>{r.name}</b><span class="sub">{r.src === 'syn' ? 'synthetic' : r.owner}</span><span class="sr-only">: see its changes in All</span></a></td>
               <td class="num">{int(r.changes)}</td>
               <td class="num">{int(r.claims)}</td>
               <td><MixBar o={r.outcomes} /></td>

@@ -17,7 +17,7 @@ const cur = (s: string) => (s === section ? 'page' : undefined);
 <dialog id="menu" class="sheet" aria-label="Menu" closedby="any">
   <nav class="sheet-nav" aria-label="Sections">
     <a href="/" aria-current={cur('home')}>Home</a>
-    <a href="/live" aria-current={cur('live')}>Live{liveLabel && <span class="meta live-part"><span class:list={['dot', { on: c.fresh === 'live' }]}></span>{liveLabel}</span>}</a>
+    <a href="/live" aria-current={cur('live')}>Live{liveLabel && <span class="meta live-part"><span class="dot"></span>{liveLabel}</span>}</a>
     <a href="/issues" aria-current={cur('issues')}>Issues found{n.issues > 0 && <span class="meta blue">{int(n.issues)}</span>}</a>
     <a href="/proofs" aria-current={cur('proofs')}>Proofs<span class="meta">{int(n.mergedPrs)} PRS</span></a>
     <a href="/factory" aria-current={cur('factory')}>Factory<span class="meta">{compact(n.tokensIn)} TOKENS</span></a>

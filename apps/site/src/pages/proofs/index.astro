@@ -1,0 +1,97 @@
+---
+/** Proofs · All: every verified change, newest first, filtered from the URL. */
+import Base from '../../layouts/Base.astro';
+import ProofsHeader from '../../components/proofs/ProofsHeader.astro';
+import Legend from '../../components/proofs/Legend.astro';
+import MixBar from '../../components/proofs/MixBar.astro';
+import Empty from '../../components/proofs/Empty.astro';
+import { loadProofs } from '../../lib/proofs.ts';
+import { current } from '../../lib/filters.ts';
+import { href } from '../../lib/canonical.ts';
+import { dayMonth, int } from '../../lib/format.ts';
+import { POLICIES } from '../../lib/cache.ts';
+
+const d = await loadProofs(Astro.locals.tenant, 'proofs', Astro.url);
+const list = d.rows.proofs;
+const rows = list.slice(0, d.limit);
+const totals: Record<string, number> = { established: 0, observed: 0, refuted: 0, open: 0 };
+for (const r of list) for (const k of Object.keys(totals)) totals[k]! += r.outcomes[k] ?? 0;
+const left = list.length - rows.length;
+const more = left > 0 ? href('/proofs', current(Astro.url), { show: String(rows.length + 20) }) + `#r${rows.length + 1}` : null;
+const claims = (o: Record<string, number>) => (o.established ?? 0) + (o.observed ?? 0) + (o.refuted ?? 0) + (o.open ?? 0);
+const mix = (o: Record<string, number>, missed: boolean) => {
+  const parts = [];
+  if (o.established) parts.push(`${o.established} established`);
+  if (o.observed) parts.push(`${o.observed} observed`);
+  if (o.refuted) parts.push(`${o.refuted} refuted`);
+  if (o.open) parts.push(`${o.open} left open`);
+  return (parts.join(' · ') || 'No claims yet') + (missed ? ' · existing tests missed it' : '');
+};
+Astro.locals.cache = POLICIES.page;
+Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
+---
+<Base c={d.c} section="proofs" title="Proofs" description={d.c.t('proofs.intro')} og="/og/proofs.png">
+  <ProofsHeader d={d} view="proofs" label="PROOFS" title="Proofs" intro={d.c.t('proofs.intro')} />
+  <Legend totals={totals} t={d.c.t} />
+  {list.length === 0 ? <Empty what="changes" clear="/proofs" /> : (
+    <>
+      <div class="table-scroll desk-only">
+        <table class="data proofs">
+          <caption class="sr-only">Verified changes, newest first</caption>
+          <thead><tr><th scope="col">Project and change</th><th scope="col">What was verified</th><th scope="col">Claims</th><th scope="col" class="num">Total</th><th scope="col" class="num">Refuted</th><th scope="col" class="num">Issues</th><th scope="col" class="num">Verified</th></tr></thead>
+          <tbody class="long-list">
+            {rows.map((r, i) => (
+              <tr id={`r${i + 1}`}>
+                <td><div class="pc"><a class="rowlink" href={r.href}><b>{r.name} {r.ref}</b></a><span class="sub">{r.src === 'syn' ? 'synthetic' : r.owner}</span></div></td>
+                <td class="what"><span class="clamp">{r.title}</span></td>
+                <td><MixBar o={r.outcomes} /><span class="sr-only">{mix(r.outcomes, r.missed)}</span></td>
+                <td class="num">{claims(r.outcomes)}</td>
+                <td class:list={['num', { ref: (r.outcomes.refuted ?? 0) > 0 }]}>{r.outcomes.refuted ?? 0}</td>
+                <td class="num">{r.issues > 0 ? <span class="iss">{r.issues}</span> : <span class="none">—</span>}</td>
+                <td class="num muted">{r.date ? dayMonth(r.date) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ol class="cards phone-only">
+        {rows.map((r, i) => (
+          <li id={`r${i + 1}`}>
+            <a href={r.href}>
+              <span class="tag label">{r.src === 'syn' ? 'SYNTHETIC · ' : ''}{r.name.toUpperCase()} {r.ref}{r.date ? ` · ${dayMonth(r.date).toUpperCase()}` : ''}{r.issues > 0 && <span class="iss"> · {r.issues} {r.issues === 1 ? 'ISSUE' : 'ISSUES'}</span>}</span>
+              <span class="t">{r.title}</span>
+              <MixBar o={r.outcomes} />
+              <span class="small">{mix(r.outcomes, r.missed)}</span>
+            </a>
+          </li>
+        ))}
+      </ol>
+    </>
+  )}
+  {more && <a class="btn more" href={more}>Show {Math.min(20, left)} more of {int(left)}</a>}
+  <p class="note foot-note">{d.c.t('proofs.footnote')}</p>
+</Base>
+<style>
+  .proofs { min-width: 980px; table-layout: fixed; }
+  .proofs th:nth-child(1) { width: 20%; } .proofs th:nth-child(2) { width: 42%; } .proofs th:nth-child(3) { width: 14%; }
+  .proofs th:nth-child(4) { width: 56px; } .proofs th:nth-child(5) { width: 70px; } .proofs th:nth-child(6) { width: 60px; } .proofs th:nth-child(7) { width: 72px; }
+  .proofs tr { position: relative; }
+  .proofs td { vertical-align: middle; padding: 12px 20px 12px 0; }
+  .proofs td.num { padding-right: 0; padding-left: 12px; }
+  .rowlink { text-decoration: none; }
+  .rowlink b { text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 4px; }
+  .rowlink::after { content: ''; position: absolute; inset: 0; }
+  .proofs tbody tr:hover { background: #f9fafb; }
+  .pc { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .sub { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink-2); }
+  .ref { color: var(--accent); font-weight: 600; }
+  td.num:not(.ref):not(.muted) { color: var(--ink); }
+  .iss { color: var(--accent); font-weight: 700; }
+  .none { color: var(--stale); }
+  .more { align-self: flex-start; margin-top: 18px; }
+  .foot-note { margin-top: 22px; max-width: 760px; }
+  .cards li { border-bottom: 1px solid var(--rule); }
+  .cards a { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; text-decoration: none; }
+  .cards .t { font-size: 15px; font-weight: 600; line-height: 1.35; }
+</style>

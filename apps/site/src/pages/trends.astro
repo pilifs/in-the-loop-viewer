@@ -1,0 +1,47 @@
+---
+/** Trends: daily series since the factory started, with running totals. */
+import Base from '../layouts/Base.astro';
+import TrendCharts from '../components/TrendCharts.astro';
+import { chrome, isPlaceholder } from '../lib/page.ts';
+import { doc } from '../lib/store.ts';
+import { compact, dayMonth, dayMonthYear, int } from '../lib/format.ts';
+import { POLICIES } from '../lib/cache.ts';
+
+const c = await chrome(Astro.locals.tenant);
+const trends = await doc(c.tenant, 'trends', 'trends', c.snap);
+const intro = c.t('trends.intro');
+const days = trends.series[0]?.daily.map((_, i) => new Date(Date.parse(`${trends.from}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10)) ?? [];
+Astro.locals.cache = POLICIES.page;
+Astro.locals.tags = [`s:${c.snap.id}`, 'p:trends'];
+---
+<Base c={c} section="trends" title="Trends" description="Commits, model calls and tokens per day since the factory started." og="/og/trends.png">
+  <h1 class="title page-h">Trends</h1>
+  <p class:list={['lead', { placeholder: isPlaceholder(intro) }]}>{intro}</p>
+  <span class="label">Daily since {dayMonthYear(trends.from)} · line = running total · bars = per day</span>
+  <TrendCharts trends={trends} large />
+  <details class="daily">
+    <summary>The figures, day by day</summary>
+    <div class="table-scroll">
+      <table class="data">
+        <caption class="sr-only">Daily figures</caption>
+        <thead><tr><th scope="col">Day (UTC)</th>{trends.series.map((s) => <th scope="col" class="num">{s.name}</th>)}</tr></thead>
+        <tbody>
+          {days.map((d, i) => (
+            <tr><th scope="row">{dayMonth(d)}</th>{trends.series.map((s) => <td class="num">{s.key === 'commits' || s.key === 'modelCalls' ? int(s.daily[i] ?? 0) : compact(s.daily[i] ?? 0)}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  <div class="next"><a href="/factory">The factory’s totals ›</a><a href="/queue">What’s queued next ›</a></div>
+</Base>
+<style>
+  .page-h { padding-top: 28px; margin-bottom: 4px; font-size: 44px; font-weight: 700; letter-spacing: -1.2px; }
+  .lead { padding-top: 8px; }
+  .daily { margin-top: 24px; }
+  .daily summary { cursor: pointer; padding: 12px 0; font-size: 14px; }
+  .daily table { font-size: 13px; }
+  .daily td, .daily th { padding: 6px 12px 6px 0; }
+  .next { display: flex; gap: 24px; padding-top: 22px; font-size: 14px; }
+  @media (max-width: 759px) { .page-h { font-size: 32px; padding-top: 18px; } }
+</style>

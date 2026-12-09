@@ -1,0 +1,113 @@
+---
+/** Queue: the family with the turn (live) and the families waiting, in order. */
+import Base from '../layouts/Base.astro';
+import QueueHead from '../components/queue/QueueHead.astro';
+import { chrome } from '../lib/page.ts';
+import { doc } from '../lib/store.ts';
+import { sectionHashes } from '../lib/live.ts';
+import { hhmm, int } from '../lib/format.ts';
+import { POLICIES } from '../lib/cache.ts';
+
+const c = await chrome(Astro.locals.tenant);
+const [queue, recent] = await Promise.all([doc(c.tenant, 'queue', 'queue', c.snap), doc(c.tenant, 'recent', 'recent', c.snap)]);
+const hashes = await sectionHashes(c.live);
+const briefs: Record<string, boolean> = {};
+for (const f of [queue.active, ...queue.waiting]) if (f && `briefs/${f.id}` in c.snap.documents) briefs[f.id] = true;
+const families = (queue.active ? 1 : 0) + queue.waiting.length;
+const entries = (e: { startable: number; landing: number; running: number; total: number }) =>
+  [e.running && `${e.running} running`, e.landing && `${e.landing} landing`, e.startable && `${e.startable} startable`].filter(Boolean).join(' · ') || `${e.total} in all`;
+const last = recent.sessions[0];
+Astro.locals.cache = POLICIES.queue;
+Astro.locals.tags = [`s:${c.snap.id}`, 'p:queue'];
+---
+<Base c={c} section="queue" title="Queue" description={c.t('queue.intro')}>
+  <h1 class="title page-h">Queue</h1>
+  <p class="lead">{c.t('queue.intro')}</p>
+  <span class="label">Updated <time datetime={queue.asOf}>{hhmm(queue.asOf)}</time> UTC · {families} {families === 1 ? 'family' : 'families'} · {int(queue.startable)} {queue.startable === 1 ? 'brief' : 'briefs'} startable</span>
+  {queue.hold && <div class="banner"><b>The queue is on hold</b><span class="note">Since {hhmm(queue.hold.since)} UTC: {queue.hold.reason}</span></div>}
+  {families === 0 ? (
+    <div class="empty">
+      <h2>The queue is empty</h2>
+      <p class="note">Nothing is waiting for a turn. New briefs appear here as soon as they are queued.</p>
+      {last && <a class="link-row wide" href={last.run && `briefs/${last.run}` in c.snap.documents ? `/briefs/${last.run}` : '/live'}><span>Last landed: {last.label}</span><span class="ar">›</span></a>}
+      <a class="link-row wide" href="/trends"><span>How the factory has grown</span><span class="ar">›</span></a>
+    </div>
+  ) : (
+    <div class="qgrid">
+      <section class="qsec live-part" aria-labelledby="h-turn">
+        <h2 id="h-turn">Has the turn</h2>
+        <live-fragment section="queue-head" hash={hashes['queue-head']}>
+          <QueueHead model={c.live.queueHead} briefs={briefs} />
+        </live-fragment>
+      </section>
+      <section class="qsec" aria-labelledby="h-wait">
+        <div class="sec-h"><h2 id="h-wait">Waiting their turn</h2><span class="small">in order</span></div>
+        {queue.waiting.length === 0 ? <p class="note">No other family is waiting.</p> : (
+          <ol class="waiting">
+            <li class="wh" aria-hidden="true"><span>#</span><span>Family</span><span>Entries</span><span>Why it waits</span><span></span></li>
+            {queue.waiting.map((f) => {
+              const inner = (
+                <>
+                  <span class="o">{f.order}</span>
+                  <span class="fam"><span class="id">{f.id}</span>{f.title && <span class="ft">{f.title.replace(/^\d+\s·\s/, '')}</span>}</span>
+                  <span class="en">{entries(f.entries)}</span>
+                  <span class="why">{f.why}</span>
+                  <span class="ar" aria-hidden="true">{briefs[f.id] ? '›' : ''}</span>
+                </>
+              );
+              return <li>{briefs[f.id] ? <a class="wrow" href={`/briefs/${f.id}`}>{inner}</a> : <div class="wrow">{inner}</div>}</li>;
+            })}
+          </ol>
+        )}
+      </section>
+    </div>
+  )}
+</Base>
+<style>
+  .page-h { padding-top: 28px; font-size: 44px; font-weight: 700; letter-spacing: -1.2px; }
+  .qgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 56px; padding-top: 32px; }
+  .qsec { display: flex; flex-direction: column; gap: 12px; }
+  .qsec > h2, .sec-h h2 { font-size: 22px; }
+  :global(.qh-top) { border-top: 1px solid var(--ink); padding-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+  :global(.qh-title) { font-size: 20px; font-weight: 600; line-height: 1.3; text-decoration: none; }
+  :global(.members) { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  :global(.members th), :global(.members td) { padding: 9px 4px 9px 0; border-top: 1px solid var(--rule); text-align: left; font-weight: 400; }
+  :global(.members thead th) { border-top: 0; font-size: 12px; color: var(--muted); padding-bottom: 6px; }
+  :global(.members .st) { width: 56px; text-align: center; font-family: var(--mono); font-size: 11px; }
+  :global(.members .slot) { width: 34px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  :global(.members .mname) { font-size: 14px; }
+  :global(.cell) { display: inline-block; width: 100%; height: 12px; vertical-align: middle; border: 1px solid var(--rule-2); background: #fff; }
+  :global(.qlegend .cell) { width: 14px; height: 10px; margin-right: 6px; }
+  :global(.cell.done) { background: var(--ink); border-color: var(--ink); }
+  :global(.cell.running) { background: var(--accent); border-color: var(--accent); }
+  :global(.cell.skipped) { background: var(--wash); border-color: var(--wash); }
+  :global(.cell.aside) { background: repeating-linear-gradient(135deg, #fff 0 3px, var(--rule-2) 3px 4px); }
+  :global(.qlegend) { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 8px; }
+  :global(.qlegend > span) { display: flex; align-items: center; }
+  :global(.qlinks) { display: flex; gap: 20px; padding-top: 12px; font-size: 14px; }
+  .waiting { display: flex; flex-direction: column; }
+  .wh, .wrow { display: grid; grid-template-columns: 34px minmax(0, 1.3fr) 110px minmax(0, 1.5fr) 14px; gap: 14px; }
+  .wh { padding: 10px 0 8px; border-bottom: 1px solid var(--rule); font-size: 12px; color: var(--muted); }
+  .wrow { align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--rule); text-decoration: none; color: var(--ink); }
+  a.wrow:hover { background: #f9fafb; }
+  .o { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .fam { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .id { font-family: var(--mono); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+  .ft { font-size: 12px; color: var(--muted); }
+  .en, .why { font-size: 13px; }
+  .why { color: var(--muted); }
+  .ar { color: var(--faint); }
+  .wide { min-width: min(100%, 480px); }
+  live-fragment { display: contents; }
+  @media (max-width: 899px) {
+    .qgrid { grid-template-columns: 1fr; gap: 32px; }
+    .wh { display: none; }
+    .wrow { grid-template-columns: 28px 1fr 14px; gap: 4px 10px; }
+    .en, .why { grid-column: 2; }
+    .ar { grid-column: 3; grid-row: 1; }
+  }
+  @media (max-width: 759px) { .page-h { font-size: 32px; padding-top: 18px; } }
+</style>
+<script>
+  import '@client/live-fragment.ts';
+</script>

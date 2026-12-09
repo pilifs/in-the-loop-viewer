@@ -6,9 +6,11 @@
   "description": "The stream envelope, factory records v1, view documents and the live protocol. No I/O, no runtime APIs beyond WebCrypto.",
   "exports": {
     ".": "./src/index.ts",
+    "./live": "./src/live.ts",
     "./schemas/*": "./schemas/*"
   },
   "dependencies": {
     "@cfworker/json-schema": "^4.1.8"
-  }
+  },
+  "sideEffects": false
 }

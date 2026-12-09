@@ -1,0 +1,143 @@
+---
+/** Factory: what it took, for a period, and how it runs. */
+import Base from '../layouts/Base.astro';
+import PeriodTabs from '../components/PeriodTabs.astro';
+import JobsList from '../components/home/JobsList.astro';
+import { PERIODS, type Period } from '@loop/contract';
+import { chrome, isPlaceholder } from '../lib/page.ts';
+import { doc } from '../lib/store.ts';
+import { sectionHashes } from '../lib/live.ts';
+import { dataUrl } from '../lib/links.ts';
+import { POLICIES } from '../lib/cache.ts';
+import { bytes, compact, dayMonth, int, model, pct, tokens } from '../lib/format.ts';
+
+const tenant = Astro.locals.tenant;
+const q = Astro.url.searchParams.get('period');
+const period: Period = (PERIODS as readonly string[]).includes(q ?? '') ? (q as Period) : 'all';
+const c = await chrome(tenant);
+const [sum, proofsAll, trends, prompts, queue] = await Promise.all([
+  doc(tenant, 'summary', `summary/${period}`, c.snap),
+  doc(tenant, 'proofs', 'proofs/all', c.snap),
+  doc(tenant, 'trends', 'trends', c.snap),
+  doc(tenant, 'prompts', 'prompts', c.snap),
+  doc(tenant, 'queue', 'queue', c.snap),
+]);
+const hashes = await sectionHashes(c.live);
+const maxIn = Math.max(1, ...sum.byModel.map((m) => m.tokensIn));
+const calls = trends.series.find((s) => s.key === 'modelCalls');
+const families = (queue.active ? 1 : 0) + queue.waiting.length;
+const enc = encodeURIComponent;
+const rules = [
+  ['Families', c.t('factory.rules.families')],
+  ['Dispatcher', c.t('factory.rules.dispatcher')],
+  ['Agents at once', c.t('factory.rules.agents')],
+  ['Machine', c.t('factory.rules.machine')],
+].filter(([, v]) => v);
+const figures = [dataUrl(c.meta, c.snap, `summary/${period}`), dataUrl(c.meta, c.snap, 'trends')];
+Astro.locals.cache = POLICIES.page;
+Astro.locals.tags = [`s:${c.snap.id}`, 'p:factory'];
+---
+<Base c={c} section="factory" title="Factory" description={c.t('factory.analyze')} og="/og/factory.png">
+  <h1 class="title page-h">Factory</h1>
+  <p class:list={['lead', { placeholder: isPlaceholder(c.t('factory.intro')) }]}>{c.t('factory.intro')}</p>
+  <PeriodTabs path="/factory" period={period} window={sum.window} started={c.meta.started} />
+  <div class="tiles six">
+    <div class="tile"><span class="k">Tokens in</span><span class="v">{compact(sum.tokensIn)}</span><span class="s">{pct(sum.cacheHitRatio)} cache hits</span></div>
+    <div class="tile"><span class="k">Tokens out</span><span class="v">{compact(sum.tokensOut)}</span></div>
+    <div class="tile"><span class="k">Model calls</span><span class="v">{compact(sum.modelCalls)}</span></div>
+    <div class="tile"><span class="k">Commits</span><span class="v">{int(sum.commits)}</span><span class="s">{int(sum.tracedCommits)} traced to a session</span></div>
+    <div class="tile"><span class="k">Jobs</span><span class="v">{int(sum.jobs)}</span></div>
+    <div class="tile"><span class="k">Trace log size</span><span class="v">{bytes(sum.traceLogBytes)}</span><span class="s">zipped</span></div>
+  </div>
+
+  <div class="cols">
+    <section class="sec" aria-labelledby="h-models">
+      <div class="sec-h"><h2 id="h-models">Tokens by model</h2><span class="small">all {sum.byModel.length} models · in · out</span></div>
+      <table class="models">
+        <caption class="sr-only">Tokens in and out by model</caption>
+        <thead class="sr-only"><tr><th>Model</th><th>Share of tokens in</th><th>Tokens in</th><th>Tokens out</th></tr></thead>
+        <tbody>
+          {sum.byModel.map((m) => (
+            <tr>
+              <th scope="row" class="n">{model(m.model)}</th>
+              <td class="bar"><span class="meter"><span style={`width:${((m.tokensIn / maxIn) * 100).toFixed(1)}%`}></span></span></td>
+              <td class="num">{compact(m.tokensIn)}</td>
+              <td class="num muted">{tokens(m.tokensOut)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+    <section class="sec" aria-labelledby="h-around">
+      <div class="sec-h"><h2 id="h-around">Around the factory</h2></div>
+      <ul>
+        <li><a class="link-row" href="/live"><span><b>Live</b> <span class="muted">{c.live.now.label ? c.live.now.label.toLowerCase().replace(/^./, (x) => x.toUpperCase()) : 'Nothing running'}</span></span><span class="ar">›</span></a></li>
+        <li><a class="link-row" href="/queue"><span><b>Queue</b> <span class="muted">{int(c.live.now.queued)} briefs queued · {families} families</span></span><span class="ar">›</span></a></li>
+        {calls && <li><a class="link-row" href="/trends"><span><b>Trends</b> <span class="muted">Peak {int(calls.peak.value)} model calls on {dayMonth(calls.peak.day)}</span></span><span class="ar">›</span></a></li>}
+        <li><a class="link-row" href="/proofs"><span><b>Proofs</b> <span class="muted">{int(proofsAll.mergedPrs)} merged PRs verified</span></span><span class="ar">›</span></a></li>
+      </ul>
+      <h3 class="small jobs-h" id="jobs">Recent jobs</h3>
+      <live-fragment section="jobs" hash={hashes.jobs}><JobsList jobs={c.live.jobs.jobs} /></live-fragment>
+    </section>
+  </div>
+
+  <section class="sec" aria-labelledby="h-analyze">
+    <div class="sec-h"><h2 id="h-analyze">Analyze with your agent</h2><span class="label">{prompts.prompts.length} prompts</span></div>
+    <p class="note analyze">{c.t('factory.analyze')}</p>
+    <copy-button>
+      <ul class="prompts" aria-label="Prompts">
+        {prompts.prompts.map((p, i) => (
+          <li class="prompt">
+            <b>{p.title}</b>
+            <p id={`prompt-${i}`}>{p.text}</p>
+            <div class="p-actions">
+              <button type="button" class="btn" data-copy-from={`prompt-${i}`}><span data-label>Copy prompt</span></button>
+              <span class="small">Open in <a href={`https://claude.ai/new?q=${enc(p.text)}`} rel="noopener">Claude</a> · <a href={`https://chatgpt.com/?q=${enc(p.text)}`} rel="noopener">ChatGPT</a> · <a href={`https://gemini.google.com/app?q=${enc(p.text)}`} rel="noopener">Gemini</a></span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </copy-button>
+  </section>
+
+  <div class="cols">
+    <section class="sec" aria-labelledby="h-data">
+      <div class="sec-h"><h2 id="h-data">Data and logs</h2></div>
+      <ul>
+        <li><a class="link-row" href={c.meta.tenant.links.traces}><span><b>Trace logs</b> <span class="muted">every session, redacted · {bytes(sum.traceLogBytes)} zipped · on GitHub</span></span><span class="ar">GitHub ›</span></a></li>
+        {figures[0] && <li><a class="link-row" href={figures[0]}><span><b>Factory figures</b> <span class="muted">the summary and trend documents this page reads</span></span><span class="ar">JSON ›</span></a></li>}
+      </ul>
+    </section>
+    <section class="sec" aria-labelledby="h-runs">
+      <div class="sec-h"><h2 id="h-runs">How it runs</h2></div>
+      <dl class="facts">
+        {rules.map(([k, v]) => <div><dt>{k}</dt><dd class="rule-v">{v}</dd></div>)}
+      </dl>
+      <a class="small settings" href="/live?tab=settings">Each case’s own settings are on Live ›</a>
+    </section>
+  </div>
+</Base>
+<style>
+  .page-h { padding-top: 28px; font-size: 44px; font-weight: 700; letter-spacing: -1.2px; }
+  .six { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .six .v { font-size: 32px; }
+  .models { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .models th, .models td { padding: 8px 0; border-bottom: 1px solid var(--rule); }
+  .models .n { font-family: var(--mono); font-weight: 400; text-align: left; width: 140px; }
+  .models .bar { padding: 8px 16px; }
+  .models .num { text-align: right; width: 70px; }
+  .jobs-h { margin-top: 20px; font-weight: 400; }
+  .analyze { max-width: 760px; }
+  .prompts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(280px, calc((100% - 40px) / 3)); gap: 20px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; }
+  .prompt { scroll-snap-align: start; display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--rule); }
+  .prompt p { font-size: 14px; line-height: 1.5; color: var(--ink-2); flex: 1; }
+  .p-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .rule-v { font-weight: 400; max-width: 60%; }
+  .settings { margin-top: 12px; display: inline-block; padding: 8px 0; }
+  live-fragment { display: contents; }
+  @media (max-width: 759px) { .page-h { font-size: 32px; padding-top: 18px; } .prompts { grid-auto-columns: 85%; } }
+</style>
+<script>
+  import '@client/live-fragment.ts';
+  import '@client/copy-button.ts';
+</script>

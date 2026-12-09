@@ -26,6 +26,7 @@ export const RULES: Array<{ match: RegExp; params: RouteRules }> = [
   { match: /^\/proofs$/, params: { ...FILTERS, show: SHOW } },
   { match: /^\/proofs\/projects$/, params: { ...FILTERS, sort: { values: ['reviewed', 'issues', 'az'], default: 'reviewed' }, show: SHOW } },
   { match: /^\/issues$/, params: { ...FILTERS, show: SHOW } },
+  { match: /^\/count\/(?:proofs|projects|issues)\.json$/, params: FILTERS },
   {
     match: /^\/live$/,
     params: {

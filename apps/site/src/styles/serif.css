@@ -1,0 +1,4 @@
+/* IBM Plex Serif: the About page only. */
+@font-face { font-family: 'IBM Plex Serif'; font-weight: 400; font-display: swap; src: url('../fonts/ibm-plex-serif-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Serif'; font-weight: 600; font-display: swap; src: url('../fonts/ibm-plex-serif-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Serif Fallback'; src: local('Georgia'), local('Times New Roman'); size-adjust: 103%; ascent-override: 95%; descent-override: 25%; line-gap-override: 0%; }

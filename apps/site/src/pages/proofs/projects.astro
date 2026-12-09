@@ -1,0 +1,73 @@
+---
+/** Proofs · Projects: every project with verified changes. A carried project is pinned and highlighted. */
+import Base from '../../layouts/Base.astro';
+import ProofsHeader from '../../components/proofs/ProofsHeader.astro';
+import Legend from '../../components/proofs/Legend.astro';
+import MixBar from '../../components/proofs/MixBar.astro';
+import Empty from '../../components/proofs/Empty.astro';
+import { loadProofs } from '../../lib/proofs.ts';
+import { current } from '../../lib/filters.ts';
+import { href } from '../../lib/canonical.ts';
+import { int } from '../../lib/format.ts';
+import { POLICIES } from '../../lib/cache.ts';
+
+const d = await loadProofs(Astro.locals.tenant, 'projects', Astro.url);
+const sort = Astro.url.searchParams.get('sort') ?? 'reviewed';
+const list = [...d.rows.projects].sort((a, b) =>
+  sort === 'az' ? a.name.localeCompare(b.name) : sort === 'issues' ? b.issues - a.issues || b.changes - a.changes : b.changes - a.changes || a.name.localeCompare(b.name),
+);
+const pin = d.f.project ? list.findIndex((r) => r.key === d.f.project) : -1;
+if (pin > 0) list.unshift(...list.splice(pin, 1));
+const rows = list.slice(0, d.limit);
+const totals: Record<string, number> = { established: 0, observed: 0, refuted: 0, open: 0 };
+for (const r of list) for (const k of Object.keys(totals)) totals[k]! += r.outcomes[k] ?? 0;
+const cur = current(Astro.url);
+const more = list.length > rows.length ? href('/proofs/projects', cur, { show: 'all' }) : null;
+Astro.locals.cache = POLICIES.page;
+Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
+---
+<Base c={d.c} section="proofs" title="Proofs by project" description={d.c.t('projects.intro')} og="/og/proofs.png">
+  <ProofsHeader d={d} view="projects" label="PROOFS" title="By project" intro={d.c.t('projects.intro')} sorts={[{ key: 'reviewed', label: 'Most changes' }, { key: 'issues', label: 'Most issues' }, { key: 'az', label: 'A–Z' }]} />
+  <Legend totals={totals} t={d.c.t} />
+  {list.length === 0 ? <Empty what="projects" clear="/proofs/projects" /> : (
+    <div class="table-scroll">
+      <table class="data projects">
+        <caption class="sr-only">Projects with verified changes</caption>
+        <thead><tr><th scope="col">Project</th><th scope="col" class="num">Changes</th><th scope="col" class="num">Claims</th><th scope="col">Mix</th><th scope="col" class="num">Established</th><th scope="col" class="num">Observed</th><th scope="col" class="num">Refuted</th><th scope="col" class="num">Left open</th><th scope="col" class="num">Issues found</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr class:list={{ hl: r.key === d.f.project }}>
+              <td><a class="pj" href={href('/proofs', {}, { project: r.key })} aria-label={`See ${r.name} changes in All`}><b>{r.name}</b><span class="sub">{r.src === 'syn' ? 'synthetic' : r.owner}</span></a></td>
+              <td class="num">{int(r.changes)}</td>
+              <td class="num">{int(r.claims)}</td>
+              <td><MixBar o={r.outcomes} /></td>
+              <td class="num">{int(r.outcomes.established ?? 0)}</td>
+              <td class="num">{int(r.outcomes.observed ?? 0)}</td>
+              <td class:list={['num', { ref: (r.outcomes.refuted ?? 0) > 0 }]}>{int(r.outcomes.refuted ?? 0)}</td>
+              <td class="num">{int(r.outcomes.open ?? 0)}</td>
+              <td class="num">{r.issues > 0 ? <a class="iss" href={href('/issues', {}, { project: r.key })}>{r.issues} ›</a> : <span class="none">—</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )}
+  {more && <a class="btn more" href={more}>Show all {int(list.length)} projects</a>}
+  <p class="note foot-note">{d.c.t('projects.footnote')}</p>
+</Base>
+<style>
+  .projects { min-width: 960px; }
+  .projects td { vertical-align: middle; padding: 12px 20px 12px 0; }
+  .projects td.num { padding: 12px 0 12px 12px; }
+  .projects td:nth-child(4) { width: 18%; padding-left: 20px; }
+  .pj { display: flex; align-items: baseline; gap: 8px; text-decoration: none; min-width: 0; }
+  .pj b { font-size: 15px; text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 4px; }
+  .sub { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hl { background: #eef2ff; box-shadow: inset 3px 0 0 var(--accent); }
+  .hl td:first-child { padding-left: 12px; }
+  .ref { color: var(--accent); font-weight: 600; }
+  .iss { color: var(--accent); font-weight: 700; }
+  .none { color: var(--stale); }
+  .more { align-self: flex-start; margin-top: 18px; }
+  .foot-note { margin-top: 22px; max-width: 760px; }
+</style>

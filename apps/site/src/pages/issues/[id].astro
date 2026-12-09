@@ -1,0 +1,112 @@
+---
+/** One confirmed issue: what changed, before and after, how it was found, and the evidence. */
+import Base from '../../layouts/Base.astro';
+import { chrome } from '../../lib/page.ts';
+import { maybeDoc } from '../../lib/store.ts';
+import { dayMonthYear } from '../../lib/format.ts';
+import { splitValue } from '../../lib/issue.ts';
+import { POLICIES } from '../../lib/cache.ts';
+
+const id = Astro.params.id ?? '';
+const c = await chrome(Astro.locals.tenant);
+const d = /^RC-[0-9a-f]{6,20}$/i.test(id) ? await maybeDoc(Astro.locals.tenant, 'regression', `regressions/${id}`, c.snap) : null;
+if (!d) {
+  Astro.locals.cache = POLICIES.page;
+  return new Response(null, { status: 404 });
+}
+const r = d.issue;
+const pre = r.kind === 'pre-existing';
+const b = splitValue(r.before);
+const a = splitValue(r.after);
+const short = (s: string | null) => (s ? s.slice(0, 7) : '—');
+const lib = `${r.owner ? `${r.owner}/` : ''}${r.name}`;
+const evidence = [
+  { label: 'Pull request on GitHub', href: r.links.pr ?? r.prUrl },
+  { label: 'Review and claims', href: r.links.review },
+  { label: 'Observations, SHA-256', href: r.links.evidence },
+  { label: 'Session that found it', href: r.links.session ? `/live?agent=${r.links.session.slice(0, 8)}` : null },
+].filter((x) => x.href);
+Astro.locals.cache = POLICIES.page;
+Astro.locals.tags = [`s:${c.snap.id}`, `issue:${r.id}`];
+---
+<Base c={c} section="issues" title={r.title} description={`${lib} #${r.pr}: ${r.title}`} og={`/og/issues/${r.id}.png`}>
+  <article class="issue">
+    <a class="back" href="/issues">‹ All issues</a>
+    <span class="label kicker">{pre ? 'ISSUE' : 'REGRESSION'} · {r.id.toUpperCase()}{pre && <span class="pre">PRE-EXISTING</span>}</span>
+    <h1 class="title big">{r.title}</h1>
+    <p class="by"><span class="mono">{lib} #{r.pr}</span> · {pre ? 'present before and after this merged pull request' : 'merged pull request'} · confirmed {dayMonthYear(r.confirmedAt)}</p>
+
+    <div class="grid">
+      <div class="main">
+        <section>
+          <h2>{pre ? 'What’s wrong' : 'What changed'}</h2>
+          <p class="body">{r.note ?? c.t('issues.note-placeholder')}</p>
+        </section>
+        <div class="ba-pair">
+          {pre ? (
+            <div class="ba"><span class="label">Before and after the PR</span><b>{b.short}</b><span class="mono v">{b.detail || r.before}</span></div>
+          ) : (
+            <>
+              <div class="ba"><span class="label">Before the PR</span><b>{b.short}</b><span class="mono v">{b.detail}</span></div>
+              <div class="ba after"><span class="label">After the merge</span><b>{a.short}</b><span class="mono v">{a.detail}</span></div>
+            </>
+          )}
+        </div>
+        <section>
+          <h2>How it was found</h2>
+          <p class="body">The same caller ran on both pinned revisions, <code>{short(r.beforeRev)}</code> and <code>{short(r.afterRev)}</code>, on a real JVM.</p>
+          <p class="body">{r.statement}</p>
+          {r.why && <p class="body muted">From the review: {r.why}</p>}
+        </section>
+      </div>
+      <aside class="side">
+        <dl class="facts">
+          <div><dt>Library</dt><dd>{lib}</dd></div>
+          <div><dt>Pull request</dt><dd>{r.prUrl ? <a href={r.prUrl}>#{r.pr}, merged</a> : `#${r.pr}`}</dd></div>
+          <div><dt>Revisions compared</dt><dd class="mono">{short(r.beforeRev)} → {short(r.afterRev)}</dd></div>
+          <div><dt>Confirmed</dt><dd>{dayMonthYear(r.confirmedAt)}, {pre ? 'as present before the change' : 'as a regression introduced by the change'}</dd></div>
+        </dl>
+        <h2 class="side-h">Evidence</h2>
+        <ul class="links">
+          {evidence.map((e) => <li><a class="link-row" href={e.href!}><span>{e.label}</span><span class="ar" aria-hidden="true">›</span></a></li>)}
+        </ul>
+      </aside>
+    </div>
+
+    {d.related.length > 0 && (
+      <section class="related">
+        <h2>Also found in this pull request</h2>
+        <ul>
+          {d.related.map((x) => <li><a class="link-row" href={`/issues/${x.id}`}><span>{x.kind === 'pre-existing' && <span class="pre">PRE-EXISTING</span>} {x.title}</span><span class="ar" aria-hidden="true">›</span></a></li>)}
+        </ul>
+      </section>
+    )}
+    <a class="live-link" href="/live">Found by the {c.meta.tenant.name} factory · <span>see it live</span></a>
+  </article>
+</Base>
+<style>
+  .issue { display: flex; flex-direction: column; }
+  .back { padding: 20px 0 8px; font-size: 14px; align-self: flex-start; }
+  .kicker { display: flex; gap: 10px; align-items: center; padding-top: 8px; font-size: 12px; }
+  .big { margin: 10px 0 10px; font-size: 40px; font-weight: 700; letter-spacing: -1px; line-height: 1.12; max-width: 900px; }
+  .by { font-size: 14px; color: var(--muted); }
+  .mono { font-family: var(--mono); }
+  .grid { display: flex; flex-wrap: wrap; gap: 0 56px; padding-top: 28px; border-top: 1px solid var(--ink); margin-top: 22px; }
+  .main { flex: 1.6 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
+  .side { flex: 1 1 300px; min-width: 0; }
+  h2 { font-size: 18px; margin-bottom: 8px; }
+  .side-h { margin-top: 24px; }
+  .body { font-size: 16px; line-height: 1.6; color: var(--ink-2); max-width: 680px; }
+  .body + .body { margin-top: 10px; }
+  .ba-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  .ba { display: flex; flex-direction: column; gap: 4px; padding: 16px 16px 16px 0; }
+  .ba + .ba { border-left: 1px solid var(--rule); padding-left: 16px; }
+  .ba b { font-size: 20px; }
+  .ba.after b { color: var(--accent); }
+  .v { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .pre { font-family: var(--mono); font-size: 10px; letter-spacing: 0.4px; color: var(--muted); border: 1px solid var(--rule-2); padding: 1px 6px; white-space: nowrap; }
+  .related { margin-top: 36px; }
+  .live-link { margin-top: 32px; font-size: 15px; text-decoration: none; }
+  .live-link span { text-decoration: underline; text-underline-offset: 3px; }
+  @media (max-width: 759px) { .big { font-size: 28px; } .ba + .ba { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule); } }
+</style>

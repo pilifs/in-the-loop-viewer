@@ -1,38 +1,62 @@
 ---
-/** The family with the turn, its members and where each stands. Also the fragment /f/queue-head/<hash>. */
-import Steps from '../Steps.astro';
-import { hhmm } from '../../lib/format.ts';
+/**
+ * The family with the turn: its members and where each step stands. Rendered in the Queue page and
+ * as the immutable fragment /f/queue-head/<hash>, so it holds no relative times.
+ */
+import { dayTime, int } from '../../lib/format.ts';
 import type { QueueHeadModel } from '../../lib/live.ts';
-interface Props { model: QueueHeadModel }
-const { model } = Astro.props;
+interface Props { model: QueueHeadModel; briefs?: Record<string, boolean> }
+const { model, briefs = {} } = Astro.props;
 const a = model.active;
-const stands: Record<string, string> = { done: 'Done', running: 'Running now', waiting: 'Waiting', 'set-aside': 'Set aside' };
+const names = ['generate', 'setup', 'domain', 'land'] as const;
+const short: Record<string, string> = { generate: 'gen', setup: 'setup', domain: 'domain', land: 'land' };
+const word: Record<string, string> = { done: 'done', running: 'running now', next: 'next', waiting: 'waiting', skipped: 'skipped' };
+const stateOf = (m: NonNullable<typeof a>['members'][number], step: string) => {
+  const live = m.run ? model.running[m.run] : undefined;
+  if (live === step) return 'running';
+  if (m.stands === 'set-aside') return 'aside';
+  return m.steps[step as keyof typeof m.steps];
+};
 ---
 {a ? (
   <div class="qhead">
-    <div class="qhead-top small">
-      <span>Has the turn{a.since && <> since <time datetime={a.since}>{hhmm(a.since)}</time> UTC</>}</span>
-      <span>{a.entries.running} running · {a.entries.startable} to start · {a.entries.total} in all</span>
+    <div class="qh-top">
+      <span class="label">{a.id} · {a.order}</span>
+      {briefs[a.id] ? <a class="qh-title" href={`/briefs/${a.id}`}>{a.title ?? a.id}</a> : <span class="qh-title">{a.title ?? a.id}</span>}
+      <span class="small">
+        {a.since && <>Since <time datetime={a.since}>{dayTime(a.since)}</time></>}
+        {a.members.length > 0 && <> · {int(a.members.length)} {a.members.length === 1 ? 'case' : 'cases'}</>}
+        {a.agent && <> · {a.agent}</>}
+        {a.entries.running > 0 && <> · {a.entries.running} running</>}
+      </span>
     </div>
-    <a class="now-title" href={a.document ? `/briefs/${a.id}` : '/live'}>{a.title ?? a.id}</a>
-    {a.why && <p class="note">{a.why}</p>}
-    <ul class="members">
-      {a.members.map((mem) => {
-        const runningStep = mem.run ? model.running[mem.run] : undefined;
-        return (
-          <li class:list={['member', mem.stands]}>
-            <div class="mem-h">
-              <span class="label">{mem.slot}</span>
-              {mem.url ? <a href={mem.url}>{mem.label}</a> : <span>{mem.label}</span>}
-              <span class="small stands">{runningStep ? `Running · ${runningStep}` : stands[mem.stands]}</span>
-            </div>
-            <Steps steps={Object.entries(mem.steps).map(([name, state]) => ({ name, state }))} label={`Steps of ${mem.label}`} />
-            {mem.note && <p class="note">{mem.note}</p>}
-          </li>
-        );
-      })}
-    </ul>
+    <table class="members">
+      <caption class="sr-only">Cases in this family and their steps</caption>
+      <thead><tr><th scope="col"><span class="sr-only">Slot</span></th><th scope="col">Case</th>{names.map((n) => <th scope="col" class="st">{short[n]}</th>)}</tr></thead>
+      <tbody>
+        {a.members.map((m) => (
+          <tr>
+            <td class="slot">{m.slot}</td>
+            <th scope="row" class="mname">{m.url ? <a href={m.url}>{m.label}</a> : m.label}</th>
+            {names.map((n) => {
+              const s = stateOf(m, n);
+              return <td class="st"><span class:list={['cell', s]} title={`${n}: ${s === 'aside' ? 'set aside' : word[s] ?? s}`}><span class="sr-only">{s === 'aside' ? 'set aside' : word[s] ?? s}</span></span></td>;
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="qlegend small" aria-hidden="true">
+      <span><span class="cell done"></span>done</span><span><span class="cell running"></span>running now</span><span><span class="cell waiting"></span>waiting</span><span><span class="cell aside"></span>set aside</span>
+    </div>
+    <div class="qlinks">
+      {briefs[a.id] && <a href={`/briefs/${a.id}`}>Read the brief</a>}
+      <a href="/live?tab=family">See the family on Live</a>
+    </div>
   </div>
 ) : (
-  <p class="note">No family has the turn.</p>
+  <div class="empty">
+    <h2>No family has the turn</h2>
+    <p class="note">The next family starts when the dispatcher hands it the turn.</p>
+  </div>
 )}

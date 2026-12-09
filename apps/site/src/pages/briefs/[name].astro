@@ -1,0 +1,99 @@
+---
+/** One brief: its status, lead, sections, and the cohort of cases with where each stands. */
+import Base from '../../layouts/Base.astro';
+import { chrome } from '../../lib/page.ts';
+import { maybeDoc } from '../../lib/store.ts';
+import { dayTime, int } from '../../lib/format.ts';
+import { POLICIES } from '../../lib/cache.ts';
+
+const name = Astro.params.name ?? '';
+const c = await chrome(Astro.locals.tenant);
+const b = /^[a-z0-9][a-z0-9-]{0,120}$/.test(name) ? await maybeDoc(c.tenant, 'brief', `briefs/${name}`, c.snap) : null;
+if (!b) {
+  Astro.locals.cache = POLICIES.page;
+  return new Response(null, { status: 404 });
+}
+const running = c.live.now.run?.brief === b.name || c.live.now.agents.some((a) => a.run === b.name);
+const caseDoc = `cases/${b.name}` in c.snap.documents;
+const stepOf = (m: (typeof b.cohort)[number]) => {
+  const live = m.run ? c.live.now.agents.find((a) => a.run === m.run)?.step : undefined;
+  if (live) return { text: live, cls: 'running' };
+  if (m.stands === 'done') return { text: 'done', cls: 'done' };
+  if (m.stands === 'set-aside') return { text: 'set aside', cls: 'aside' };
+  const next = Object.entries(m.steps).find(([, s]) => s === 'next');
+  if (next) return { text: `${next[0]} next`, cls: 'next' };
+  const cur = Object.entries(m.steps).find(([, s]) => s === 'running');
+  if (cur) return { text: cur[0], cls: 'running' };
+  return { text: 'waiting', cls: 'waiting' };
+};
+const slotsT = b.cohort.filter((m) => /^T\d/.test(m.slot)).map((m) => m.slot);
+const slotsX = b.cohort.filter((m) => /^X\d/.test(m.slot)).map((m) => m.slot);
+Astro.locals.cache = running ? POLICIES.live : POLICIES.page;
+Astro.locals.tags = [`s:${c.snap.id}`, `brief:${b.name}`];
+---
+<Base c={c} section="briefs" title={b.title} description={b.lead[0]?.slice(0, 200)}>
+  <a class="back" href="/queue">‹ Queue</a>
+  <span class="label">Brief · {b.name}</span>
+  <h1 class="title big">{b.title}</h1>
+  {b.byline && <p class="by">{b.byline}</p>}
+  <div class="grid">
+    <div class="main">
+      <dl class="facts status">
+        <div><dt>Status</dt><dd>{running ? 'Running now' : b.status.label}</dd></div>
+        {b.status.since && <div><dt>Since</dt><dd><time datetime={b.status.since}>{dayTime(b.status.since)}</time></dd></div>}
+        {b.status.total > 0 && <div><dt>Cases started</dt><dd>{b.status.started} of {b.status.total}</dd></div>}
+        {b.status.agent && <div><dt>Domain agent</dt><dd class="mono">{b.status.agent}</dd></div>}
+      </dl>
+      {b.lead.map((p) => <p class="body">{p}</p>)}
+      {b.sections.length > 0 && (
+        <section>
+          <h2 class="small sh">In the full brief</h2>
+          <ul class="toc">{b.sections.map((s) => <li>{s.heading}</li>)}</ul>
+        </section>
+      )}
+      <ul class="links">
+        <li><a class="link-row" href={b.url}><span>Read the whole brief on GitHub · {int(b.words)} words</span><span class="ar">›</span></a></li>
+        {caseDoc && <li><a class="link-row" href="/live?tab=settings"><span>Its settings and agents</span><span class="ar">›</span></a></li>}
+        <li><a class="link-row" href="/live"><span>Watch it live</span><span class="ar">›</span></a></li>
+      </ul>
+    </div>
+    {b.cohort.length > 0 && (
+      <section class="side" aria-labelledby="h-cohort">
+        <div class="sec-h"><h2 id="h-cohort">The cohort</h2><span class="small">{b.cohort.length} {b.cohort.length === 1 ? 'case' : 'cases'}</span></div>
+        <ol class="cohort">
+          {b.cohort.map((m) => {
+            const st = stepOf(m);
+            return (
+              <li>
+                <span class="slot">{m.slot}</span>
+                <span class="who">{m.url ? <a href={m.url}>{m.label}</a> : m.label}{m.title && <span class="small">{m.title}</span>}</span>
+                <span class:list={['st', st.cls]}>{st.text}</span>
+              </li>
+            );
+          })}
+        </ol>
+        {slotsT.length > 0 && slotsX.length > 0 && <p class="note">{slotsT[0]}–{slotsT.at(-1)} test transfer of the existing proof methods. {slotsX[0]}–{slotsX.at(-1)} look for where the abstraction breaks down.</p>}
+      </section>
+    )}
+  </div>
+</Base>
+<style>
+  .back { padding: 20px 0 8px; font-size: 14px; align-self: flex-start; }
+  .big { margin: 8px 0 8px; font-size: 40px; font-weight: 700; letter-spacing: -1px; line-height: 1.12; max-width: 900px; }
+  .by { font-size: 14px; color: var(--muted); }
+  .mono { font-family: var(--mono); }
+  .grid { display: flex; flex-wrap: wrap; gap: 0 56px; padding-top: 24px; margin-top: 20px; border-top: 1px solid var(--ink); }
+  .main { flex: 1.3 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+  .side { flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .body { font-size: 16px; line-height: 1.6; color: var(--ink-2); max-width: 680px; }
+  .sh { font-weight: 400; margin-bottom: 6px; }
+  .toc { list-style: disc; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; }
+  .sec-h h2 { font-size: 20px; }
+  .cohort li { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+  .slot { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .who { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+  .st { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .st.running { color: var(--accent); font-weight: 500; }
+  .st.done { color: var(--ink); }
+  @media (max-width: 759px) { .big { font-size: 28px; } }
+</style>

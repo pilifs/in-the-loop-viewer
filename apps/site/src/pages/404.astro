@@ -1,0 +1,18 @@
+---
+import Base from '../layouts/Base.astro';
+import { chrome } from '../lib/page.ts';
+import { POLICIES } from '../lib/cache.ts';
+const c = await chrome(Astro.locals.tenant).catch(() => null);
+Astro.locals.cache = POLICIES.page;
+---
+{c ? (
+  <Base c={c} section="home" title="Not found">
+    <div class="empty">
+      <h1 class="title">Nothing here</h1>
+      <p class="note">This page does not exist, or what it showed is no longer in the factory’s records.</p>
+      <a class="btn" href="/">Go to the start</a>
+    </div>
+  </Base>
+) : (
+  <html lang="en"><head><meta charset="utf-8" /><title>Not found</title></head><body><h1>Not found</h1><p><a href="/">Go to the start</a></p></body></html>
+)}

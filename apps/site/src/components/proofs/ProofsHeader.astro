@@ -1,0 +1,109 @@
+---
+/**
+ * The head of the three Proofs views: label, title, intro, the three figures, the view switch with
+ * counts that follow the filters, the Filters button and panel, and the "Filtered by" chips.
+ */
+import FilterPanel from './FilterPanel.astro';
+import Icon from '../Icon.astro';
+import { int, dayMonthYear } from '../../lib/format.ts';
+import { href } from '../../lib/canonical.ts';
+import { current, countLabel, VIEW_PATH, type View } from '../../lib/filters.ts';
+import type { ProofsData } from '../../lib/proofs.ts';
+interface Props { d: ProofsData; view: View; label: string; title: string; intro: string; sorts?: Array<{ key: string; label: string }> }
+const { d, view, label, title, intro, sorts } = Astro.props;
+const all = d.all;
+const issueProjects = all.issues.projects;
+const issueWhere = issueProjects.length === 0 ? 'none yet' : issueProjects.length === 1 ? `all in ${issueProjects[0]}` : `in ${issueProjects.slice(0, -1).join(', ')} and ${issueProjects.at(-1)}`;
+const cur = current(Astro.url);
+delete cur.show;
+delete cur.sort;
+const tabs: Array<[View, string, number]> = [['proofs', 'All', d.counts.proofs], ['projects', 'Projects', d.counts.projects], ['issues', 'Issues', d.counts.issues]];
+const n = d.chips.length;
+const shown = d.rows[view].length;
+const sort = Astro.url.searchParams.get('sort') ?? 'reviewed';
+---
+<span class="label kicker">{label} · ALL TIME · SINCE {dayMonthYear(d.c.meta.started).toUpperCase()}</span>
+<h1 class="title big">{title}</h1>
+<p class="lead tight">{intro}</p>
+<div class="figures">
+  <div><span class="n">{int(all.changes)}</span><span class="w">changes verified</span><span class="label">open source and synthetic</span></div>
+  <div><span class="n">{int(all.projects.all)}</span><span class="w">projects</span><span class="label">{all.projects.openSource} open source · {all.projects.synthetic} synthetic</span></div>
+  <div><span class="n blue">{int(all.issues.all)}</span><span class="w">open-source issues</span><span class="label">{issueWhere}</span></div>
+</div>
+<div class="toolbar">
+  <nav class="seg" aria-label="Proof views">
+    {tabs.map(([v, l, k]) => (
+      <a href={href(VIEW_PATH[v], cur)} aria-current={v === view ? 'page' : undefined}>{l}<span class="k">({int(k)})</span></a>
+    ))}
+  </nav>
+  <div class="tools-r">
+    {sorts && (
+      <div class="sorts" role="group" aria-label="Sort">
+        <span class="small">Sort</span>
+        {sorts.map((s) => <a href={href(VIEW_PATH[view], cur, { sort: s.key })} aria-current={s.key === sort ? 'true' : undefined}>{s.label}</a>)}
+      </div>
+    )}
+    <span class="label count">{countLabel(view, shown)}{view === 'proofs' ? ' · NEWEST FIRST' : ''}</span>
+    <button class:list={['filters-btn', { on: n > 0 }]} popovertarget="filters" aria-haspopup="dialog" aria-label={n ? `Filters, ${n} applied` : 'Filters'}>
+      <Icon name="filter" size={16} />Filters{n > 0 && <span class="badge">{n}</span>}
+    </button>
+  </div>
+  <FilterPanel d={d} view={view} />
+</div>
+{n > 0 && (
+  <div class="chips" role="group" aria-label="Filters applied">
+    <span class="small">Filtered by</span>
+    <div class="chip-list">
+      {d.chips.map((c) => (
+        <a class:list={['chip', c.state]} href={c.href} aria-label={`Remove filter ${c.label}`} title={c.state === 'unused' ? 'Kept from another view; it does not apply to this table' : c.state === 'highlighted' ? 'Kept from another view; its row is highlighted' : undefined}>
+          <span class="t">{c.label}</span><span aria-hidden="true" class="x">×</span>
+        </a>
+      ))}
+    </div>
+    <a class="small clear" href={VIEW_PATH[view]}>Clear all</a>
+  </div>
+)}
+<style>
+  .kicker { padding-top: 28px; font-size: 12px; }
+  .big { margin: 10px 0 12px; font-size: 44px; font-weight: 700; letter-spacing: -1.2px; line-height: 1.1; }
+  .tight { padding: 0 0 24px; }
+  .figures { display: flex; flex-wrap: wrap; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--rule); }
+  .figures > div { padding: 16px 32px; display: flex; flex-direction: column; gap: 2px; border-left: 1px solid var(--rule); }
+  .figures > div:first-child { padding-left: 0; border-left: 0; }
+  .figures .n { font-size: 40px; font-weight: 700; line-height: 1.05; }
+  .figures .n.blue { color: var(--accent); }
+  .figures .w { font-size: 13px; }
+  .toolbar { position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-top: 18px; }
+  .seg { display: flex; border: 1px solid var(--ink); align-self: flex-start; }
+  .seg a { display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 16px; text-decoration: none; font-size: 14px; white-space: nowrap; color: var(--ink); }
+  .seg a + a { border-left: 1px solid var(--ink); }
+  .seg a[aria-current='page'] { background: var(--ink); color: #fff; font-weight: 600; }
+  .seg .k { font-weight: 400; opacity: 0.75; }
+  .tools-r { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .count { font-size: 12px; }
+  .filters-btn { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); font-size: 14px; cursor: pointer; anchor-name: --filters; }
+  .filters-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .badge { min-width: 18px; height: 18px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; background: #fff; color: var(--accent); font-family: var(--mono); font-size: 11px; }
+  .sorts { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+  .sorts a { color: var(--muted); padding: 12px 0; }
+  .sorts a[aria-current='true'] { color: var(--ink); font-weight: 600; }
+  .chips { display: flex; align-items: center; gap: 6px; padding-top: 10px; min-width: 0; white-space: nowrap; }
+  .chip-list { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .chip { flex: none; max-width: 280px; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 10px; border: 1px solid var(--wash); border-radius: 999px; background: var(--wash); color: var(--ink-3); font-size: 12px; text-decoration: none; }
+  .chip .t { overflow: hidden; text-overflow: ellipsis; }
+  .chip .x { font-size: 14px; color: var(--faint); }
+  .chip.unused, .chip.highlighted { background: var(--paper); border: 1px dashed var(--stale); color: var(--faint); }
+  .chip.highlighted { border-style: solid; border-color: var(--accent); color: var(--accent); }
+  .clear { flex: none; padding: 8px 4px; }
+  @media (max-width: 759px) {
+    .kicker { padding-top: 18px; }
+    .big { font-size: 32px; }
+    .figures > div { flex: 1 1 33%; padding: 12px 10px; }
+    .figures > div:first-child { padding-left: 0; }
+    .figures .n { font-size: 28px; }
+    .figures .label { display: none; }
+    .seg { width: 100%; }
+    .seg a { flex: 1; justify-content: center; padding: 0 8px; }
+    .tools-r { width: 100%; justify-content: space-between; }
+  }
+</style>

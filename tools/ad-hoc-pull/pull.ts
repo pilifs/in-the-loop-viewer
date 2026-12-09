@@ -157,8 +157,8 @@ for (const type of ORDER) {
     sha256: sha256(canonicalJson(el.items.map((i) => [i.key, i.data]))),
   };
   // Segments hold at most CHUNK events and about MAX_BYTES, so each fits one ingest request.
-  const chunks: Array<typeof el.items> = [];
-  let cur: typeof el.items = [];
+  const chunks: Array<Array<(typeof el.items)[number]>> = [];
+  let cur: Array<(typeof el.items)[number]> = [];
   let size = 0;
   for (const it of el.items) {
     const n = JSON.stringify(it.data).length + 200;

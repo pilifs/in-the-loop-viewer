@@ -87,7 +87,7 @@ for (;;) {
   const e = heldBack.shift();
   if (e) batch.push(env(e, { ...(e.data as object), at: new Date().toISOString() }));
   if (Date.now() - lastBeat >= 2000) {
-    batch.push(env(state, { ...shift(state.data, stateDelta), asOf: new Date().toISOString() }));
+    batch.push(env(state, { ...(shift(state.data, stateDelta) as object), asOf: new Date().toISOString() }));
     lastBeat = Date.now();
   }
   await send(batch);

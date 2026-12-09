@@ -34,4 +34,9 @@ export async function chrome(tenant: string): Promise<Chrome> {
   };
 }
 
+/** A copy slot that still holds its bracketed placeholder ([Your paragraph…]). */
+export function isPlaceholder(text: string): boolean {
+  return /^\[[^\]]+\]$/.test(text.trim());
+}
+
 export type Section = 'home' | 'live' | 'issues' | 'proofs' | 'factory' | 'trends' | 'queue' | 'about' | 'briefs';

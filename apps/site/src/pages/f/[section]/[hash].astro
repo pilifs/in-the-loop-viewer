@@ -21,7 +21,9 @@ if (current !== hash) return Astro.redirect(`/f/${section}/${current}`, 307);
 Astro.locals.cache = POLICIES.immutable;
 Astro.locals.tags = ['live', `s:${m.snapshot.id}`];
 const ctx = section === 'now' ? await nowContext(Astro.locals.tenant, m) : null;
+const briefs: Record<string, boolean> = {};
+if (m.queueHead.active && `briefs/${m.queueHead.active.id}` in m.snapshot.documents) briefs[m.queueHead.active.id] = true;
 ---
 {section === 'now' && ctx && <NowSection now={m.now} {...ctx} />}
 {section === 'jobs' && <JobsList jobs={m.jobs.jobs} />}
-{section === 'queue-head' && <QueueHead model={m.queueHead} />}
+{section === 'queue-head' && <QueueHead model={m.queueHead} briefs={briefs} />}

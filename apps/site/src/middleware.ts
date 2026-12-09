@@ -16,8 +16,9 @@ const SECURITY: Record<string, string> = {
   'referrer-policy': 'strict-origin-when-cross-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
   'cross-origin-opener-policy': 'same-origin',
-  'content-security-policy': "frame-ancestors 'none'",
 };
+/** Directives a hashed <meta> policy cannot carry: appended to Astro's CSP header. */
+const CSP_EXTRA = "frame-ancestors 'none'";
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const url = new URL(ctx.request.url);
@@ -38,6 +39,9 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   const response = await next();
   const headers = new Headers(response.headers);
   for (const [k, v] of Object.entries(SECURITY)) if (!headers.has(k)) headers.set(k, v);
+  const csp = headers.get('content-security-policy');
+  const extra = e.ENVIRONMENT === 'local' ? CSP_EXTRA : `${CSP_EXTRA}; upgrade-insecure-requests`;
+  headers.set('content-security-policy', csp ? `${csp.replace(/;\s*$/, '')}; ${extra}` : extra);
   if ((env as unknown as { INDEXABLE?: string }).INDEXABLE !== 'true') headers.set('x-robots-tag', 'noindex');
 
   const policy = response.status >= 400 && response.status !== 404 ? POLICIES.none : (ctx.locals.cache ?? POLICIES.none);

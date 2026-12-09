@@ -110,7 +110,7 @@
   /* live chip */
   .chip-live { display: flex; align-items: center; gap: 6px; padding: 12px 8px; text-decoration: none; font-family: var(--mono); font-size: 11px; white-space: nowrap; color: var(--muted); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--stale); flex: none; }
-  [data-fresh='live'] .dot, .dot.on { background: var(--live); }
+  [data-fresh='live'] .chip-live .dot, [data-fresh='live'] .sheet-nav .dot, .dot.on { background: var(--live); }
   @media (max-width: 759px) { .chip-live { padding: 12px 4px; margin-right: 2px; } }
 
   /* phone menu: floating button and sheet */
@@ -284,4 +284,9 @@
   [data-fresh='reconnecting'] .if-reconnecting { display: revert !important; }
   [data-fresh='paused'] .if-live { display: none !important; }
   [data-fresh='paused'] .live-part .steps li, [data-fresh='paused'] .live-part .now-title { color: var(--faint); border-top-color: var(--rule-2); }
+}
+
+@layer components {
+  /* Copy that is still a bracketed placeholder: shown, but marked as unwritten (designs: grey italic). */
+  .placeholder { font-style: italic; color: var(--muted); }
 }

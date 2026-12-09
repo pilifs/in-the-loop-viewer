@@ -1,0 +1,14 @@
+---
+/** Shown when a page fails. Plain on purpose: it must not depend on the data that may have failed. */
+interface Props { error: unknown }
+const { error } = Astro.props;
+const notPublished = String((error as Error)?.message ?? '').startsWith('no published snapshot');
+---
+<html lang="en">
+  <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>{notPublished ? 'Nothing published yet' : 'Something went wrong'}</title></head>
+  <body style="font-family: system-ui, sans-serif; max-width: 640px; margin: 64px auto; padding: 0 20px; color: #111827; line-height: 1.5">
+    <h1 style="font-size: 28px">{notPublished ? 'Nothing published yet' : 'Something went wrong'}</h1>
+    <p>{notPublished ? 'This factory has not published a snapshot yet. Its pages appear as soon as the first one lands.' : 'The page could not be built just now. Try again in a minute.'}</p>
+    <p><a href="/">Try the start page</a></p>
+  </body>
+</html>

@@ -13,11 +13,16 @@
     "collector"
   ],
   "scripts": {
-    "pull": "node --experimental-strip-types tools/ad-hoc-pull/pull.ts",
-    "project": "node --experimental-strip-types tools/project-local.ts",
-    "typecheck": "tsc -b",
+    "pull": "node tools/ad-hoc-pull/pull.ts",
+    "project": "node tools/project-local.ts",
+    "typecheck": "npm run types:workers && tsc -p packages/contract --noEmit && tsc -p packages/adapters/in-the-loop --noEmit && tsc -p packages/compiler --noEmit && tsc -p packages/client --noEmit && tsc -p apps/ingest --noEmit && tsc -p tsconfig.tools.json --noEmit && npm run -w @loop/site check",
     "test": "vitest run",
-    "deps:check": "node --experimental-strip-types tools/check-deps.ts"
+    "deps:check": "node tools/check-deps.ts",
+    "dev": "npm run -w @loop/site dev",
+    "seed": "node tools/seed-local.ts",
+    "collect": "node collector/collect.ts --outbox raw/in-the-loop --key-file apps/ingest/.dev.vars",
+    "dev:live": "node tools/dev-live.ts",
+    "types:workers": "cd apps/site && wrangler types >/dev/null && cd ../ingest && wrangler types >/dev/null"
   },
   "engines": {
     "node": ">=24"
@@ -26,5 +31,11 @@
     "esbuild@0.28.2": true,
     "workerd@1.20261201.1": true,
     "workerd@1.20261207.1": true
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
   }
 }

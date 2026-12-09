@@ -74,7 +74,7 @@ export class FactoryRecords extends DurableObject<Env> {
     const problems = [...report.problems];
     if (report.ok && report.lane !== 'records') problems.push(`this endpoint takes the records lane, not ${report.lane}`);
     const secrets = findSecrets(body);
-    if (secrets.length) problems.push(...[...new Set(secrets.map((s) => s.rule))].map((r) => `possible secret (${r}): the segment was not accepted`));
+    if (secrets.length) problems.push(...[...new Set(secrets.map((s) => s.kind))].map((r) => `possible secret (${r}): the segment was not accepted`));
     if (!report.ok || problems.length) {
       const key = `quarantine/${tenant}/records/${new Date().toISOString().replace(/[:.]/g, '')}-${sha.slice(0, 12)}.ndjson`;
       await this.env.RAW.put(key, body, { customMetadata: { problems: JSON.stringify(problems).slice(0, 1800) } });

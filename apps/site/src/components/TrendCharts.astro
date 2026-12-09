@@ -2,16 +2,16 @@
 /** Four daily series with running totals, drawn on the server. */
 import type { TrendsDoc } from '@loop/contract';
 import { chart } from '../lib/chart.ts';
-import { compact, int } from '../lib/format.ts';
-interface Props { trends: TrendsDoc; keys?: string[] }
-const { trends, keys = ['commits', 'modelCalls', 'tokensIn', 'tokensOut'] } = Astro.props;
+import { compact, dayMonth, int } from '../lib/format.ts';
+interface Props { trends: TrendsDoc; keys?: string[]; large?: boolean }
+const { trends, keys = ['commits', 'modelCalls', 'tokensIn', 'tokensOut'], large = false } = Astro.props;
 const fmtFor = (k: string) => (k === 'commits' ? int : k === 'modelCalls' ? (v: number) => int(v) : (v: number) => compact(v));
 const totalFor = (k: string, v: number) => (k === 'commits' ? int(v) : compact(v));
 const charts = trends.series
   .filter((s) => keys.includes(s.key))
   .map((s) => ({ s, m: chart(s.name, s.daily, trends.from, fmtFor(s.key)) }));
 ---
-<div class="charts">
+<div class:list={['charts', { large }]}>
   {charts.map(({ s, m }) => (
     <figure class="chart">
       <div class="hd"><figcaption class="nm">{s.name}</figcaption><span class="tot">{totalFor(s.key, s.total)}</span></div>
@@ -24,6 +24,17 @@ const charts = trends.series
         </svg>
         <span class="pk" style={`left:${m.peakLeft}`} data-shift={m.peakShift} aria-hidden="true">{m.peakLabel}</span>
       </div>
+      {large && <div class="axis" aria-hidden="true"><span>{dayMonth(trends.from)}</span><span>{dayMonth(trends.to)}</span></div>}
     </figure>
   ))}
 </div>
+<style>
+  .large { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; margin-top: 18px; border-top: 1px solid var(--ink); }
+  .large .chart { padding: 22px 0 20px; gap: 6px; }
+  .large .nm { font-size: 16px; }
+  .large .tot { font-size: 34px; font-weight: 700; letter-spacing: -0.6px; }
+  .large svg { height: 150px; }
+  .large .pk { top: 50px; font-size: 11px; }
+  .axis { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  @media (max-width: 759px) { .large { grid-template-columns: 1fr; } .large svg { height: 110px; } .large .pk { top: 30px; } }
+</style>

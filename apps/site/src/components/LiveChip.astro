@@ -7,7 +7,7 @@ const text = fresh === 'live' ? 'LIVE' : fresh === 'reconnecting' ? 'RECONNECTIN
 ---
 <live-state poll={poll} asof={asOf ?? ''} fresh={fresh}>
   <a class="chip-live" href="/live" aria-label="Live: see what the factory is doing now" data-fresh={fresh}>
-    <span class:list={['dot', { on: fresh === 'live' }]}></span><span data-ago>{text}</span>
+    <span class="dot"></span><span data-ago>{text}</span>
   </a>
 </live-state>
 <script>

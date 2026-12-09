@@ -1,0 +1,79 @@
+---
+/**
+ * The filter panel: a popover (a dropdown on desktop, a bottom sheet on phones). Every option is a
+ * link that applies itself, so it works without JavaScript; filter-count turns the panel into staged
+ * choices with a live "Show N changes" count.
+ */
+import { href } from '../../lib/canonical.ts';
+import { countLabel, current, GROUP_LABEL, OPTIONS, PANEL, VIEW_PATH, type FilterKey, type View } from '../../lib/filters.ts';
+import type { ProofsData } from '../../lib/proofs.ts';
+interface Props { d: ProofsData; view: View }
+const { d, view } = Astro.props;
+const path = VIEW_PATH[view];
+const cur = current(Astro.url);
+delete cur.show;
+const opt = (k: FilterKey, v: string) => href(path, cur, { [k]: d.f[k] === v ? null : v });
+const projects = d.reviews.projects;
+---
+<filter-count view={view} base={path}>
+  <div id="filters" class="fpanel" popover role="dialog" aria-label="Filters">
+    <div class="fp-head"><b>Filters</b><button type="button" class="fp-x" popovertarget="filters" popovertargetaction="hide" aria-label="Close filters">×</button></div>
+    {PANEL[view].map((k) => (
+      <div class="fg" role="group" aria-label={GROUP_LABEL[k]}>
+        <span class="label">{GROUP_LABEL[k]}</span>
+        {k === 'project' ? (
+          <>
+            <input type="search" class="proj-search" aria-label="Search projects" placeholder={`Search ${projects.length} projects`} hidden />
+            <div class="opts proj-list">
+              {projects.map((p) => (
+                <a class="opt" data-k="project" data-v={p.key} data-name={`${p.name} ${p.owner ?? ''}`.toLowerCase()} href={opt('project', p.key)} aria-pressed={d.f.project === p.key ? 'true' : 'false'}>{p.name}</a>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div class="opts">
+            {OPTIONS[k].map(([v, l]) => (
+              <a class="opt" data-k={k} data-v={v} href={opt(k, v)} aria-pressed={d.f[k] === v ? 'true' : 'false'}>{l}</a>
+            ))}
+          </div>
+        )}
+        {k === 'source' && <span class="small">{d.c.t('proofs.synthetic-note')}</span>}
+        {k === 'source' && view === 'projects' && <span class="small">{d.c.t('projects.pick-note')}</span>}
+      </div>
+    ))}
+    <div class="fp-foot">
+      <a class="fp-clear" href={path}>Clear all</a>
+      <a class="btn dark fp-show" href={href(path, cur)}>Show <span data-count>{countLabel(view, d.rows[view].length)}</span></a>
+    </div>
+  </div>
+</filter-count>
+<style>
+  filter-count { display: contents; }
+  .fpanel { margin: 0; inset: auto; width: 400px; max-width: calc(100vw - 32px); max-height: min(80dvh, 640px); overflow-y: auto; padding: 6px 18px 16px; background: var(--paper); color: var(--ink); border: 1px solid var(--ink); box-shadow: 0 12px 32px rgb(17 24 39 / 0.16); }
+  @supports (anchor-name: --a) {
+    .fpanel { position-anchor: --filters; top: calc(anchor(bottom) + 8px); right: anchor(right); }
+  }
+  @supports not (anchor-name: --a) {
+    .fpanel { top: 120px; right: max(16px, calc((100vw - var(--page)) / 2 + var(--gutter))); }
+  }
+  .fpanel::backdrop { background: transparent; }
+  .fp-head { display: none; justify-content: space-between; align-items: center; padding: 6px 0; }
+  .fp-x { width: 44px; height: 44px; background: none; border: 0; font-size: 22px; cursor: pointer; margin-right: -12px; }
+  .fg { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .proj-list { max-height: 168px; overflow-y: auto; }
+  .opt { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); font-size: 13px; text-decoration: none; }
+  .opt[aria-pressed='true'] { background: var(--ink); color: #fff; }
+  .proj-search { height: 40px; border: 1px solid var(--rule-2); padding: 0 10px; font-size: 14px; width: 100%; }
+  .fp-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-top: 14px; }
+  .fp-clear { padding: 10px 4px; font-size: 14px; }
+  @media (max-width: 759px) {
+    .fpanel { position: fixed; inset: auto 0 0 0; width: 100%; max-width: none; max-height: 88dvh; border: 0; border-top: 1px solid var(--ink); padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    .fpanel::backdrop { background: rgb(17 24 39 / 0.38); }
+    .fp-head { display: flex; }
+    .fp-show { flex: 1; }
+  }
+</style>
+<script>
+  import '@client/filter-count.ts';
+</script>

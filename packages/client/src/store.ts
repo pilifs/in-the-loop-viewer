@@ -2,7 +2,7 @@
  * A tiny store for the live channel: one state document, shared by every element on the page.
  * Elements subscribe; live-state publishes. No framework, no signals library.
  */
-import type { LiveStateDoc } from '@loop/contract';
+import type { LiveStateDoc } from '@loop/contract/live';
 
 type Listener = (s: LiveStateDoc) => void;
 

@@ -6,7 +6,7 @@
  * stale rules: older than 2 minutes reconnects, older than 15 minutes pauses. Only state changes are
  * announced (role=status), never the ticking time. Publishes each state document to the store.
  */
-import { freshness, type Freshness, type LiveStateDoc } from '@loop/contract';
+import { freshness, type Freshness, type LiveStateDoc } from '@loop/contract/live';
 import { store } from './store.ts';
 
 const MAX_BACKOFF = 120_000;

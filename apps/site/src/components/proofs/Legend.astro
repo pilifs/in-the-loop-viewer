@@ -1,0 +1,18 @@
+---
+import { int } from '../../lib/format.ts';
+interface Props { totals: Record<string, number>; t: (k: string, f?: string) => string }
+const { totals, t } = Astro.props;
+const items: Array<[string, string, string]> = [['established', 'established', 'sw-est'], ['observed', 'observed', 'sw-obs'], ['refuted', 'refuted', 'sw-ref'], ['open', 'left open', 'sw-open']];
+---
+<div class="legend">
+  {items.map(([k, l, cls]) => (
+    <span><span class:list={['sw', cls]} aria-hidden="true"></span><strong>{int(totals[k] ?? 0)}</strong> {l} · {t(`verdicts.${k}.short`)}</span>
+  ))}
+</div>
+<style>
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 14px 0 6px; font-size: 12px; color: var(--muted); }
+  .legend > span { display: flex; align-items: center; gap: 6px; }
+  .legend strong { color: var(--ink); }
+  .sw { width: 10px; height: 10px; }
+  .sw-est { background: var(--ink); } .sw-obs { background: var(--stale); } .sw-ref { background: var(--accent); } .sw-open { border: 1px solid var(--stale); background: #fff; }
+</style>

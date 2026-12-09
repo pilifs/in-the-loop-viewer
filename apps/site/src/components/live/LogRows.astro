@@ -1,0 +1,39 @@
+---
+/**
+ * Log events as rows. Runs of four or more tool calls fold into a <details> ("··· 12 tool calls ·
+ * show"), so the conversation stays readable without JavaScript. Shared by the Live page and the
+ * immutable range endpoint /live/log/<session>/<from>-<to>.
+ */
+import type { LogEventRecord } from '@loop/contract';
+import { hhmm } from '../../lib/format.ts';
+interface Props { events: LogEventRecord[] }
+const { events } = Astro.props;
+type Group = { tools: LogEventRecord[] } | { e: LogEventRecord };
+const groups: Group[] = [];
+for (const e of events) {
+  const last = groups[groups.length - 1];
+  if (e.kind === 'tool') {
+    if (last && 'tools' in last) last.tools.push(e);
+    else groups.push({ tools: [e] });
+  } else groups.push({ e });
+}
+const label = (e: LogEventRecord) => (e.kind === 'input' ? (e.who === 'user' ? 'INPUT · PERSON' : 'INPUT') : e.kind === 'reply' ? 'REPLY' : e.kind === 'error' ? 'ERROR' : e.kind === 'compaction' ? 'CONTEXT COMPACTED' : e.kind.toUpperCase());
+---
+{groups.map((g) =>
+  'tools' in g ? (
+    g.tools.length >= 4 ? (
+      <details class="lg-fold" data-seq={g.tools[0]!.seq} data-last={g.tools.at(-1)!.seq}>
+        <summary><span></span><span>··· {g.tools.length} tool calls · <u>show</u></span></summary>
+        {g.tools.map((e) => <div class="lg-tool" id={`e${e.seq}`} data-seq={e.seq}><time datetime={e.at}>{hhmm(e.at)}</time><span class="tn">TOOL · {e.tool}</span><span class="ta">{e.arg}</span></div>)}
+      </details>
+    ) : (
+      g.tools.map((e) => <div class="lg-tool" id={`e${e.seq}`} data-seq={e.seq}><time datetime={e.at}>{hhmm(e.at)}</time><span class="tn">TOOL · {e.tool}</span><span class="ta">{e.arg}</span></div>)
+    )
+  ) : (
+    <div class:list={['lg-msg', g.e.kind]} id={`e${g.e.seq}`} data-seq={g.e.seq} data-io={g.e.kind === 'input' || g.e.kind === 'reply' ? '' : undefined}>
+      <time datetime={g.e.at}>{hhmm(g.e.at)}</time>
+      <span class="lb">{label(g.e)}</span>
+      <span class="tx">{g.e.text || (g.e.tool ? `${g.e.tool} ${g.e.arg ?? ''}` : '')}</span>
+    </div>
+  ),
+)}

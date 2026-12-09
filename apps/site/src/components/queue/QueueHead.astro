@@ -1,0 +1,38 @@
+---
+/** The family with the turn, its members and where each stands. Also the fragment /f/queue-head/<hash>. */
+import Steps from '../Steps.astro';
+import { hhmm } from '../../lib/format.ts';
+import type { QueueHeadModel } from '../../lib/live.ts';
+interface Props { model: QueueHeadModel }
+const { model } = Astro.props;
+const a = model.active;
+const stands: Record<string, string> = { done: 'Done', running: 'Running now', waiting: 'Waiting', 'set-aside': 'Set aside' };
+---
+{a ? (
+  <div class="qhead">
+    <div class="qhead-top small">
+      <span>Has the turn{a.since && <> since <time datetime={a.since}>{hhmm(a.since)}</time> UTC</>}</span>
+      <span>{a.entries.running} running · {a.entries.startable} to start · {a.entries.total} in all</span>
+    </div>
+    <a class="now-title" href={a.document ? `/briefs/${a.id}` : '/live'}>{a.title ?? a.id}</a>
+    {a.why && <p class="note">{a.why}</p>}
+    <ul class="members">
+      {a.members.map((mem) => {
+        const runningStep = mem.run ? model.running[mem.run] : undefined;
+        return (
+          <li class:list={['member', mem.stands]}>
+            <div class="mem-h">
+              <span class="label">{mem.slot}</span>
+              {mem.url ? <a href={mem.url}>{mem.label}</a> : <span>{mem.label}</span>}
+              <span class="small stands">{runningStep ? `Running · ${runningStep}` : stands[mem.stands]}</span>
+            </div>
+            <Steps steps={Object.entries(mem.steps).map(([name, state]) => ({ name, state }))} label={`Steps of ${mem.label}`} />
+            {mem.note && <p class="note">{mem.note}</p>}
+          </li>
+        );
+      })}
+    </ul>
+  </div>
+) : (
+  <p class="note">No family has the turn.</p>
+)}

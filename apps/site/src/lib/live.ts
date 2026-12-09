@@ -170,3 +170,16 @@ export async function stateDoc(tenant: string, m: LiveModels): Promise<LiveState
     logsPaused: m.view?.logsPaused ?? false,
   };
 }
+
+/** What the Right-now section needs beyond the live models: all from the snapshot, so covered by its id. */
+export async function nowContext(tenant: string, m: LiveModels) {
+  const snap = m.snapshot;
+  const [recent, copy] = await Promise.all([doc(tenant, 'recent', 'recent', snap), doc(tenant, 'copy', 'copy', snap)]);
+  const has = (name: string) => name in snap.documents;
+  const last = recent.sessions[0];
+  return {
+    hasBrief: !!m.now.run && has(`briefs/${m.now.run.brief}`),
+    lastSession: last ? { label: last.label, run: last.run, ended: last.ended, brief: !!last.run && has(`briefs/${last.run}`) } : null,
+    idleCopy: copy.blocks['live.idle']?.text ?? '',
+  };
+}

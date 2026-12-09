@@ -1,0 +1,59 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // The write side. Takes signed segments from collectors, keeps the raw stream, projects snapshots,
+  // and holds the live tail. Pages never call it directly, only through the FactoryLive binding.
+  "name": "viewer-ingest",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "r2_buckets": [
+    // Public documents (read by the site and the static host): data/<tenant>/…
+    { "binding": "STATIC", "bucket_name": "loop-static" },
+    // Private: raw/<tenant>/segments/…, quarantine/<tenant>/…
+    { "binding": "RAW", "bucket_name": "loop-raw" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "FACTORY_RECORDS", "class_name": "FactoryRecords" },
+      { "name": "FACTORY_LIVE", "class_name": "FactoryLive" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FactoryRecords", "FactoryLive"] }],
+  "workflows": [{ "name": "viewer-projection", "binding": "PROJECTION", "class_name": "ProjectionWorkflow" }],
+  "vars": { "ENVIRONMENT": "local", "STRICT_COPY": "false" },
+  // Secrets (wrangler secret put; locally in .dev.vars): INGEST_KEYS = {"<tenant>": "<key>"}, ADMIN_TOKEN.
+  "observability": { "enabled": true },
+  "env": {
+    "dev": {
+      "name": "viewer-ingest-dev",
+      "routes": [{ "pattern": "loop-dev-ingest.terminalvalue.net", "custom_domain": true }],
+      "r2_buckets": [
+        { "binding": "STATIC", "bucket_name": "loop-dev-static" },
+        { "binding": "RAW", "bucket_name": "loop-dev-raw" }
+      ],
+      "durable_objects": {
+        "bindings": [
+          { "name": "FACTORY_RECORDS", "class_name": "FactoryRecords" },
+          { "name": "FACTORY_LIVE", "class_name": "FactoryLive" }
+        ]
+      },
+      "workflows": [{ "name": "viewer-projection-dev", "binding": "PROJECTION", "class_name": "ProjectionWorkflow" }],
+      "vars": { "ENVIRONMENT": "dev", "STRICT_COPY": "false" }
+    },
+    "production": {
+      "name": "viewer-ingest",
+      "routes": [{ "pattern": "loop-ingest.terminalvalue.net", "custom_domain": true }],
+      "r2_buckets": [
+        { "binding": "STATIC", "bucket_name": "loop-static" },
+        { "binding": "RAW", "bucket_name": "loop-raw" }
+      ],
+      "durable_objects": {
+        "bindings": [
+          { "name": "FACTORY_RECORDS", "class_name": "FactoryRecords" },
+          { "name": "FACTORY_LIVE", "class_name": "FactoryLive" }
+        ]
+      },
+      "workflows": [{ "name": "viewer-projection", "binding": "PROJECTION", "class_name": "ProjectionWorkflow" }],
+      "vars": { "ENVIRONMENT": "production", "STRICT_COPY": "true" }
+    }
+  }
+}

@@ -18,11 +18,15 @@ import { canonicalJson } from '../../packages/contract/src/identity.ts';
 import { redactValue } from '../../packages/contract/src/scan.ts';
 import { segmentName, toNdjson, type Envelope, type Lane, type SegmentRef, type StreamManifest } from '../../packages/contract/src/envelope.ts';
 import { RAW_SCHEMA_VERSION, type RawElementTypes, type RawSiteCopy, type RawType } from '../../packages/adapters/in-the-loop/src/raw.ts';
+import { StreamValidator } from '../../packages/contract/src/validate.ts';
+import { STREAM_SCHEMAS } from '../../packages/contract/src/streams.ts';
 import { GitAt } from './git.ts';
 import { pullCommitDays, pullSessions } from './sessions.ts';
 import { pullChanges, pullIssues } from './changes.ts';
 import { pullBriefs, pullJobs, pullLandings, pullQueue, readQueueJson, sampleLiveState } from './queue.ts';
 import { pullLogEvents, type LogSample } from './logs.ts';
+
+const validator = new StreamValidator(STREAM_SCHEMAS['in-the-loop@1']!);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -180,6 +184,9 @@ for (const type of ORDER) {
       data: it.data,
     }));
     const text = toNdjson(events);
+    // The ingest refuses a segment that fails the schema: catch it here, before anything is written.
+    const report = validator.checkSegment(text);
+    if (!report.ok) throw new Error(`${type} ${from}-${seq[el.lane]} fails the schema:\n  ${report.problems.join('\n  ')}`);
     const path = `segments/${el.lane}/${type}/${segmentName(from, seq[el.lane])}`;
     mkdirSync(dirname(join(out, path)), { recursive: true });
     writeFileSync(join(out, path), text);

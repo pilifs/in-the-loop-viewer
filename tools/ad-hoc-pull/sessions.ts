@@ -69,7 +69,7 @@ export function pullSessions(git: GitAt, queueSessions: Record<string, QueueSess
       title: manifest?.title ?? null,
       client: manifest?.client?.tool ?? null,
       models: (manifest?.models as string[] | undefined) ?? byModel.map((m) => m.model),
-      efforts: byEffort.map((e) => e.effort),
+      efforts: byEffort.map((e) => e.effort).filter((e): e is string => typeof e === 'string' && e !== ''),
       started: manifest?.started ?? null,
       ended: manifest?.ended ?? null,
       status: manifest?.status ?? null,
@@ -111,10 +111,12 @@ export function pullSessions(git: GitAt, queueSessions: Record<string, QueueSess
         for (const e of efforts) {
           const share = exact ? 1 : ((m.api_calls ?? 0) / totalCalls) * ((e.api_calls ?? 0) / totalEffortCalls);
           if (share === 0) continue;
-          const key = `${day.date}|${m.model}|${e.effort}`;
+          const model = m.model || 'unknown';
+          const effort = e.effort || 'unknown';
+          const key = `${day.date}|${model}|${effort}`;
           let u = usage.get(key);
           if (!u) {
-            u = { date: day.date, model: m.model, effort: e.effort, apiCalls: 0, toolCalls: 0, tokens: tokensOf(undefined), sessions: 0, exact: true };
+            u = { date: day.date, model, effort, apiCalls: 0, toolCalls: 0, tokens: tokensOf(undefined), sessions: 0, exact: true };
             usage.set(key, u);
           }
           const t = tokensOf(day);

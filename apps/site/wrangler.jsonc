@@ -13,6 +13,9 @@
   "durable_objects": {
     "bindings": [{ "name": "FACTORY_LIVE", "class_name": "FactoryLive", "script_name": "viewer-ingest" }]
   },
+  // Local development only: /ingest/* and /admin/* are proxied to the ingest Worker, which runs in
+  // the same dev session (an auxiliary Worker), so the collector needs one address.
+  "services": [{ "binding": "INGEST", "service": "viewer-ingest" }],
   "vars": {
     "DEFAULT_TENANT": "in-the-loop",
     "ENVIRONMENT": "local",

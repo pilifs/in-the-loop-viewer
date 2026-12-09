@@ -30,9 +30,11 @@ class LiveFragment extends HTMLElement {
       if (!r.ok) return;
       const html = await r.text();
       if (this.loading !== hash) return;
+      // A stale hash redirects to the current one: keep the hash actually rendered.
+      const served = new URL(r.url).pathname.split('/').pop() || hash;
       swap(() => {
         this.innerHTML = html;
-        this.setAttribute('hash', hash);
+        this.setAttribute('hash', served);
       });
     } finally {
       if (this.loading === hash) this.loading = '';

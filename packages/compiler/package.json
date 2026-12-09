@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "description": "Factory records → per-view documents. Pure: no I/O. Imports only @loop/contract.",
-  "exports": { ".": "./src/index.ts" },
+  "exports": { ".": "./src/index.ts", "./project": "./src/project.ts" },
   "dependencies": { "@loop/contract": "*" }
 }

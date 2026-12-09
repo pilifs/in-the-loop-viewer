@@ -1,0 +1,3 @@
+# Local secrets for the ingest Worker. Copy to .dev.vars (git-ignored). Never use these values elsewhere.
+INGEST_KEYS={"in-the-loop":"local-dev-ingest-key-not-a-secret"}
+ADMIN_TOKEN=local-dev-admin-token

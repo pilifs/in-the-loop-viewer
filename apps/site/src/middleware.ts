@@ -21,6 +21,8 @@ const SECURITY: Record<string, string> = {
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const url = new URL(ctx.request.url);
+  const e = env as unknown as { ENVIRONMENT?: string; INGEST?: Fetcher };
+  if (e.ENVIRONMENT === 'local' && e.INGEST && /^\/(ingest|admin)\//.test(url.pathname)) return e.INGEST.fetch(ctx.request);
   ctx.locals.tenant = resolveTenant(url);
 
   if (ctx.request.method === 'GET' || ctx.request.method === 'HEAD') {

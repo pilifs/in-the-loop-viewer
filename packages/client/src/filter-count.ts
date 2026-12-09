@@ -68,7 +68,9 @@ class FilterCount extends HTMLElement {
       const k = o.dataset.k!;
       const v = o.dataset.v!;
       const on = this.staged.get(k) === v;
-      o.setAttribute('aria-pressed', String(on));
+      // Links: the chosen option is aria-current (aria-pressed is for buttons).
+      o.toggleAttribute('aria-current', on);
+      if (on) o.setAttribute('aria-current', 'true');
       const next = new Map(this.staged);
       if (on) next.delete(k);
       else next.set(k, v);

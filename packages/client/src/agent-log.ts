@@ -142,7 +142,10 @@ class AgentLog extends HTMLElement {
       e.preventDefault();
       const io = show.dataset.show === 'io';
       this.toggleAttribute('data-io', io);
-      this.querySelectorAll('a[data-show]').forEach((a) => a.setAttribute('aria-pressed', String((a as HTMLElement).dataset.show === show.dataset.show)));
+      this.querySelectorAll<HTMLElement>('a[data-show]').forEach((a) => {
+        if (a.dataset.show === show.dataset.show) a.setAttribute('aria-current', 'true');
+        else a.removeAttribute('aria-current');
+      });
       history.replaceState(null, '', show.href);
       if (this.follow) this.toBottom();
     }

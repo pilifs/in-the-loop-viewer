@@ -1,0 +1,70 @@
+# A v* tag → the release gates, then deploy production (STRATEGY.md §9.2). Written, not yet run.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Unit tests and golden fixtures (snapshot 0 projects to its committed figures)
+        run: npm test
+      - name: Dependency rules
+        run: npm run deps:check
+      - name: Copy is written (a release compile fails on any [bracketed placeholder])
+        run: node tools/project-local.ts --strict
+      - run: npm run -w @loop/site build
+        env: { STATIC_ORIGIN: https://loop-static.terminalvalue.net, LOOP_DEV_INGEST: '0' }
+      - name: Browser tests (Chromium, WebKit, Firefox at 390 and 1280 px) with axe
+        run: |
+          npx playwright install --with-deps chromium webkit firefox
+          npm run seed && npx playwright test
+      - name: Lighthouse CI against the dev deployment of this commit
+        run: npx @lhci/cli autorun --config=.github/lighthouserc.json
+
+  deploy:
+    needs: gates
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx wrangler deploy --env production
+        working-directory: apps/ingest
+      - run: npm run -w @loop/site build
+        env: { STATIC_ORIGIN: https://loop-static.terminalvalue.net, LOOP_DEV_INGEST: '0' }
+      - run: |
+          cd apps/site/dist/client
+          find _astro -type f | while read -r f; do
+            npx wrangler r2 object put "loop-static/$f" --file "$f" --remote \
+              --cache-control "public, max-age=31536000, immutable" >/dev/null
+          done
+      - run: npx wrangler deploy --env production
+        working-directory: apps/site
+      - name: Re-project if the adapter or compiler changed since the previous tag
+        run: |
+          prev=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          if [ -z "$prev" ] || git diff --name-only "$prev" HEAD | grep -qE '^packages/(adapters|compiler|contract)/'; then
+            curl -fsS -X POST -H "authorization: Bearer ${{ secrets.ADMIN_TOKEN }}" \
+              https://loop-ingest.terminalvalue.net/admin/in-the-loop/reproject
+          fi

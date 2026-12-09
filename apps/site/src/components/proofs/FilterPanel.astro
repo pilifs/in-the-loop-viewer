@@ -26,14 +26,14 @@ const projects = d.reviews.projects;
             <input type="search" class="proj-search" aria-label="Search projects" placeholder={`Search ${projects.length} projects`} hidden />
             <div class="opts proj-list">
               {projects.map((p) => (
-                <a class="opt" data-k="project" data-v={p.key} data-name={`${p.name} ${p.owner ?? ''}`.toLowerCase()} href={opt('project', p.key)} aria-pressed={d.f.project === p.key ? 'true' : 'false'}>{p.name}</a>
+                <a class="opt" data-k="project" data-v={p.key} data-name={`${p.name} ${p.owner ?? ''}`.toLowerCase()} href={opt('project', p.key)} aria-current={d.f.project === p.key ? 'true' : undefined}>{p.name}</a>
               ))}
             </div>
           </>
         ) : (
           <div class="opts">
             {OPTIONS[k].map(([v, l]) => (
-              <a class="opt" data-k={k} data-v={v} href={opt(k, v)} aria-pressed={d.f[k] === v ? 'true' : 'false'}>{l}</a>
+              <a class="opt" data-k={k} data-v={v} href={opt(k, v)} aria-current={d.f[k] === v ? 'true' : undefined}>{l}</a>
             ))}
           </div>
         )}
@@ -63,7 +63,7 @@ const projects = d.reviews.projects;
   .opts { display: flex; flex-wrap: wrap; gap: 6px; }
   .proj-list { max-height: 168px; overflow-y: auto; }
   .opt { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); font-size: 13px; text-decoration: none; }
-  .opt[aria-pressed='true'] { background: var(--ink); color: #fff; }
+  .opt[aria-current='true'] { background: var(--ink); color: #fff; }
   .proj-search { height: 40px; border: 1px solid var(--rule-2); padding: 0 10px; font-size: 14px; width: 100%; }
   .fp-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-top: 14px; }
   .fp-clear { padding: 10px 4px; font-size: 14px; }

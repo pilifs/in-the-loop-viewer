@@ -22,7 +22,8 @@
     "seed": "node tools/seed-local.ts",
     "collect": "node collector/collect.ts --outbox raw/in-the-loop --key-file apps/ingest/.dev.vars",
     "dev:live": "node tools/dev-live.ts",
-    "types:workers": "cd apps/site && wrangler types >/dev/null && cd ../ingest && wrangler types >/dev/null"
+    "types:workers": "cd apps/site && wrangler types >/dev/null && cd ../ingest && wrangler types >/dev/null",
+    "e2e": "playwright test"
   },
   "engines": {
     "node": ">=24"
@@ -34,7 +35,9 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@axe-core/playwright": "^4.14.1",
     "@cloudflare/workers-types": "^5.20261207.1",
+    "@playwright/test": "^1.65.2",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   }

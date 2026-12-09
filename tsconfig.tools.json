@@ -1,5 +1,22 @@
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "types": ["node"], "lib": ["es2024", "dom"] },
-  "include": ["tools/**/*.ts", "collector/**/*.ts", "handoff/**/*.ts"]
+  "compilerOptions": {
+    "types": [
+      "node"
+    ],
+    "lib": [
+      "es2024",
+      "dom"
+    ]
+  },
+  "include": [
+    "tools/**/*.ts",
+    "collector/**/*.ts",
+    "handoff/**/*.ts",
+    "packages/**/test/**/*.ts",
+    "apps/site/test/**/*.ts",
+    "tests/**/*.ts",
+    "vitest.config.ts",
+    "playwright.config.ts"
+  ]
 }

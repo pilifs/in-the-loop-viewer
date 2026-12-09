@@ -8,6 +8,7 @@
   },
   "include": [
     "src",
+    "test",
     "worker-configuration.d.ts"
   ]
 }

@@ -20,14 +20,18 @@ interface Props {
   /** Poll the live state every 3 s (Home, Live) instead of 30 s. */
   fastPoll?: boolean;
   og?: string;
-  wide?: boolean;
+  /** Keep the phone menu button above a fixed footer (the Live log), as designed. */
+  fabAboveFooter?: boolean;
 }
-const { c, section, title, description, fastPoll = false, og } = Astro.props;
+const { c, section, title, description, fastPoll = false, og, fabAboveFooter = false } = Astro.props;
+// Link-preview cards are not rendered yet (they belong in the projection Workflow); until they are,
+// pages name no image rather than a missing one.
+const OG_IMAGES = false;
 const site = c.meta.tenant.name;
 const fullTitle = section === 'home' ? `${site} · ${c.meta.tenant.tagline}` : `${title} · ${site}`;
 const desc = description ?? c.t('home.intro', c.meta.tenant.tagline);
 const canonical = new URL(Astro.url.pathname + Astro.url.search, Astro.url.origin).href;
-const ogImage = og ? new URL(og, Astro.url.origin).href : null;
+const ogImage = OG_IMAGES && og ? new URL(og, Astro.url.origin).href : null;
 ---
 <!doctype html>
 <html lang="en" data-fresh={c.fresh}>
@@ -60,7 +64,7 @@ const ogImage = og ? new URL(og, Astro.url.origin).href : null;
       <slot />
     </main>
     <Footer c={c} />
-    <MenuSheet c={c} section={section} />
+    <MenuSheet c={c} section={section} aboveFooter={fabAboveFooter} />
     <div id="live-status" class="sr-only" role="status" aria-live="polite"></div>
   </body>
 </html>

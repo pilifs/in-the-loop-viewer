@@ -82,7 +82,8 @@
   .hdr { border-bottom: 1px solid var(--ink); view-transition-name: header; }
   .hdr-in { max-width: var(--page); margin: 0 auto; padding: 8px var(--gutter); display: flex; justify-content: space-between; align-items: center; gap: 16px; }
   .brand { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
-  .wordmark { text-decoration: none; font-size: 20px; font-weight: 700; letter-spacing: -0.3px; white-space: nowrap; }
+  /* 44 px target without moving the header: padding out, margin back. */
+  .wordmark { text-decoration: none; font-size: 20px; font-weight: 700; letter-spacing: -0.3px; white-space: nowrap; padding-block: 9px; margin-block: -9px; }
   .tagline { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .nav { display: flex; align-items: center; gap: 24px; font-size: 14px; margin-left: auto; margin-right: 8px; }
   .nav a, .nav button.more { text-decoration: none; padding: 12px 0; white-space: nowrap; color: var(--muted); background: none; border: 0; cursor: pointer; }
@@ -108,10 +109,10 @@
   @media (min-width: 760px) { .tagline.below { display: none; } }
 
   /* live chip */
-  .chip-live { display: flex; align-items: center; gap: 6px; padding: 12px 8px; text-decoration: none; font-family: var(--mono); font-size: 11px; white-space: nowrap; color: var(--muted); }
+  .chip-live { display: flex; align-items: center; gap: 6px; padding: 14px 8px; margin-block: -2px; text-decoration: none; font-family: var(--mono); font-size: 11px; white-space: nowrap; color: var(--muted); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--stale); flex: none; }
   [data-fresh='live'] .chip-live .dot, [data-fresh='live'] .sheet-nav .dot, .dot.on { background: var(--live); }
-  @media (max-width: 759px) { .chip-live { padding: 12px 4px; margin-right: 2px; } }
+  @media (max-width: 759px) { .chip-live { padding: 14px 4px; margin-right: 2px; } }
 
   /* phone menu: floating button and sheet */
   .fab {

@@ -30,7 +30,7 @@ const title = selected ? `${selected.name} agent` : session ? `Session ${session
 Astro.locals.cache = POLICIES.live;
 Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
 ---
-<Base c={c} section="live" title="Live" description="What the factory is working on now." fastPoll og="/og/live.png">
+<Base c={c} section="live" title="Live" description="What the factory is working on now." fastPoll og="/og/live.png" fabAboveFooter={!idle && tab === 'log'}>
   {idle ? (
     <div class="idle">
       <span class="label">Nothing running · as of <span data-asof-hhmm>{hhmm(c.live.asOf)}</span> UTC</span>
@@ -119,8 +119,8 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
               <div class="lh-l">
                 <span class="lh-t">{title}</span>
                 <div class="seg sm" role="group" aria-label="Show">
-                  <a href={href('/live', params, { show: null })} aria-pressed={!ioOnly ? 'true' : 'false'} data-show="all">All</a>
-                  <a href={href('/live', params, { show: 'io' })} aria-pressed={ioOnly ? 'true' : 'false'} data-show="io">Input / Reply</a>
+                  <a href={href('/live', params, { show: null })} aria-current={!ioOnly ? 'true' : undefined} data-show="all">All</a>
+                  <a href={href('/live', params, { show: 'io' })} aria-current={ioOnly ? 'true' : undefined} data-show="io">Input / Reply</a>
                 </div>
                 {selected?.headless && <span class="tag">HEADLESS</span>}
               </div>
@@ -224,9 +224,9 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
   .lh-r { gap: 4px; }
   .lh-t { font-size: 17px; font-weight: 600; }
   .seg { display: flex; border: 1px solid var(--ink); }
-  .seg a { display: flex; align-items: center; height: 36px; padding: 0 14px; font-size: 13px; text-decoration: none; color: var(--ink); }
+  .seg a { display: flex; align-items: center; height: 44px; padding: 0 14px; font-size: 13px; text-decoration: none; color: var(--ink); }
   .seg a + a { border-left: 1px solid var(--ink); }
-  .seg a[aria-pressed='true'] { background: var(--ink); color: #fff; }
+  .seg a[aria-current='true'] { background: var(--ink); color: #fff; }
   .tag { font-family: var(--mono); font-size: 11px; letter-spacing: 0.6px; border: 1px solid var(--rule-2); padding: 3px 8px; }
   .nb { width: 44px; height: 44px; border: 1px solid var(--rule-2); background: #fff; font-size: 15px; cursor: pointer; }
   .nav-count { padding-right: 6px; font-family: var(--mono); }

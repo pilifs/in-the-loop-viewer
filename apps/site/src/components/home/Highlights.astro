@@ -37,7 +37,7 @@ const { slides } = Astro.props;
   .hl { display: block; position: relative; margin-top: 24px; background: var(--accent); color: #fff; }
   .hl-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
   .hl-track::-webkit-scrollbar { display: none; }
-  .hl-slide { flex: 0 0 100%; scroll-snap-align: start; color: #fff; text-decoration: none; padding: 22px 28px 30px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px 32px; }
+  .hl-slide { flex: 0 0 100%; scroll-snap-align: start; color: #fff; text-decoration: none; padding: 22px 28px 48px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px 32px; }
   .hl-slide:hover { color: #fff; }
   .hl-slide:focus-visible { outline: 2px solid #fff; outline-offset: -6px; }
   .hl-num { font-size: 64px; font-weight: 700; line-height: 1; letter-spacing: -2px; min-width: 72px; }
@@ -46,12 +46,13 @@ const { slides } = Astro.props;
   .hl-text { font-size: 20px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .hl-see { font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
   .hl-slide { display: grid; grid-template-columns: auto 1fr auto; }
-  .hl-ctl { position: absolute; right: 22px; bottom: 4px; display: flex; }
-  .hl-ctl button { width: 28px; height: 28px; padding: 0; background: none; border: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #fff; }
+  .hl-ctl { position: absolute; right: 12px; bottom: 0; display: flex; }
+  /* 44 px targets; the visible dot stays 7 px. */
+  .hl-ctl button { width: 44px; height: 44px; padding: 0; background: none; border: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #fff; }
   .hl-ctl button span { width: 7px; height: 7px; border-radius: 50%; background: rgb(255 255 255 / 0.35); }
   .hl-ctl button[aria-current='true'] span { background: #fff; }
   .hl-ctl button:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
-  .hl-pause { margin-left: 2px; }
+  
   .hl .i-play, .hl[paused] .i-pause { display: none; }
   .hl[paused] .i-play { display: block; }
   highlight-carousel:not(:defined) .hl-ctl { visibility: hidden; }

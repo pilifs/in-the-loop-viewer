@@ -289,7 +289,15 @@ export interface RecentDoc extends Doc {
   jobs: Array<{ id: string; kind: string; subject: string; status: string; at: Iso | null }>;
 }
 
+/** og: the link-preview card for each page, by key (home, live, proofs, issues, factory, issues/<id>). */
+export interface OgDoc {
+  v: 1;
+  /** The image is og/<hash>.png on the static host, 1200×630. */
+  cards: Record<string, { hash: string; alt: string }>;
+}
+
 export interface DocTypes {
+  og: OgDoc;
   meta: MetaDoc;
   copy: CopyDoc;
   summary: SummaryDoc;

@@ -11,6 +11,7 @@ import MenuSheet from '../components/MenuSheet.astro';
 import Footer from '../components/Footer.astro';
 import type { Chrome, Section } from '../lib/page.ts';
 import { POLL_FAST_MS, POLL_SLOW_MS } from '@loop/contract';
+import { env } from 'cloudflare:workers';
 
 interface Props {
   c: Chrome;
@@ -19,19 +20,22 @@ interface Props {
   description?: string;
   /** Poll the live state every 3 s (Home, Live) instead of 30 s. */
   fastPoll?: boolean;
+  /** The page's link-preview card: home, live, proofs, issues, factory or issues/<id>. Default: home. */
   og?: string;
   /** Keep the phone menu button above a fixed footer (the Live log), as designed. */
   fabAboveFooter?: boolean;
 }
 const { c, section, title, description, fastPoll = false, og, fabAboveFooter = false } = Astro.props;
-// Link-preview cards are not rendered yet (they belong in the projection Workflow); until they are,
-// pages name no image rather than a missing one.
-const OG_IMAGES = false;
 const site = c.meta.tenant.name;
 const fullTitle = section === 'home' ? `${site} · ${c.meta.tenant.tagline}` : `${title} · ${site}`;
 const desc = description ?? c.t('home.intro', c.meta.tenant.tagline);
 const canonical = new URL(Astro.url.pathname + Astro.url.search, Astro.url.origin).href;
-const ogImage = OG_IMAGES && og ? new URL(og, Astro.url.origin).href : null;
+// Cards are rendered by the projection Workflow to og/<hash>.png on the static host; locally the site
+// serves that key itself (pages/og/[file].ts).
+const card = c.og?.cards[og ?? 'home'] ?? c.og?.cards.home ?? null;
+const e = env as unknown as { ENVIRONMENT?: string; STATIC_ORIGIN?: string };
+const ogBase = e.ENVIRONMENT === 'local' || !e.STATIC_ORIGIN ? Astro.url.origin : e.STATIC_ORIGIN;
+const ogImage = card ? `${ogBase.replace(/\/$/, '')}/og/${card.hash}.png` : null;
 ---
 <!doctype html>
 <html lang="en" data-fresh={c.fresh}>
@@ -54,6 +58,7 @@ const ogImage = OG_IMAGES && og ? new URL(og, Astro.url.origin).href : null;
     {ogImage && <meta property="og:image" content={ogImage} />}
     {ogImage && <meta property="og:image:width" content="1200" />}
     {ogImage && <meta property="og:image:height" content="630" />}
+    {ogImage && <meta property="og:image:alt" content={card!.alt} />}
     <meta name="twitter:card" content={ogImage ? 'summary_large_image' : 'summary'} />
     <slot name="head" />
   </head>

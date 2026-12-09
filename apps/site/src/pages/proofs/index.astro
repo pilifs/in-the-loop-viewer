@@ -30,7 +30,7 @@ const mix = (o: Record<string, number>, missed: boolean) => {
 Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
 ---
-<Base c={d.c} section="proofs" title="Proofs" description={d.c.t('proofs.intro')} og="/og/proofs.png">
+<Base c={d.c} section="proofs" title="Proofs" description={d.c.t('proofs.intro')} og="proofs">
   <ProofsHeader d={d} view="proofs" label="PROOFS" title="Proofs" intro={d.c.t('proofs.intro')} />
   <Legend totals={totals} t={d.c.t} />
   {list.length === 0 ? <Empty what="changes" clear="/proofs" /> : (

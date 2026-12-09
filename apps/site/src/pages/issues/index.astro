@@ -13,7 +13,7 @@ const list = d.rows.issues;
 Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:issues'];
 ---
-<Base c={d.c} section="issues" title="Open-source issues found" description={d.c.t('issues.intro')} og="/og/issues.png">
+<Base c={d.c} section="issues" title="Open-source issues found" description={d.c.t('issues.intro')} og="issues">
   <ProofsHeader d={d} view="issues" label={`FOUND BY ${d.c.meta.tenant.name.toUpperCase()} · CONFIRMED ONLY`} title="Open-source issues found" intro={d.c.t('issues.intro')} />
   {list.length === 0 ? <Empty what="issues" clear="/issues" /> : (
     <ul class="issues">

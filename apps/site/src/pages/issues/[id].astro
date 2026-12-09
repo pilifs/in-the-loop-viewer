@@ -29,7 +29,7 @@ const evidence = [
 Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${c.snap.id}`, `issue:${r.id}`];
 ---
-<Base c={c} section="issues" title={r.title} description={`${lib} #${r.pr}: ${r.title}`} og={`/og/issues/${r.id}.png`}>
+<Base c={c} section="issues" title={r.title} description={`${lib} #${r.pr}: ${r.title}`} og={`issues/${r.id}`}>
   <article class="issue">
     <a class="back" href="/issues">‹ All issues</a>
     <span class="label kicker">{pre ? 'ISSUE' : 'REGRESSION'} · {r.id.toUpperCase()}{pre && <span class="pre">PRE-EXISTING</span>}</span>

@@ -48,3 +48,16 @@ test('an unknown issue is a 404 page', async ({ page }) => {
   const res = await page.goto('/issues/RC-0000000000');
   expect(res?.status()).toBe(404);
 });
+
+test('each page names a link-preview card that exists and is 1200×630', async ({ page, request }) => {
+  for (const path of ['/', '/live', '/proofs', '/issues', '/factory']) {
+    await page.goto(path);
+    const src = await page.locator('meta[property="og:image"]').getAttribute('content');
+    expect(src, path).toMatch(/\/og\/[0-9a-f]{32}\.png$/);
+    const res = await request.get(src!);
+    expect(res.headers()['content-type']).toBe('image/png');
+    const png = await res.body();
+    // IHDR: width and height, big-endian, at bytes 16 and 20.
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+  }
+});

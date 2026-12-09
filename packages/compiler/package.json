@@ -3,7 +3,14 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Factory records → per-view documents. Pure: no I/O. Imports only @loop/contract.",
-  "exports": { ".": "./src/index.ts", "./project": "./src/project.ts" },
-  "dependencies": { "@loop/contract": "*" }
+  "description": "Factory records \u2192 per-view documents. Pure: no I/O. Imports only @loop/contract.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./project": "./src/project.ts",
+    "./cards": "./src/cards.ts",
+    "./fonts/*": "./fonts/*"
+  },
+  "dependencies": {
+    "@loop/contract": "*"
+  }
 }

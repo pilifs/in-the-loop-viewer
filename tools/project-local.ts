@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url';
 import { applyEvents, parseNdjson, serialize, type Envelope, type StreamManifest, type TenantManifest } from '../packages/contract/src/index.ts';
 import { projectSnapshot } from '../packages/compiler/src/project.ts';
 import adapter from '../packages/adapters/in-the-loop/src/index.ts';
+import { renderCard } from '../packages/compiler/src/cards.ts';
+import { nodeCardRenderer } from './card-renderer.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (n: string, f: string) => {
@@ -58,6 +60,18 @@ for (const [hash, doc] of result.blobs) {
 writeFileSync(join(outDir, 'snapshots', `${result.snapshot.id}.json`), serialize(result.snapshot));
 writeFileSync(join(outDir, 'latest.json'), serialize({ v: 1, tenant: tenantId, snapshot: result.snapshot.id, seq: manifest.highWater.records, at: new Date().toISOString() }));
 writeFileSync(join(outDir, 'records.json'), serialize(result.records));
+
+// Link previews: render each card not rendered yet (og/<hash>.png), as the Workflow does.
+mkdirSync(join(outDir, 'og'), { recursive: true });
+let cards = 0;
+const tc = Date.now();
+for (const { hash, card } of result.cards) {
+  const p = join(outDir, 'og', `${hash}.png`);
+  if (existsSync(p) || process.argv.includes('--no-cards')) continue;
+  writeFileSync(p, await renderCard(card, await nodeCardRenderer()));
+  cards += 1;
+}
+if (cards) console.log(`link previews: ${cards} of ${result.cards.length} rendered (${Date.now() - tc} ms)`);
 
 // Live samples, for the dev replayer and for local pages before the live lane runs.
 mkdirSync(join(outDir, 'live', 'log'), { recursive: true });

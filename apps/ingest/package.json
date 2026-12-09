@@ -9,8 +9,10 @@
     "check": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@loop/contract": "*",
+    "@loop/adapter-in-the-loop": "*",
     "@loop/compiler": "*",
-    "@loop/adapter-in-the-loop": "*"
+    "@loop/contract": "*",
+    "@resvg/resvg-wasm": "^2.6.2",
+    "satori": "0.32.0"
   }
 }

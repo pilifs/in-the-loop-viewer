@@ -299,4 +299,9 @@ export interface TenantManifest {
   dayBoundary: 'UTC';
   started: Day;
   timeZone: 'UTC';
+  /**
+   * Wording for the link-preview cards. {projects}, {models} and {issues} are filled in. Page copy, so
+   * it moves to the tenant's copy (llm-dlc/site) with the rest.
+   */
+  cards?: { kicker?: string; homeTitle?: string; homeSub?: string; proofsSub?: string; factorySub?: string };
 }

@@ -34,6 +34,13 @@ for (const f of readdirSync(join(src, 'docs'))) {
   await bucket.put(key, readFileSync(join(src, 'docs', f)), json);
   n += 1;
 }
+// Link previews live beside the documents on the static host, content-addressed: og/<hash>.png.
+if (existsSync(join(src, 'og'))) {
+  for (const f of readdirSync(join(src, 'og'))) {
+    if (await bucket.head(`og/${f}`)) continue;
+    await bucket.put(`og/${f}`, readFileSync(join(src, 'og', f)), { httpMetadata: { contentType: 'image/png', cacheControl: 'public, max-age=31536000, immutable' } });
+  }
+}
 for (const f of readdirSync(join(src, 'snapshots'))) await bucket.put(`data/${tenant}/snapshots/${f}`, readFileSync(join(src, 'snapshots', f)), json);
 await bucket.put(`data/${tenant}/latest.json`, readFileSync(join(src, 'latest.json')), json);
 // Live samples, so pages have a live state before the ingest Worker runs.

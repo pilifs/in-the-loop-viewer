@@ -48,13 +48,14 @@ export class FactoryRecords extends DurableObject<Env> {
     return Number(this.get('received') ?? 0);
   }
 
-  state(): { tenant: string | null; received: number; published: number; snapshot: string | null; projecting: string | null } {
+  state(): { tenant: string | null; received: number; published: number; snapshot: string | null; projecting: string | null; lastError: string | null } {
     return {
       tenant: this.get('tenant'),
       received: this.received,
       published: Number(this.get('published') ?? 0),
       snapshot: this.get('snapshot'),
       projecting: this.get('projecting'),
+      lastError: this.get('last_error'),
     };
   }
 
@@ -112,6 +113,7 @@ export class FactoryRecords extends DurableObject<Env> {
       this.set('published', seq);
       this.set('snapshot', snapshot);
     }
+    this.set('last_error', null);
     this.set('projecting', null);
     this.set('projecting_at', null);
     if (this.received > seq) await this.ctx.storage.setAlarm(Date.now() + 100);
@@ -121,7 +123,7 @@ export class FactoryRecords extends DurableObject<Env> {
   async markFailed(error: string): Promise<void> {
     this.set('projecting', null);
     this.set('projecting_at', null);
-    this.set('last_error', error.slice(0, 500));
+    this.set('last_error', error.slice(0, 1500));
   }
 
   /** Re-run the projection for what is already received (admin, or after a compiler release). */

@@ -14,7 +14,7 @@ const days = trends.series[0]?.daily.map((_, i) => new Date(Date.parse(`${trends
 Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${c.snap.id}`, 'p:trends'];
 ---
-<Base c={c} section="trends" title="Trends" description="Commits, model calls and tokens per day since the factory started." og="/og/trends.png">
+<Base c={c} section="trends" title="Trends" description="Commits, model calls and tokens per day since the factory started.">
   <h1 class="title page-h">Trends</h1>
   <p class:list={['lead', { placeholder: isPlaceholder(intro) }]}>{intro}</p>
   <span class="label">Daily since {dayMonthYear(trends.from)} · line = running total · bars = per day</span>

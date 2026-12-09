@@ -19,12 +19,14 @@ npm run dev:live       # optional: replay the recorded live samples so Home and 
 
 `npm run collect` exercises the whole records path: the collector signs segments, the ingest Worker
 validates and scans them, `FactoryRecords` orders them, and the projection Workflow writes documents and
-moves the pointer. Re-sending changes nothing. For a faster start that skips ingest,
+moves the pointer. Re-sending changes nothing. After editing `apps/ingest`, restart `npm run dev`:
+the ingest Worker runs as an auxiliary Worker, and its hot reload doesn't survive (requests to it return
+500 until a restart). For a faster start that skips ingest,
 `npm run project && npm run seed` copies an in-process projection straight into local R2.
 
 | Command | What it does |
 |---|---|
-| `npm test` | Unit tests: contract, adapter verdicts, compiler golden figures, site libraries, ingest auth |
+| `npm test` | Unit tests: contract, adapter verdicts, compiler golden figures, link-preview cards, site libraries, ingest auth |
 | `npm run e2e` | Playwright: every page at 390 and 1280 px, axe, 44 px targets, canonical URLs, live chip, 404. Starts `npm run dev` unless one is running. `ENGINES=chromium` for one engine; `CHROMIUM_PATH=…` to use an installed browser |
 | `npm run typecheck` | Every package, the tools and `astro check` |
 | `npm run deps:check` | The dependency rules (below) |
@@ -69,14 +71,25 @@ the compiler); only `tools/ad-hoc-pull` mentions the in-the-loop checkout; `hand
   41 slots). It moves to in-the-loop's `llm-dlc/site/copy.json`; the designs' `[bracketed placeholders]`
   are kept as written and shown in muted italics. A `--strict` compile (a release gate) fails
   while any remains.
+- **Link previews** follow the six SharePreview artboards. The compiler decides what each card says
+  (`packages/compiler/src/cards.ts`) and names its image in the snapshot's `og` document, so a card's
+  hash is part of the snapshot. The projection Workflow draws only cards whose `og/<hash>.png` is
+  missing, before the pointer moves, so no page names an image that isn't there. The local projection
+  draws the same bytes in Node. The cards' wording that isn't data sits in `tenant.json` under `cards`,
+  and moves to the tenant's copy with the rest. The fonts are the site's subsets as TTF
+  (`tools/fonts/card-fonts.ts`); they have no arrows, so cards write "0 to 1" rather than "0 → 1".
+- **Satori is pinned to 0.32.0**, the last release without HarfBuzz. From 0.33.0 its HarfBuzz loader
+  compiles WASM from bytes when the module loads, which Workers refuse. 0.32.0 carries a moderate
+  advisory (GHSA-wx4j-mvgx-mqwp, improper escaping in the SVG). It doesn't reach these cards: with
+  embedded fonts, every piece of text becomes glyph paths, and `tools/test/cards.test.ts` checks that
+  hostile text yields no markup. Moving to a patched Satori means loading HarfBuzz from a precompiled
+  module (a bundler alias for `harfbuzzjs`). The ingest bundle is 1.2 MB gzipped with resvg.
 
 ## Known gaps
 
 - **Not deployed**, by choice. First deploy needs: the R2 buckets (`loop-static`, `loop-dev-static`,
   `loop-raw`), the custom domains, `INGEST_KEYS` and `ADMIN_TOKEN` secrets, and the Actions secrets
   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `ADMIN_TOKEN`, `ADMIN_TOKEN_DEV`.
-- **Link previews are not rendered.** The strategy puts 1200×630 cards in the projection Workflow
-  (Satori and resvg in WASM). Until then pages send no `og:image` (`OG_IMAGES` in `Base.astro`).
 - **The kill switch doesn't purge the edge cache.** It stops new log ranges, but immutable ranges
   already cached stay until evicted. Needs a purge by cache tag (`live`, `log:<session>`) with an API
   token the site doesn't hold yet.
@@ -88,7 +101,7 @@ the compiler); only `tools/ad-hoc-pull` mentions the in-the-loop checkout; `hand
   rows show both spellings. Normalize in the publisher or the adapter.
 - **The running session in snapshot 0 has no log sample**, because it has no trace folder yet.
 - **The Factory page's "Agents at once" and "Machine" rows** show only once those copy keys exist.
-- **Playwright has run on Chromium only** (36 passing). WebKit, Firefox, screenshot comparison against
+- **Playwright has run on Chromium only** (38 passing). WebKit, Firefox, screenshot comparison against
   the artboards, and Lighthouse CI are configured for `release.yml` but have not run.
 - **Pages are 8–17 KB of HTML gzipped**, within the 25 KB budget, except a Live page with a selected
   agent (about 30 KB, from the 200 inline log rows). Lower the inline count or fold more rows if that

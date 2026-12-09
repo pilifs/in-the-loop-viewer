@@ -9,6 +9,7 @@ import { applyEvents, parseNdjson, serialize, type Envelope, type Pointer } from
 import { projectSnapshot } from '@loop/compiler/project';
 import { recordsStub, type Env, type ProjectionParams } from './env.ts';
 import { tenant as tenantEntry } from './tenants.ts';
+import { renderMissingCards } from './cards.ts';
 
 const JSON_META = { httpMetadata: { contentType: 'application/json; charset=utf-8' } };
 
@@ -52,7 +53,13 @@ export class ProjectionWorkflow extends WorkflowEntrypoint<Env, ProjectionParams
           written += 1;
         }
         await this.env.STATIC.put(`data/${tenant}/snapshots/${result.snapshot.id}.json`, serialize(result.snapshot), JSON_META);
-        return { snapshot: result.snapshot.id, documents: result.blobs.size, written, timings: result.timings };
+        return { snapshot: result.snapshot.id, documents: result.blobs.size, written, timings: result.timings, cards: result.cards };
+      });
+
+      // Before the pointer moves, so no page names an image that is not there yet. Only new cards are
+      // drawn: a run usually changes two or three.
+      await step.do('render link previews', { retries: { limit: 3, delay: '5 seconds', backoff: 'exponential' }, timeout: '5 minutes' }, async () => {
+        return { rendered: await renderMissingCards(this.env.STATIC, built.cards) };
       });
 
       const moved = await step.do('move the pointer forward', async () => {
@@ -78,7 +85,7 @@ export class ProjectionWorkflow extends WorkflowEntrypoint<Env, ProjectionParams
       return { ...built, moved };
     } catch (e) {
       await step.do('report failure', async () => {
-        await recordsStub(this.env, tenant).markFailed(String((e as Error)?.message ?? e));
+        await recordsStub(this.env, tenant).markFailed(String((e as Error)?.stack ?? e));
       });
       throw e;
     }

@@ -30,7 +30,7 @@ const title = selected ? `${selected.name} agent` : session ? `Session ${session
 Astro.locals.cache = POLICIES.live;
 Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
 ---
-<Base c={c} section="live" title="Live" description="What the factory is working on now." fastPoll og="/og/live.png" fabAboveFooter={!idle && tab === 'log'}>
+<Base c={c} section="live" title="Live" description="What the factory is working on now." fastPoll og="live" fabAboveFooter={!idle && tab === 'log'}>
   {idle ? (
     <div class="idle">
       <span class="label">Nothing running · as of <span data-asof-hhmm>{hhmm(c.live.asOf)}</span> UTC</span>

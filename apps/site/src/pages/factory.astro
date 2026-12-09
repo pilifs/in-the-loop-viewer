@@ -37,7 +37,7 @@ const figures = [dataUrl(c.meta, c.snap, `summary/${period}`), dataUrl(c.meta, c
 Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${c.snap.id}`, 'p:factory'];
 ---
-<Base c={c} section="factory" title="Factory" description={c.t('factory.analyze')} og="/og/factory.png">
+<Base c={c} section="factory" title="Factory" description={c.t('factory.analyze')} og="factory">
   <h1 class="title page-h">Factory</h1>
   <p class:list={['lead', { placeholder: isPlaceholder(c.t('factory.intro')) }]}>{c.t('factory.intro')}</p>
   <PeriodTabs path="/factory" period={period} window={sum.window} started={c.meta.started} />

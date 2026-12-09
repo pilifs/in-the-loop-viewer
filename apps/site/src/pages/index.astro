@@ -36,7 +36,7 @@ const maxIn = Math.max(1, ...models.map((m) => m.tokensIn));
 Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
 ---
-<Base c={c} section="home" title="Home" fastPoll og={`/og/home.png`}>
+<Base c={c} section="home" title="Home" fastPoll og="home">
   <StaleBanner c={c} />
   <div class="home">
     <p class="lead">{c.t('home.intro')} <a href="/about">About</a></p>

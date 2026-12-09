@@ -1,0 +1,66 @@
+---
+/**
+ * The page shell: head, skip link, header, main, footer, the phone menu, and one polite live region
+ * for state changes. Pages pass a Chrome (from lib/page.ts) and set their cache policy on locals.
+ */
+import '../styles/site.css';
+import sans400 from '../fonts/ibm-plex-sans-latin-400-normal.woff2?url';
+import sans600 from '../fonts/ibm-plex-sans-latin-600-normal.woff2?url';
+import Header from '../components/Header.astro';
+import MenuSheet from '../components/MenuSheet.astro';
+import Footer from '../components/Footer.astro';
+import type { Chrome, Section } from '../lib/page.ts';
+import { POLL_FAST_MS, POLL_SLOW_MS } from '@loop/contract';
+
+interface Props {
+  c: Chrome;
+  section: Section;
+  title: string;
+  description?: string;
+  /** Poll the live state every 3 s (Home, Live) instead of 30 s. */
+  fastPoll?: boolean;
+  og?: string;
+  wide?: boolean;
+}
+const { c, section, title, description, fastPoll = false, og } = Astro.props;
+const site = c.meta.tenant.name;
+const fullTitle = section === 'home' ? `${site} · ${c.meta.tenant.tagline}` : `${title} · ${site}`;
+const desc = description ?? c.t('home.intro', c.meta.tenant.tagline);
+const canonical = new URL(Astro.url.pathname + Astro.url.search, Astro.url.origin).href;
+const ogImage = og ? new URL(og, Astro.url.origin).href : null;
+---
+<!doctype html>
+<html lang="en" data-fresh={c.fresh}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={desc} />
+    <link rel="canonical" href={canonical} />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="color-scheme" content="light" />
+    <link rel="preload" href={sans400} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={sans600} as="font" type="font/woff2" crossorigin />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23111827'/%3E%3Ccircle cx='8' cy='8' r='3' fill='%2315803D'/%3E%3C/svg%3E" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={site} />
+    <meta property="og:title" content={section === 'home' ? site : title} />
+    <meta property="og:description" content={desc} />
+    <meta property="og:url" content={canonical} />
+    {ogImage && <meta property="og:image" content={ogImage} />}
+    {ogImage && <meta property="og:image:width" content="1200" />}
+    {ogImage && <meta property="og:image:height" content="630" />}
+    <meta name="twitter:card" content={ogImage ? 'summary_large_image' : 'summary'} />
+    <slot name="head" />
+  </head>
+  <body data-section={section}>
+    <a class="skip" href="#main">Skip to content</a>
+    <Header c={c} section={section} poll={fastPoll ? POLL_FAST_MS : POLL_SLOW_MS} />
+    <main id="main" tabindex="-1">
+      <slot />
+    </main>
+    <Footer c={c} />
+    <MenuSheet c={c} section={section} />
+    <div id="live-status" class="sr-only" role="status" aria-live="polite"></div>
+  </body>
+</html>

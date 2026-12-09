@@ -1,0 +1,24 @@
+---
+/** Day · Week · Month · All time, as links (the period is in the URL, so it is shareable and cached). */
+import type { Period, PeriodWindow } from '@loop/contract';
+import { dayMonthYear, weeksSince, plural } from '../lib/format.ts';
+import { href } from '../lib/canonical.ts';
+interface Props { path: string; period: Period; window: PeriodWindow; started: string; trendsLink?: boolean }
+const { path, period, window: w, started, trendsLink = false } = Astro.props;
+const tabs: Array<[Period, string]> = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['all', 'All time']];
+const label =
+  period === 'all' ? `ALL TIME = SINCE ${dayMonthYear(started)} · ${plural(weeksSince(started, w.to), 'WEEK')}`
+  : period === 'day' ? `DAY = ${dayMonthYear(w.to)} (UTC)`
+  : `${period.toUpperCase()} = ${dayMonthYear(w.from)} – ${dayMonthYear(w.to)}`;
+---
+<div class="tabs">
+  <nav aria-label="Time range">
+    {tabs.map(([p, l]) => <a href={href(path, {}, { period: p })} aria-current={p === period ? 'true' : undefined}>{l}</a>)}
+  </nav>
+  <span class="label">{label.toUpperCase()}</span>
+  {trendsLink && <a class="phone-only trends-link" href="/trends">Trends</a>}
+</div>
+<style>
+  .trends-link { font-size: 13px; margin-left: auto; padding: 12px 0; }
+  @media (max-width: 759px) { .tabs { row-gap: 0; } .tabs .label { order: 3; flex-basis: 100%; padding: 8px 0 10px; } }
+</style>

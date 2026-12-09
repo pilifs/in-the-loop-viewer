@@ -1,0 +1,48 @@
+---
+/**
+ * Right now: the case in progress, its steps and agents, the queue and the last landing. Rendered
+ * in the page and as the immutable fragment /f/now/<hash>, so it holds no relative times and no
+ * freshness: html[data-fresh] restyles it on the client as the live state ages.
+ */
+import Steps from '../Steps.astro';
+import { hhmm, int, model, plural } from '../../lib/format.ts';
+import type { NowModel } from '../../lib/live.ts';
+interface Props { now: NowModel; hasBrief: boolean; lastSession: { label: string; run: string | null; ended: string | null; brief: boolean } | null; idleCopy: string }
+const { now, hasBrief, lastSession, idleCopy } = Astro.props;
+const n = now.agents.length;
+const primary = now.agents.find((a) => !a.headless) ?? now.agents[0];
+const briefHref = now.run && hasBrief ? `/briefs/${now.run.brief}` : '/live';
+---
+{now.idle ? (
+  <div class="now-box idle">
+    <span class="label">Nothing running</span>
+    <b class="now-title">The factory is between briefs</b>
+    <p class="note">
+      {lastSession ? (
+        <>The last one, {lastSession.brief ? <a href={`/briefs/${lastSession.run}`}>{lastSession.label}</a> : lastSession.label}, finished at <time datetime={lastSession.ended ?? ''}>{hhmm(lastSession.ended)}</time> UTC. </>
+      ) : null}
+      {idleCopy}
+    </p>
+  </div>
+) : (
+  <div class="now-box">
+    <div class="now-top small">
+      <span><span class="if-live">Brief in progress · its own steps</span><span class="if-paused">Was in progress · may have moved on</span></span>
+      <a href="/live">{plural(n, 'agent')} running · log</a>
+    </div>
+    <a class="now-title" href={briefHref}>{now.run?.title}</a>
+    <Steps steps={now.steps} label={`Steps of ${now.run?.label ?? 'this case'}`} />
+    {primary && (
+      <span class="small">
+        {now.current} since <time datetime={primary.since ?? ''}>{hhmm(primary.since)}</time> UTC
+        {primary.model && <> · {model(primary.model)}</>}{primary.effort && <> · {primary.effort}</>}
+        {n > 1 && <> · {plural(n - 1, 'helper agent')}</>}
+      </span>
+    )}
+  </div>
+)}
+<div class="now-links small">
+  {now.queued > 0 ? <a href="/queue">{int(now.queued)} {now.queued === 1 ? 'brief' : 'briefs'} queued</a> : <a href="/queue">Queue is empty</a>}
+  {now.lastLanding?.at && <span>Landed <time datetime={now.lastLanding.at}>{hhmm(now.lastLanding.at)}</time> · {now.lastLanding.run}</span>}
+</div>
+{now.hold && <p class="note">On hold since <time datetime={now.hold.since}>{hhmm(now.hold.since)}</time> UTC: {now.hold.reason}</p>}

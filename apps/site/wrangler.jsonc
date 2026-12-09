@@ -1,0 +1,45 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // The read side: pages and the live read endpoints. Reads the pointer and documents from R2, and
+  // binds to FactoryLive in the ingest Worker for live-state misses. Writes nothing.
+  "name": "viewer-site",
+  "compatibility_date": "2026-12-01",
+  // Workers Cache in front of the site Worker: a hit returns without running this code.
+  "cache": { "enabled": true },
+  "r2_buckets": [
+    // loop-static: the static host's bucket (hashed assets, fonts, link previews, /data/ documents).
+    { "binding": "STATIC", "bucket_name": "loop-static" }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "FACTORY_LIVE", "class_name": "FactoryLive", "script_name": "viewer-ingest" }]
+  },
+  "vars": {
+    "DEFAULT_TENANT": "in-the-loop",
+    "ENVIRONMENT": "local",
+    "STATIC_ORIGIN": "",
+    "INDEXABLE": "false"
+  },
+  "observability": { "enabled": true },
+  "env": {
+    "dev": {
+      "name": "viewer-site-dev",
+      "routes": [{ "pattern": "loop-dev.terminalvalue.net", "custom_domain": true }],
+      "cache": { "enabled": true },
+      "r2_buckets": [{ "binding": "STATIC", "bucket_name": "loop-dev-static" }],
+      "durable_objects": {
+        "bindings": [{ "name": "FACTORY_LIVE", "class_name": "FactoryLive", "script_name": "viewer-ingest-dev" }]
+      },
+      "vars": { "DEFAULT_TENANT": "in-the-loop", "ENVIRONMENT": "dev", "STATIC_ORIGIN": "https://loop-dev-static.terminalvalue.net", "INDEXABLE": "false" }
+    },
+    "production": {
+      "name": "viewer-site",
+      "routes": [{ "pattern": "loop.terminalvalue.net", "custom_domain": true }],
+      "cache": { "enabled": true },
+      "r2_buckets": [{ "binding": "STATIC", "bucket_name": "loop-static" }],
+      "durable_objects": {
+        "bindings": [{ "name": "FACTORY_LIVE", "class_name": "FactoryLive", "script_name": "viewer-ingest" }]
+      },
+      "vars": { "DEFAULT_TENANT": "in-the-loop", "ENVIRONMENT": "production", "STATIC_ORIGIN": "https://loop-static.terminalvalue.net", "INDEXABLE": "true" }
+    }
+  }
+}

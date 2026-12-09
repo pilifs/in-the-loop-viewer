@@ -19,5 +19,12 @@
     "test": "vitest run",
     "deps:check": "node --experimental-strip-types tools/check-deps.ts"
   },
-  "engines": { "node": ">=24" }
+  "engines": {
+    "node": ">=24"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261201.1": true,
+    "workerd@1.20261207.1": true
+  }
 }

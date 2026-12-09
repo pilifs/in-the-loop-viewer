@@ -1,0 +1,18 @@
+---
+/** What the proofs found: claim outcomes, in the designs' order. */
+import type { MetaDoc } from '@loop/contract';
+import { int } from '../lib/format.ts';
+interface Props { outcomes: Record<string, number>; meta: MetaDoc; t: (k: string, f?: string) => string; short?: boolean }
+const { outcomes, meta, t, short = false } = Astro.props;
+const order = ['established', 'refuted', 'open', 'observed'];
+const rows = [...meta.outcomes].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+---
+<div class="verdicts">
+  {rows.map((o) => (
+    <div>
+      <span class="n">{int(outcomes[o.key] ?? 0)}</span>
+      <span class="nm">{o.label}</span>
+      <span class="w">{t(short ? `verdicts.${o.key}.short` : `verdicts.${o.key}`)}</span>
+    </div>
+  ))}
+</div>

@@ -1,0 +1,9 @@
+{
+  "name": "@loop/client",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Framework-free light-DOM custom elements with an attribute API. Each page loads only the ones it uses.",
+  "exports": { ".": "./src/index.ts", "./*": "./src/*.ts" },
+  "dependencies": { "@loop/contract": "*" }
+}

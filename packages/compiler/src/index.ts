@@ -289,7 +289,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     from: started,
     to: lastDay,
     series: [
-      mk('commits', 'Commits', daily((d) => actByDay.get(d)?.tracedCommits ?? 0)),
+      mk('commits', 'Commits', daily((d) => actByDay.get(d)?.commits ?? 0)),
       mk('modelCalls', 'Model calls', daily((d) => usageByDay.get(d)?.calls ?? 0)),
       mk('tokensIn', 'Tokens in', daily((d) => usageByDay.get(d)?.tin ?? 0)),
       mk('tokensOut', 'Tokens out', daily((d) => usageByDay.get(d)?.tout ?? 0)),

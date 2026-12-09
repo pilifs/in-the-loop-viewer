@@ -1,0 +1,11 @@
+---
+/** Shown by CSS when the live state is older than 15 minutes (html[data-fresh=paused]). */
+import { hhmm } from '../lib/format.ts';
+import type { Chrome } from '../lib/page.ts';
+interface Props { c: Chrome }
+const { c } = Astro.props;
+---
+<div class="banner if-paused" role="note">
+  <b>Live updates are paused</b>
+  <span class="note">Everything below is as of <span data-asof-hhmm>{hhmm(c.live.asOf)}</span> UTC, <span data-asof-ago>a while ago</span>. All-time totals stay correct; only the live parts go grey.</span>
+</div>

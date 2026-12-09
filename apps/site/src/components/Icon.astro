@@ -1,0 +1,16 @@
+---
+/** The few line icons the designs use, inline so they need no request. */
+interface Props { name: 'share' | 'github' | 'menu' | 'close' | 'filter' | 'chevron' | 'up' | 'down' | 'copy'; size?: number }
+const { name, size = 20 } = Astro.props;
+---
+<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={name === 'menu' || name === 'close' ? 1.8 : 1.6} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {name === 'share' && <><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7" /><path d="M12 3v12" /><path d="M8 7l4-4 4 4" /></>}
+  {name === 'github' && <><circle cx="6" cy="5" r="2" /><circle cx="6" cy="19" r="2" /><circle cx="18" cy="7" r="2" /><path d="M6 7v10" /><path d="M18 9v1a4 4 0 0 1-4 4H8a2 2 0 0 0-2 2" /></>}
+  {name === 'menu' && <path d="M4 7h16M4 12h16M4 17h16" />}
+  {name === 'close' && <path d="M6 6l12 12M18 6L6 18" />}
+  {name === 'filter' && <><path d="M4 6h16" /><path d="M7 12h10" /><path d="M10 18h4" /></>}
+  {name === 'chevron' && <path d="M9 6l6 6-6 6" />}
+  {name === 'up' && <path d="M6 15l6-6 6 6" />}
+  {name === 'down' && <path d="M6 9l6 6 6-6" />}
+  {name === 'copy' && <><rect x="8" y="8" width="12" height="12" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></>}
+</svg>

@@ -1,0 +1,136 @@
+---
+/** Home: the factory at a glance, for a period. Live parts update in place (Right now, jobs). */
+import Base from '../layouts/Base.astro';
+import PeriodTabs from '../components/PeriodTabs.astro';
+import Highlights from '../components/home/Highlights.astro';
+import NowSection from '../components/home/NowSection.astro';
+import JobsList from '../components/home/JobsList.astro';
+import TrendCharts from '../components/TrendCharts.astro';
+import Verdicts from '../components/Verdicts.astro';
+import StaleBanner from '../components/StaleBanner.astro';
+import { PERIODS, type Period } from '@loop/contract';
+import { chrome } from '../lib/page.ts';
+import { doc } from '../lib/store.ts';
+import { sectionHashes } from '../lib/live.ts';
+import { POLICIES } from '../lib/cache.ts';
+import { bytes, compact, dayMonthYear, int, model, pct, tokens } from '../lib/format.ts';
+
+const tenant = Astro.locals.tenant;
+const q = Astro.url.searchParams.get('period');
+const period: Period = (PERIODS as readonly string[]).includes(q ?? '') ? (q as Period) : 'all';
+const c = await chrome(tenant);
+const [sum, proofs, hl, trends, recent] = await Promise.all([
+  doc(tenant, 'summary', `summary/${period}`, c.snap),
+  doc(tenant, 'proofs', `proofs/${period}`, c.snap),
+  doc(tenant, 'highlights', 'highlights', c.snap),
+  doc(tenant, 'trends', 'trends', c.snap),
+  doc(tenant, 'recent', 'recent', c.snap),
+]);
+const hashes = await sectionHashes(c.live);
+const now = c.live.now;
+const has = (name: string) => name in c.snap.documents;
+const last = recent.sessions[0];
+const lastSession = last ? { label: last.label, run: last.run, ended: last.ended, brief: !!last.run && has(`briefs/${last.run}`) } : null;
+const models = sum.byModel.slice(0, 3);
+const maxIn = Math.max(1, ...models.map((m) => m.tokensIn));
+Astro.locals.cache = POLICIES.page;
+Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
+---
+<Base c={c} section="home" title="Home" fastPoll og={`/og/home.png`}>
+  <StaleBanner c={c} />
+  <div class="home">
+    <p class="lead">{c.t('home.intro')} <a href="/about">About</a></p>
+    <PeriodTabs path="/" period={period} window={sum.window} started={c.meta.started} trendsLink />
+
+    <div class="tiles">
+      <div class="tile"><span class="k">Tokens in</span><span class="v">{compact(sum.tokensIn)}</span><span class="s">{pct(sum.cacheHitRatio)} cache hits</span></div>
+      <div class="tile"><span class="k">Tokens out</span><span class="v">{compact(sum.tokensOut)}</span></div>
+      <div class="tile"><span class="k">Commits</span><span class="v">{int(sum.commits)}</span></div>
+      <div class="tile"><span class="k">Changes verified</span><span class="v">{int(proofs.changes)}</span></div>
+    </div>
+
+    <Highlights slides={hl.slides} />
+
+    <section class="sec factory" aria-labelledby="h-factory">
+      <div class="sec-h"><h2 id="h-factory">The factory</h2><a href="/factory">Factory</a></div>
+      <div class="cols">
+        <div class="tiles sm three">
+          <div class="tile"><span class="k">Jobs</span><span class="v">{int(sum.jobs)}</span></div>
+          <div class="tile"><span class="k">Model calls</span><span class="v">{compact(sum.modelCalls)}</span></div>
+          <div class="tile"><span class="k">Trace log size<span class="phone-only"> · zipped</span></span><span class="v">{bytes(sum.traceLogBytes)}</span><span class="small desk-only">zipped</span></div>
+        </div>
+        <div class="bars by-model">
+          <span class="small">Tokens by model · in · out</span>
+          {models.map((m) => (
+            <div class="bar-row">
+              <span class="n">{model(m.model)}</span>
+              <span class="meter"><span style={`width:${((m.tokensIn / maxIn) * 100).toFixed(1)}%`}></span></span>
+              <span class="l">{compact(m.tokensIn)} · {tokens(m.tokensOut)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <div class="cols now-trends">
+      <section class="sec live-part" aria-labelledby="h-now">
+        <div class="sec-h">
+          <h2 id="h-now">Right now <span class="label if-paused">as of <span data-asof-hhmm>—</span> UTC</span></h2>
+          <a href="/live">Live</a>
+        </div>
+        <live-fragment section="now" hash={hashes.now}>
+          <NowSection now={now} hasBrief={!!now.run && has(`briefs/${now.run.brief}`)} lastSession={lastSession} idleCopy={c.t('live.idle')} />
+        </live-fragment>
+        <span class="small jobs-h">Recent jobs</span>
+        <live-fragment class="jobs-frag" section="jobs" hash={hashes.jobs}>
+          <JobsList jobs={c.live.jobs.jobs} />
+        </live-fragment>
+        <a class="small all-jobs" href="/factory#jobs">All jobs</a>
+      </section>
+
+      <section class="sec desk-only" aria-labelledby="h-trends">
+        <div class="sec-h"><h2 id="h-trends">Trends</h2><a href="/trends">Trends</a></div>
+        <span class="label">Daily since {dayMonthYear(trends.from)} · line = running total</span>
+        <TrendCharts trends={trends} />
+      </section>
+    </div>
+
+    <section class="sec verdicts-sec" aria-labelledby="h-proofs">
+      <div class="sec-h"><h2 id="h-proofs">What the proofs found</h2><a href="/proofs">Proofs</a></div>
+      <Verdicts outcomes={proofs.outcomes} meta={c.meta} t={c.t} />
+    </section>
+  </div>
+</Base>
+
+<style>
+  .home { display: flex; flex-direction: column; }
+  .three { grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 0; flex: 1 1 320px; }
+  .by-model { flex: 1.4 1 420px; padding: 16px 0; }
+  .now-trends { padding-top: 0; }
+  .now-trends > section { gap: 12px; }
+  :global(.now-box) { border-bottom: 1px solid var(--rule); padding-bottom: 14px; display: flex; flex-direction: column; gap: 10px; }
+  :global(.now-top) { display: flex; justify-content: space-between; gap: 12px; }
+  :global(.now-top a) { color: var(--muted); }
+  :global(.now-title) { font-size: 18px; font-weight: 600; text-decoration: none; }
+  :global(.now-links) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; }
+  :global(.now-links a) { color: var(--muted); }
+  :global(.jobs .what) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jobs-h { padding-top: 8px; }
+  .all-jobs { color: var(--muted); }
+  .sec-h h2 .label { margin-left: 8px; }
+  live-fragment { display: contents; }
+  @media (max-width: 759px) {
+    .now-trends { order: 4; }
+    .factory { order: 5; }
+    .verdicts-sec { order: 6; }
+    .three { grid-template-columns: 1fr; }
+    .three .tile { flex-direction: row; justify-content: space-between; align-items: baseline; padding: 11px 0; border: 0; border-bottom: 1px solid var(--rule); }
+    .three .tile:nth-child(odd) { border-right: 0; }
+    .three .v { font-size: 15px; }
+    .three { margin: 0; }
+    .jobs-h, .all-jobs, .jobs-frag { display: none; }
+  }
+</style>
+<script>
+  import '@client/live-fragment.ts';
+</script>

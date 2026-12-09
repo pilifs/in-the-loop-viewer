@@ -1,0 +1,29 @@
+---
+/** Four daily series with running totals, drawn on the server. */
+import type { TrendsDoc } from '@loop/contract';
+import { chart } from '../lib/chart.ts';
+import { compact, int } from '../lib/format.ts';
+interface Props { trends: TrendsDoc; keys?: string[] }
+const { trends, keys = ['commits', 'modelCalls', 'tokensIn', 'tokensOut'] } = Astro.props;
+const fmtFor = (k: string) => (k === 'commits' ? int : k === 'modelCalls' ? (v: number) => int(v) : (v: number) => compact(v));
+const totalFor = (k: string, v: number) => (k === 'commits' ? int(v) : compact(v));
+const charts = trends.series
+  .filter((s) => keys.includes(s.key))
+  .map((s) => ({ s, m: chart(s.name, s.daily, trends.from, fmtFor(s.key)) }));
+---
+<div class="charts">
+  {charts.map(({ s, m }) => (
+    <figure class="chart">
+      <div class="hd"><figcaption class="nm">{s.name}</figcaption><span class="tot">{totalFor(s.key, s.total)}</span></div>
+      <span class="small">{totalFor(s.key, s.last7)} in the last 7 days</span>
+      <div class="plot">
+        <svg viewBox="0 0 260 64" preserveAspectRatio="none" role="img" aria-label={m.aria}>
+          <path d="M0 62.5 H260" stroke="#E5E7EB" stroke-width="1" vector-effect="non-scaling-stroke" />
+          <path d={m.bars} stroke="#D1D5DB" stroke-width="3.5" vector-effect="non-scaling-stroke" />
+          <path d={m.line} fill="none" stroke="#111827" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+        </svg>
+        <span class="pk" style={`left:${m.peakLeft}`} data-shift={m.peakShift} aria-hidden="true">{m.peakLabel}</span>
+      </div>
+    </figure>
+  ))}
+</div>

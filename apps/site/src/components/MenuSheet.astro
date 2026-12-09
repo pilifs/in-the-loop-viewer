@@ -1,0 +1,36 @@
+---
+/** The phone menu: a floating button and a bottom-sheet dialog (focus moves in, Esc and ✕ close). */
+import Icon from './Icon.astro';
+import { compact, int } from '../lib/format.ts';
+import type { Chrome, Section } from '../lib/page.ts';
+interface Props { c: Chrome; section: Section; aboveFooter?: boolean }
+const { c, section, aboveFooter = false } = Astro.props;
+const n = c.meta.nav;
+const liveLabel = c.live.now.label;
+const cur = (s: string) => (s === section ? 'page' : undefined);
+---
+<menu-fab>
+  <button class:list={['fab', { 'above-footer': aboveFooter }]} commandfor="menu" command="show-modal" aria-label="Menu" aria-haspopup="dialog">
+    <Icon name="menu" />
+  </button>
+</menu-fab>
+<dialog id="menu" class="sheet" aria-label="Menu" closedby="any">
+  <nav class="sheet-nav" aria-label="Sections">
+    <a href="/" aria-current={cur('home')}>Home</a>
+    <a href="/live" aria-current={cur('live')}>Live{liveLabel && <span class="meta live-part"><span class:list={['dot', { on: c.fresh === 'live' }]}></span>{liveLabel}</span>}</a>
+    <a href="/issues" aria-current={cur('issues')}>Issues found{n.issues > 0 && <span class="meta blue">{int(n.issues)}</span>}</a>
+    <a href="/proofs" aria-current={cur('proofs')}>Proofs<span class="meta">{int(n.mergedPrs)} PRS</span></a>
+    <a href="/factory" aria-current={cur('factory')}>Factory<span class="meta">{compact(n.tokensIn)} TOKENS</span></a>
+    <a href="/trends" aria-current={cur('trends')}>Trends</a>
+    <a href="/queue" aria-current={cur('queue')}>Queue{n.queued > 0 && <span class="meta">{int(c.live.now.queued || n.queued)} QUEUED</span>}</a>
+    <a href="/about" aria-current={cur('about')}>About</a>
+  </nav>
+  <div class="sheet-foot">
+    <share-button><button><Icon name="share" />Share</button></share-button>
+    <a href={c.meta.tenant.repository}><Icon name="github" />GitHub</a>
+  </div>
+  <button class="sheet-close" commandfor="menu" command="close" aria-label="Close menu"><Icon name="close" /></button>
+</dialog>
+<script>
+  import '@client/menu-fab.ts';
+</script>

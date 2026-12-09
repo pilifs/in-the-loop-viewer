@@ -1,0 +1,6 @@
+{
+  // Used only by tools/seed-local.ts to reach the persisted local R2 the dev server reads.
+  "name": "viewer-seed",
+  "compatibility_date": "2026-12-01",
+  "r2_buckets": [{ "binding": "STATIC", "bucket_name": "loop-static" }]
+}

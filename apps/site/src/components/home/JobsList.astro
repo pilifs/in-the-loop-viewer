@@ -1,0 +1,19 @@
+---
+/** Recent jobs: kind · subject · status and time. Also the fragment /f/jobs/<hash>. */
+import { hhmm } from '../../lib/format.ts';
+import type { JobsModel } from '../../lib/live.ts';
+interface Props { jobs: JobsModel['jobs'] }
+const { jobs } = Astro.props;
+---
+{jobs.length === 0 ? (
+  <p class="note">No jobs in the last 24 hours.</p>
+) : (
+  <ul class="rows jobs">
+    {jobs.map((j) => (
+      <li>
+        <span class="what"><span class="k">{j.kind}</span> · {j.subject}</span>
+        <span class="t">{j.status} · <time datetime={j.at ?? ''}>{hhmm(j.at)}</time></span>
+      </li>
+    ))}
+  </ul>
+)}

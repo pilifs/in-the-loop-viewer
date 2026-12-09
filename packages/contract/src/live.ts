@@ -127,3 +127,35 @@ export interface IngestReply {
   /** Live lane only: how often the collector should flush, in seconds. */
   flushEvery?: number;
 }
+
+// ---- what FactoryLive hands the site ----------------------------------------------------------------
+
+import type { LiveStateRecord, LogEventRecord } from './records.ts';
+
+export interface LiveSessionInfo {
+  firstSeq: number;
+  lastSeq: number;
+  lastAt: string | null;
+  step: string | null;
+  headless: boolean;
+}
+
+/** The live view model the FactoryLive Durable Object serves (RPC `view()`). Render-agnostic. */
+export interface LiveView {
+  v: 1;
+  tenant: string;
+  asOf: string | null;
+  liveSeq: number;
+  state: LiveStateRecord | null;
+  sessions: Record<string, LiveSessionInfo>;
+  logsPaused: boolean;
+  /** Whether a viewer poll reached the object recently. */
+  watched: boolean;
+}
+
+/** The RPC surface of FactoryLive that the site uses. */
+export interface FactoryLiveRpc {
+  view(opts?: { viewer?: boolean }): Promise<LiveView>;
+  log(session: string, from: number, to: number): Promise<LogEventRecord[]>;
+  logIndex(session: string, to: number): Promise<{ io: number[]; first: number | null }>;
+}

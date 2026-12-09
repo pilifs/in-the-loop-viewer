@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.astro/
+.wrangler/
+.data/
+.dev.vars
+*.tsbuildinfo
+test-results/
+playwright-report/

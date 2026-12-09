@@ -1,0 +1,82 @@
+{
+  "v": 1,
+  "stream": "in-the-loop",
+  "version": 1,
+  "elements": {
+    "session": {
+      "lane": "records",
+      "description": "One agent session, from llm-dlc/traces/<id>/{manifest,metrics}.json and the queue session table.",
+      "schema": "session.schema.json"
+    },
+    "usage-day": {
+      "lane": "records",
+      "description": "Usage for one UTC day, model and effort, summed over sessions.",
+      "schema": "usage-day.schema.json"
+    },
+    "commit-day": {
+      "lane": "records",
+      "description": "Commits on the main line for one UTC day; traced = with an LLM-Trace trailer.",
+      "schema": "commit-day.schema.json"
+    },
+    "change": {
+      "lane": "records",
+      "description": "A verified change, reconciled: every review and example of one upstream change or one constructed example.",
+      "schema": "change.schema.json"
+    },
+    "issue": {
+      "lane": "records",
+      "description": "A review candidate from verification/review-candidates, with its classification when it has one.",
+      "schema": "issue.schema.json"
+    },
+    "brief": {
+      "lane": "records",
+      "description": "A brief document: title, byline, lead, section headings with word counts, and its cohort table.",
+      "schema": "brief.schema.json"
+    },
+    "family": {
+      "lane": "records",
+      "description": "A queue family: its place in the turn order, state, why it waits, entries and round members.",
+      "schema": "family.schema.json"
+    },
+    "case": {
+      "lane": "records",
+      "description": "A queue entry (a brief or a case): kind, state, steps done, runs, settings, family membership.",
+      "schema": "case.schema.json"
+    },
+    "queue": {
+      "lane": "records",
+      "description": "The queue's own state: assembly limits, hold, turn, landing counter, kinds and turn order.",
+      "schema": "queue.schema.json"
+    },
+    "job": {
+      "lane": "records",
+      "description": "A verification job and its result.",
+      "schema": "job.schema.json"
+    },
+    "landing": {
+      "lane": "records",
+      "description": "One landing attempt of a queued run.",
+      "schema": "landing.schema.json"
+    },
+    "trace-archive": {
+      "lane": "records",
+      "description": "Totals of the published, redacted trace archive.",
+      "schema": "trace-archive.schema.json"
+    },
+    "site-copy": {
+      "lane": "records",
+      "description": "Page copy about the factory, published with its records (llm-dlc/site/).",
+      "schema": "site-copy.schema.json"
+    },
+    "live-state": {
+      "lane": "live",
+      "description": "What the factory is doing now.",
+      "schema": "live-state.schema.json"
+    },
+    "log-event": {
+      "lane": "live",
+      "description": "One event of an agent session's log, redacted, in the data plan's log schema.",
+      "schema": "log-event.schema.json"
+    }
+  }
+}

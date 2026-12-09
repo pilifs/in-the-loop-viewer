@@ -1,0 +1,603 @@
+/**
+ * The view-model compiler: factory records → the per-view documents of the data plan. Pure, no I/O, no
+ * runtime APIs beyond WebCrypto (for hashing), so it runs in the projection Workflow, in tests under
+ * Node, and in local development alike.
+ */
+import {
+  contentHash, PERIODS, snapshotId, VIEWS_VERSION,
+  type BriefDoc, type CaseDoc, type ChangeRecord, type CopyDoc, type FactoryRecords, type FindingRecord, type GroupRecord,
+  type HighlightsDoc, type IssueRow, type MemberRow, type MetaDoc, type Period, type PeriodWindow, type ProjectRow, type ProjectsDoc,
+  type ProofsDoc, type PromptsDoc, type QueueDoc, type QueueFamilyRow, type RecentDoc, type RegressionDoc, type RegressionsDoc,
+  type ReviewRow, type ReviewsDoc, type RunRecord, type Series, type SessionDoc, type SnapshotDoc, type StepState, type SummaryDoc,
+  type TenantManifest, type TrendsDoc,
+} from '@loop/contract';
+
+export const COMPILER = { version: '1.0.0' } as const;
+
+export class PlaceholderError extends Error {
+  readonly placeholders: string[];
+  constructor(placeholders: string[]) {
+    super(`copy still holds ${placeholders.length} bracketed placeholder(s): ${placeholders.slice(0, 5).join('; ')}`);
+    this.placeholders = placeholders;
+  }
+}
+
+export interface CompileOptions {
+  /** Fail when a [bracketed placeholder] remains in the copy (release builds). */
+  strict?: boolean;
+}
+
+const v = VIEWS_VERSION;
+const DAY_MS = 86_400_000;
+
+export const dayOf = (iso: string | null | undefined): string | null => (iso ? iso.slice(0, 10) : null);
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
+const inWindow = (day: string | null, w: PeriodWindow) => w.period === 'all' || (day !== null && day >= w.from && day <= w.to);
+const sum = <T>(xs: T[], f: (x: T) => number) => xs.reduce((a, x) => a + f(x), 0);
+
+/** URL keys for projects: the repository or system name as a slug, unique across the tenant. */
+export function projectKeys(changes: ChangeRecord[]): Map<string, string> {
+  const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const byName = new Map<string, Set<string>>();
+  for (const c of changes) {
+    const k = slug(c.project.name);
+    (byName.get(k) ?? byName.set(k, new Set()).get(k)!).add(c.project.id);
+  }
+  const keys = new Map<string, string>();
+  for (const c of changes) {
+    const k = slug(c.project.name);
+    keys.set(c.project.id, byName.get(k)!.size > 1 && c.project.owner ? `${slug(c.project.owner)}-${k}` : k);
+  }
+  return keys;
+}
+
+export function placeholdersIn(copy: FactoryRecords['copy']): string[] {
+  const out: string[] = [];
+  for (const [key, block] of Object.entries(copy)) {
+    if (block.format === 'json') continue;
+    for (const m of block.text.matchAll(/\[[^\]\n]{2,}\](?!\()/g)) out.push(`${key}: ${m[0].slice(0, 60)}`);
+  }
+  return out;
+}
+
+export function compile(r: FactoryRecords, tenant: TenantManifest, opts: CompileOptions = {}): Map<string, unknown> {
+  const docs = new Map<string, unknown>();
+  const placeholders = placeholdersIn(r.copy);
+  if (opts.strict && placeholders.length) throw new PlaceholderError(placeholders);
+
+  const text = (key: string, fallback = '') => r.copy[key]?.text ?? fallback;
+  const keys = projectKeys(r.changes);
+  const keyOf = (projectId: string) => keys.get(projectId) ?? projectId.split('/').pop()!;
+
+  // ---- periods ----------------------------------------------------------------------------------
+  const lastDay = [
+    dayOf(r.source.at),
+    ...r.activity.map((a) => a.day),
+    ...r.usage.map((u) => u.day),
+  ].filter((d): d is string => !!d).sort().at(-1)!;
+  const started = tenant.started;
+  const windows = {} as Record<Period, PeriodWindow>;
+  for (const p of PERIODS) {
+    const span = p === 'day' ? 1 : p === 'week' ? 7 : p === 'month' ? 30 : daysBetween(started, lastDay) + 1;
+    windows[p] = { period: p, from: p === 'all' ? started : addDays(lastDay, -(span - 1)), to: lastDay, days: span };
+  }
+
+  const confirmed = r.findings.filter((f) => f.status === 'confirmed' && f.project.owner);
+  const queuedRuns = r.runs.filter((x) => x.state === 'queued');
+  const mergedPrs = r.changes.filter((c) => c.source === 'open-source' && c.ref.number !== null && c.ref.url?.includes('/pull/'));
+  const tokensIn = (u: { input: number; cacheRead: number; cacheWrite: number }) => u.input + u.cacheRead + u.cacheWrite;
+
+  // ---- meta, copy ---------------------------------------------------------------------------------
+  const meta: MetaDoc = {
+    v,
+    tenant: {
+      id: tenant.id,
+      name: tenant.name,
+      tagline: text('site.tagline'),
+      repository: tenant.repository.url,
+      links: tenant.links,
+    },
+    outcomes: tenant.outcomes,
+    started,
+    asOf: r.source.at,
+    source: { sha: r.source.sha, seq: r.source.seq },
+    periods: windows,
+    nav: {
+      issues: confirmed.length,
+      mergedPrs: mergedPrs.length,
+      tokensIn: sum(r.usage, tokensIn),
+      queued: queuedRuns.length,
+    },
+    placeholders,
+  };
+  docs.set('meta', meta);
+  docs.set('copy', { v, blocks: r.copy } satisfies CopyDoc);
+
+  // ---- summary/{period}, proofs/{period} -------------------------------------------------------------
+  for (const p of PERIODS) {
+    const w = windows[p];
+    const usage = r.usage.filter((u) => inWindow(u.day, w));
+    const act = r.activity.filter((a) => inWindow(a.day, w));
+    const changes = r.changes.filter((c) => inWindow(dayOf(c.verifiedAt), w));
+    const tin = sum(usage, tokensIn);
+    const models = new Map<string, { tokensIn: number; tokensOut: number; apiCalls: number }>();
+    for (const u of usage) {
+      const m = models.get(u.model) ?? { tokensIn: 0, tokensOut: 0, apiCalls: 0 };
+      m.tokensIn += tokensIn(u);
+      m.tokensOut += u.output;
+      m.apiCalls += u.apiCalls;
+      models.set(u.model, m);
+    }
+    const summary: SummaryDoc = {
+      v,
+      window: w,
+      tokensIn: tin,
+      tokensOut: sum(usage, (u) => u.output),
+      cacheHitRatio: tin ? sum(usage, (u) => u.cacheRead) / tin : 0,
+      modelCalls: sum(usage, (u) => u.apiCalls),
+      toolCalls: sum(usage, (u) => u.toolCalls),
+      commits: sum(act, (a) => a.commits),
+      tracedCommits: sum(act, (a) => a.tracedCommits),
+      changesVerified: changes.length,
+      jobs: r.jobs.filter((j) => inWindow(dayOf(j.submittedAt ?? j.finishedAt), w)).length,
+      traceLogBytes: r.archive.gzipBytes,
+      byModel: [...models.entries()]
+        .map(([model, m]) => ({ model, ...m }))
+        .filter((m) => m.model && m.model !== 'unknown' && (m.tokensIn > 0 || m.tokensOut > 0))
+        .sort((a, b) => b.tokensIn - a.tokensIn),
+    };
+    docs.set(`summary/${p}`, summary);
+
+    const os = changes.filter((c) => c.source === 'open-source');
+    const found = confirmed.filter((f) => p === 'all' || inWindow(f.confirmedAt, w));
+    const proofs: ProofsDoc = {
+      v,
+      window: w,
+      changes: changes.length,
+      openSource: os.length,
+      synthetic: changes.length - os.length,
+      mergedPrs: os.filter((c) => c.ref.url?.includes('/pull/')).length,
+      projects: {
+        all: new Set(changes.map((c) => c.project.id)).size,
+        openSource: new Set(os.map((c) => c.project.id)).size,
+        synthetic: new Set(changes.filter((c) => c.source === 'synthetic').map((c) => c.project.id)).size,
+      },
+      outcomes: Object.fromEntries(tenant.outcomes.map((o) => [o.key, sum(changes, (c) => c.outcomes[o.key] ?? 0)])),
+      issues: { all: found.length, projects: [...new Set(found.map((f) => f.project.name))] },
+    };
+    docs.set(`proofs/${p}`, proofs);
+  }
+
+  // ---- reviews, projects -----------------------------------------------------------------------------
+  const rows: ReviewRow[] = r.changes
+    .map((c) => ({
+      id: c.id,
+      src: c.source === 'open-source' ? ('os' as const) : ('syn' as const),
+      project: keyOf(c.project.id),
+      name: c.project.name,
+      owner: c.project.owner,
+      ref: c.ref.label,
+      title: c.title,
+      href: c.url,
+      date: dayOf(c.verifiedAt),
+      outcomes: c.outcomes,
+      issues: c.findings,
+      missed: c.testsMissed,
+    }))
+    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.ref.localeCompare(a.ref, 'en', { numeric: true }) || a.id.localeCompare(b.id));
+  const projectAgg = new Map<string, ProjectRow>();
+  for (const c of r.changes) {
+    const key = keyOf(c.project.id);
+    let row = projectAgg.get(key);
+    if (!row) {
+      row = {
+        key,
+        src: c.source === 'open-source' ? 'os' : 'syn',
+        name: c.project.name,
+        owner: c.project.owner,
+        href: c.source === 'open-source' && c.project.owner
+          ? `${tenant.links.treeBase}verification/projects/${c.project.owner.toLowerCase()}/${c.project.name.toLowerCase()}`
+          : `${tenant.links.treeBase}examples`,
+        changes: 0,
+        claims: 0,
+        outcomes: Object.fromEntries(tenant.outcomes.map((o) => [o.key, 0])),
+        issues: 0,
+        lastVerified: null,
+      };
+      projectAgg.set(key, row);
+    }
+    row.changes += 1;
+    row.claims += c.claims.length;
+    for (const o of tenant.outcomes) row.outcomes[o.key] = (row.outcomes[o.key] ?? 0) + (c.outcomes[o.key] ?? 0);
+    row.issues += c.findings;
+    const d = dayOf(c.verifiedAt);
+    if (d && (!row.lastVerified || d > row.lastVerified)) row.lastVerified = d;
+  }
+  const projectRows = [...projectAgg.values()].sort(
+    (a, b) => (a.src === b.src ? 0 : a.src === 'os' ? -1 : 1) || b.changes - a.changes || b.claims - a.claims || a.name.localeCompare(b.name),
+  );
+  docs.set('reviews', {
+    v,
+    rows,
+    projects: projectRows.map((p) => ({ key: p.key, name: p.name, owner: p.owner, src: p.src, changes: p.changes })),
+  } satisfies ReviewsDoc);
+  docs.set('projects', { v, rows: projectRows } satisfies ProjectsDoc);
+
+  // ---- regressions -----------------------------------------------------------------------------------
+  const issueRow = (f: FindingRecord): IssueRow => ({
+    id: f.id,
+    kind: f.kind,
+    project: keyOf(f.project.id),
+    name: f.project.name,
+    owner: f.project.owner,
+    pr: f.ref.number,
+    prUrl: f.ref.url,
+    title: f.title,
+    before: text(`issues.${f.id}.before`) || f.before?.value || null,
+    after: text(`issues.${f.id}.after`) || f.after?.value || null,
+    confirmedAt: f.confirmedAt,
+  });
+  const issueRows = confirmed
+    .map(issueRow)
+    .sort((a, b) => (b.confirmedAt ?? '').localeCompare(a.confirmedAt ?? '') || (a.kind === b.kind ? 0 : a.kind === 'new' ? -1 : 1) || a.id.localeCompare(b.id));
+  docs.set('regressions', { v, rows: issueRows, candidates: r.findings.length } satisfies RegressionsDoc);
+  for (const f of confirmed) {
+    const doc: RegressionDoc = {
+      v,
+      issue: {
+        ...issueRow(f),
+        statement: f.statement,
+        why: f.why,
+        beforeRev: f.before?.rev ?? null,
+        afterRev: f.after?.rev ?? null,
+        note: r.copy[`issues.${f.id}.note`]?.text ?? null,
+        links: {
+          pr: f.ref.url,
+          review: f.links.review ? `${tenant.links.blobBase}${f.links.review}` : null,
+          evidence: f.links.evidence ? `${tenant.links.blobBase}${f.links.evidence}` : null,
+          change: f.links.change,
+          session: f.links.session ? `${tenant.links.traces}/${f.links.session}` : null,
+        },
+      },
+      related: confirmed
+        .filter((o) => o.id !== f.id && o.change && o.change === f.change)
+        .map((o) => ({ id: o.id, kind: o.kind, title: o.title })),
+    };
+    docs.set(`regressions/${f.id}`, doc);
+  }
+
+  // ---- trends ------------------------------------------------------------------------------------------
+  const nDays = daysBetween(started, lastDay) + 1;
+  const daily = (pick: (day: string) => number) => Array.from({ length: nDays }, (_, i) => pick(addDays(started, i)));
+  const usageByDay = new Map<string, { calls: number; tin: number; tout: number }>();
+  for (const u of r.usage) {
+    const d = usageByDay.get(u.day) ?? { calls: 0, tin: 0, tout: 0 };
+    d.calls += u.apiCalls;
+    d.tin += tokensIn(u);
+    d.tout += u.output;
+    usageByDay.set(u.day, d);
+  }
+  const actByDay = new Map(r.activity.map((a) => [a.day, a]));
+  const mk = (key: Series['key'], name: string, values: number[]): Series => {
+    const max = Math.max(0, ...values);
+    const i = values.indexOf(max);
+    return { key, name, daily: values, total: sum(values, (x) => x), last7: sum(values.slice(-7), (x) => x), peak: { value: max, day: addDays(started, Math.max(0, i)) } };
+  };
+  docs.set('trends', {
+    v,
+    from: started,
+    to: lastDay,
+    series: [
+      mk('commits', 'Commits', daily((d) => actByDay.get(d)?.tracedCommits ?? 0)),
+      mk('modelCalls', 'Model calls', daily((d) => usageByDay.get(d)?.calls ?? 0)),
+      mk('tokensIn', 'Tokens in', daily((d) => usageByDay.get(d)?.tin ?? 0)),
+      mk('tokensOut', 'Tokens out', daily((d) => usageByDay.get(d)?.tout ?? 0)),
+    ],
+  } satisfies TrendsDoc);
+
+  // ---- queue, briefs, cases ------------------------------------------------------------------------
+  const runById = new Map(r.runs.map((x) => [x.id, x]));
+  const docById = new Map(r.documents.map((d) => [d.id, d]));
+  const groupById = new Map(r.groups.map((g) => [g.id, g]));
+
+  const membersOf = (g: GroupRecord): MemberRow[] => {
+    const round = g.rounds.at(-1);
+    const parentDoc = docFor(g.id);
+    if (round) {
+      return round.members.map((m) => {
+        const run = m.run ? runById.get(m.run) ?? runById.get(`${m.run}-brief`) : undefined;
+        const cohort = parentDoc?.cohort.find((c) => c.position.toUpperCase() === m.slot);
+        return memberRow(m.slot, run, m.label ?? m.position, cohort?.title ?? null, cohort?.url ?? null);
+      });
+    }
+    return g.runs
+      .map((id) => runById.get(id))
+      .filter((x): x is RunRecord => !!x && x.state !== 'removed')
+      .map((run, i) => memberRow(String(i + 1), run, run.title, null, null));
+  };
+  const docFor = (runOrGroup: string) =>
+    docById.get(runById.get(runOrGroup)?.document ?? '') ?? docById.get(runOrGroup) ?? docById.get(`${runOrGroup}-brief`);
+
+  const familyRow = (g: GroupRecord): QueueFamilyRow => {
+    const runs = g.runs.map((id) => runById.get(id)).filter((x): x is RunRecord => !!x);
+    return {
+      id: g.id,
+      order: g.order,
+      state: g.state,
+      title: docFor(g.id)?.title ?? null,
+      entries: {
+        startable: runs.filter((x) => x.state === 'queued').length,
+        landing: runs.filter((x) => x.steps.some((s) => s.name === 'land' && s.state === 'running')).length,
+        running: runs.filter((x) => x.state === 'running').length,
+        total: runs.length,
+      },
+      why: g.why,
+      runs: g.runs,
+    };
+  };
+  const activeGroup = r.queue.turn.group ? groupById.get(r.queue.turn.group) : undefined;
+  const activeParent = activeGroup ? runById.get(activeGroup.id) : undefined;
+  const domainAgent = (run: RunRecord | undefined) => {
+    const a = run?.steps.find((s) => s.name === 'domain')?.agent;
+    return a?.model ? [shortModel(a.model), a.effort].filter(Boolean).join(' · ') : null;
+  };
+  const queueDoc: QueueDoc = {
+    v,
+    asOf: r.source.at,
+    hold: r.queue.hold,
+    active: activeGroup
+      ? {
+          ...familyRow(activeGroup),
+          since: r.queue.turn.since ?? activeGroup.since,
+          document: docFor(activeGroup.id)?.id ?? null,
+          round: activeGroup.rounds.at(-1)?.round ?? null,
+          agent: domainAgent(activeParent),
+          members: membersOf(activeGroup),
+        }
+      : null,
+    waiting: r.groups.filter((g) => g.id !== activeGroup?.id && g.state !== 'done').sort((a, b) => a.order - b.order).map(familyRow),
+    startable: queuedRuns.length,
+  };
+  docs.set('queue', queueDoc);
+
+  for (const d of r.documents) {
+    const run = r.runs.find((x) => x.document === d.id);
+    const group = run?.group ? groupById.get(run.group) : groupById.get(d.id.replace(/-brief$/, ''));
+    const members = group ? membersOf(group) : [];
+    const cohort: MemberRow[] = d.cohort.length
+      ? d.cohort.map((c) => {
+          const m = members.find((x) => x.slot === c.position.toUpperCase());
+          return m ? { ...m, label: shortPr(c.label), title: c.title, url: c.url } : memberRow(c.position, undefined, shortPr(c.label), c.title, c.url);
+        })
+      : [];
+    const status =
+      group && group.id === r.queue.turn.group ? 'Has the turn'
+      : run?.state === 'done' ? 'Done'
+      : run?.state === 'running' ? 'Running'
+      : run?.state === 'queued' ? 'Waiting its turn'
+      : run?.state === 'set-aside' ? 'Set aside'
+      : run?.state === 'removed' ? 'Withdrawn'
+      : 'Not queued';
+    const brief: BriefDoc = {
+      v,
+      name: d.id,
+      title: d.title,
+      byline: d.byline,
+      lead: d.lead,
+      sections: d.sections.filter((s) => s.level === 2).map((s) => ({ heading: s.heading, words: s.words })),
+      words: d.words,
+      url: d.url,
+      status: {
+        label: status,
+        since: group?.id === r.queue.turn.group ? r.queue.turn.since : (run?.added ?? null),
+        started: cohort.filter((m) => m.stands !== 'waiting').length,
+        total: cohort.length,
+        agent: domainAgent(run),
+      },
+      family: group?.id ?? run?.group ?? null,
+      cohort,
+    };
+    docs.set(`briefs/${d.id}`, brief);
+  }
+
+  for (const run of r.runs) {
+    if (run.state === 'removed') continue;
+    const group = run.group ? groupById.get(run.group) : undefined;
+    const parentRun = run.member ? runById.get(run.member.parent) : undefined;
+    const parentGroup = run.member ? groupById.get(run.member.parent) ?? group : undefined;
+    const members = parentGroup ? membersOf(parentGroup) : [];
+    const sessionFor = (step: string) =>
+      r.sessions
+        .filter((s) => s.work.some((w) => w.run === run.id && w.step === step))
+        .sort((a, b) => (b.started ?? '').localeCompare(a.started ?? ''))[0]?.id ?? null;
+    const caseDoc: CaseDoc = {
+      v,
+      run: run.id,
+      title: run.title,
+      kind: run.kind,
+      workflow: run.member ? 'Proof Workflow, for one merged pull request' : run.kind === 'pull-requests' ? 'Proof Workflow' : 'Brief Workflow',
+      family: run.group,
+      slot: run.member ? run.member.position.split('-')[0]!.toUpperCase() : null,
+      position: run.member?.position ?? null,
+      roundSize: parentGroup?.rounds.at(-1)?.members.length ?? null,
+      steps: run.steps.map((s) => ({ name: s.name, state: s.state })),
+      progress: run.progress,
+      agents: run.steps
+        .filter((s) => s.agent && s.state !== 'skipped')
+        .map((s) => ({ step: s.name, client: s.agent!.client, model: s.agent!.model, effort: s.agent!.effort, session: sessionFor(s.name) })),
+      settings: caseSettings(run),
+      factory: factoryRules(r, text),
+      parent: parentGroup
+        ? {
+            run: parentGroup.id,
+            title: docFor(parentGroup.id)?.title ?? parentRun?.title ?? parentGroup.id,
+            since: parentGroup.since,
+            summary: docFor(parentGroup.id)?.lead[0] ?? null,
+            counts: {
+              cases: members.length,
+              inDomain: members.filter((m) => m.steps.domain === 'running').length,
+              waiting: members.filter((m) => m.stands === 'waiting').length,
+              setAside: members.filter((m) => m.stands === 'set-aside').length,
+            },
+            members,
+          }
+        : null,
+    };
+    docs.set(`cases/${run.id}`, caseDoc);
+  }
+
+  // ---- prompts, highlights ---------------------------------------------------------------------------
+  let prompts: PromptsDoc['prompts'] = [];
+  try {
+    prompts = JSON.parse(text('prompts.list', '[]'));
+  } catch {
+    prompts = [];
+  }
+  docs.set('prompts', { v, prompts } satisfies PromptsDoc);
+
+  const byProject = new Map<string, number>();
+  for (const f of confirmed) byProject.set(f.project.name, (byProject.get(f.project.name) ?? 0) + 1);
+  const top = [...byProject.entries()].sort((a, b) => b[1] - a[1])[0];
+  const osProjects = new Set(mergedPrs.map((c) => c.project.id)).size;
+  const slides: HighlightsDoc['slides'] = [];
+  if (confirmed.length) {
+    slides.push({ label: 'OPEN-SOURCE ISSUES FOUND · ALL TIME', num: confirmed.length, text: 'Confirmed in merged pull requests to major Java projects', href: '/issues', short: 'all issues' });
+  }
+  if (top) {
+    const key = keyOf(confirmed.find((f) => f.project.name === top[0])!.project.id);
+    slides.push({ label: `${top[0].toUpperCase()} · ISSUES FOUND`, num: top[1], text: `Confirmed in merged pull requests to ${top[0]}`, href: `/issues?project=${key}`, short: top[0] });
+  }
+  slides.push({ label: 'MERGED PULL REQUESTS · ALL TIME', num: mergedPrs.length, text: `Merged PRs verified in ${osProjects} open-source Java projects`, href: '/proofs/projects?source=open-source', short: 'merged pull requests' });
+  docs.set('highlights', { v, slides } satisfies HighlightsDoc);
+
+  // ---- sessions, recent ------------------------------------------------------------------------------
+  const recentCut = addDays(lastDay, -7);
+  for (const s of r.sessions) {
+    const recent = s.status === 'running' || (dayOf(s.ended) ?? '') >= recentCut;
+    if (!recent || !s.work.length) continue;
+    docs.set(`sessions/${s.id}`, {
+      v,
+      id: s.id,
+      title: s.title,
+      client: s.client,
+      models: s.models,
+      efforts: s.efforts,
+      started: s.started,
+      ended: s.ended,
+      tokensIn: tokensIn(s.usage),
+      tokensOut: s.usage.output,
+      peakContextTokens: s.peakContextTokens,
+      work: s.work,
+      logUrl: s.log?.url ?? null,
+    } satisfies SessionDoc);
+  }
+  const ended = r.sessions
+    .filter((s) => s.ended && s.work.length)
+    .sort((a, b) => (b.ended ?? '').localeCompare(a.ended ?? ''))
+    .slice(0, 5);
+  docs.set('recent', {
+    v,
+    sessions: ended.map((s) => {
+      const w = s.work.at(-1)!;
+      return { id: s.id, run: w.run, step: w.step, label: runById.get(w.run)?.title ?? w.run, ended: s.ended };
+    }),
+    jobs: [...r.jobs]
+      .sort((a, b) => (b.finishedAt ?? b.startedAt ?? b.submittedAt ?? '').localeCompare(a.finishedAt ?? a.startedAt ?? a.submittedAt ?? ''))
+      .slice(0, 10)
+      .map((j) => ({ id: j.id, kind: j.kind, subject: j.subject, status: j.status, at: j.finishedAt ?? j.startedAt ?? j.submittedAt })),
+  } satisfies RecentDoc);
+
+  return docs;
+}
+
+function memberRow(slot: string, run: RunRecord | undefined, label: string, title: string | null, url: string | null): MemberRow {
+  const st = (name: string): StepState => run?.steps.find((s) => s.name === name)?.state ?? 'waiting';
+  const steps = { generate: st('generate'), setup: st('setup'), domain: st('domain'), land: st('land') };
+  const stands: MemberRow['stands'] =
+    run?.state === 'set-aside' ? 'set-aside'
+    : run?.state === 'done' ? 'done'
+    : Object.values(steps).some((s) => s === 'running') ? 'running'
+    : 'waiting';
+  return { slot, run: run?.id ?? null, label, title, url, steps, stands, note: run?.setAside ?? null };
+}
+
+function shortPr(label: string): string {
+  return label.replace(/^(Apache|Eclipse)\s+/, '');
+}
+
+/** "claude-fable-5-2" → "fable-5-2": the designs drop the vendor prefix. */
+export function shortModel(model: string): string {
+  return model.replace(/^claude-/, '');
+}
+
+function caseSettings(run: RunRecord): Array<{ label: string; value: string }> {
+  const s = run.settings;
+  const out: Array<{ label: string; value: string }> = [];
+  const agent = (step: string) => {
+    const a = run.steps.find((x) => x.name === step)?.agent;
+    return a?.model ? [a.client, shortModel(a.model), a.effort].filter(Boolean).join(' · ') : null;
+  };
+  if (s.proofMode) out.push({ label: 'Proof mode', value: s.proofMode === 'as-briefed' ? 'As briefed' : s.proofMode });
+  const gen = agent('generate');
+  if (gen) out.push({ label: 'Brief writing', value: gen });
+  const setup = agent('setup');
+  if (setup) out.push({ label: 'Setup', value: setup });
+  const dom = agent('domain');
+  if (dom) out.push({ label: 'Domain', value: s.session === 'parent-fork' ? `${dom}, in a fork of the family’s proving session` : dom });
+  if (s.openCases || s.forkLife) {
+    out.push({ label: 'Proving session', value: [s.openCases ? `Keeps ${s.openCases} cases open at once` : null, s.forkLife ? `lasts as long as the ${s.forkLife}` : null].filter(Boolean).join(' and ') });
+  }
+  if (s.handover === 'compact' && s.handoverCompactAt) out.push({ label: 'Handover', value: `Before a step starts, a session past ${s.handoverCompactAt} tokens is compacted first` });
+  if (s.memory) out.push({ label: 'Memory cap', value: `${s.memory} per run` });
+  if (s.prompt) out.push({ label: 'Prompts', value: s.prompt });
+  out.push({ label: 'Hold the queue after', value: s.hold === 'true' || s.holdAfter === 'true' ? 'Yes' : 'No' });
+  return out;
+}
+
+function factoryRules(r: FactoryRecords, text: (k: string, f?: string) => string): Array<{ label: string; value: string }> {
+  const l = r.queue.limits;
+  const per = Object.entries(l.perStep).map(([k, n]) => `${k[0]!.toUpperCase()}${k.slice(1)} ${n}`).join(' · ');
+  const rows: Array<{ label: string; value: string }> = [];
+  rows.push({ label: 'Families', value: text('factory.rules.families', 'One family active at a time; at most one product brief runs') });
+  if (per) rows.push({ label: 'Agents at once', value: `${per.replace(/ · (\w)/g, (_, c: string) => ` · ${c.toLowerCase()}`)}${l.sessions ? ` · ${l.sessions} sessions in all` : ''}` });
+  rows.push({ label: 'Dispatcher', value: text('factory.rules.dispatcher', 'One serial dispatcher hands over every due step; each step starts in a session of its own') });
+  if (l.mode) rows.push({ label: 'Landing', value: `${l.mode === 'pipeline' ? 'Pipeline assembly' : l.mode}, ${l.autoLand ? 'lands automatically' : 'lands by hand'}` });
+  if (l.cpus) rows.push({ label: 'Machine', value: `${l.cpus} CPUs · ${l.memoryGiB} GB; each session ${l.sessionCPUs} CPUs · ${l.sessionGiB} GB` });
+  return rows;
+}
+
+// ---- snapshots -------------------------------------------------------------------------------------
+
+export interface BuiltSnapshot {
+  snapshot: SnapshotDoc;
+  /** Content hash → document. */
+  blobs: Map<string, unknown>;
+}
+
+/** Hash every document and name the snapshot. Equal inputs give an equal id. */
+export async function buildSnapshot(
+  docs: Map<string, unknown>,
+  ctx: { tenant: TenantManifest; tenantConfigSha256: string; adapter: { name: string; version: string }; source: { seq: number; sha: string | null; at: string } },
+): Promise<BuiltSnapshot> {
+  const documents: Record<string, string> = {};
+  const blobs = new Map<string, unknown>();
+  for (const [name, doc] of [...docs.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const hash = await contentHash(doc);
+    documents[name] = hash;
+    blobs.set(hash, doc);
+  }
+  const id = await snapshotId({
+    tenant: ctx.tenant.id,
+    streamSeq: ctx.source.seq,
+    sourceSha: ctx.source.sha,
+    adapter: ctx.adapter,
+    compiler: COMPILER,
+    tenantConfigSha256: ctx.tenantConfigSha256,
+    documents,
+  });
+  return {
+    snapshot: { v: 1, id, tenant: ctx.tenant.id, createdFrom: ctx.source, adapter: ctx.adapter, compiler: { ...COMPILER }, documents },
+    blobs,
+  };
+}

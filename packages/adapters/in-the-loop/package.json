@@ -1,0 +1,9 @@
+{
+  "name": "@loop/adapter-in-the-loop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "in-the-loop's raw stream → factory records v1. The only code that knows in-the-loop's terms. Imports only @loop/contract.",
+  "exports": { ".": "./src/index.ts", "./raw": "./src/raw.ts" },
+  "dependencies": { "@loop/contract": "*" }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@loop/compiler",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Factory records → per-view documents. Pure: no I/O. Imports only @loop/contract.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@loop/contract": "*" }
+}

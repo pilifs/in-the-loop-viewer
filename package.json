@@ -1,0 +1,23 @@
+{
+  "name": "viewer-in-the-loop",
+  "private": true,
+  "type": "module",
+  "description": "The factory viewer platform. in-the-loop is tenant one.",
+  "workspaces": [
+    "packages/contract",
+    "packages/adapters/in-the-loop",
+    "packages/compiler",
+    "packages/client",
+    "apps/site",
+    "apps/ingest",
+    "collector"
+  ],
+  "scripts": {
+    "pull": "node --experimental-strip-types tools/ad-hoc-pull/pull.ts",
+    "project": "node --experimental-strip-types tools/project-local.ts",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "deps:check": "node --experimental-strip-types tools/check-deps.ts"
+  },
+  "engines": { "node": ">=24" }
+}

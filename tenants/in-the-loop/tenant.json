@@ -1,0 +1,22 @@
+{
+  "v": 1,
+  "id": "in-the-loop",
+  "name": "in-the-loop",
+  "hostnames": ["loop.terminalvalue.net", "loop-dev.terminalvalue.net", "localhost"],
+  "repository": { "url": "https://github.com/pilifs/in-the-loop", "branch": "main" },
+  "links": {
+    "blobBase": "https://github.com/pilifs/in-the-loop/blob/main/",
+    "treeBase": "https://github.com/pilifs/in-the-loop/tree/main/",
+    "traces": "https://github.com/pilifs/in-the-loop/tree/main/llm-dlc/traces",
+    "data": "https://loop-static.terminalvalue.net/data/"
+  },
+  "outcomes": [
+    { "key": "established", "label": "Established", "color": "established" },
+    { "key": "observed", "label": "Observed", "color": "observed" },
+    { "key": "refuted", "label": "Refuted", "color": "refuted" },
+    { "key": "open", "label": "Left open", "color": "open" }
+  ],
+  "dayBoundary": "UTC",
+  "started": "2026-10-24",
+  "timeZone": "UTC"
+}

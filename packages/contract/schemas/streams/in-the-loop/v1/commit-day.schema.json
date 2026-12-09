@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "commit-day.schema.json",
+  "title": "commit-day",
+  "description": "Commits on the main line for one UTC day; traced = with an LLM-Trace trailer.",
+  "type": "object",
+  "properties": {
+    "date": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "commits": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "traced": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "date",
+    "commits",
+    "traced"
+  ]
+}

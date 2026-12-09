@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "trace-archive.schema.json",
+  "title": "trace-archive",
+  "description": "Totals of the published, redacted trace archive.",
+  "type": "object",
+  "properties": {
+    "sessions": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "emptySessions": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "latestGzipBytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "allSnapshotsGzipBytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "snapshots": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "publicBase": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "sessions",
+    "emptySessions",
+    "latestGzipBytes",
+    "allSnapshotsGzipBytes",
+    "snapshots",
+    "publicBase"
+  ]
+}

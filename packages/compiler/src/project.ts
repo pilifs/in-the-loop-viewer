@@ -1,0 +1,35 @@
+/**
+ * One projection run: raw state → factory records (through the tenant's adapter) → view documents →
+ * a content-addressed snapshot. Runs the same in the Workflow, in tests and in local development.
+ */
+import { contentHash, type FactoryRecords, type RawState, type TenantAdapter, type TenantManifest } from '@loop/contract';
+import { buildSnapshot, compile, type BuiltSnapshot, type CompileOptions } from './index.ts';
+
+export interface ProjectionInput {
+  state: RawState;
+  tenant: TenantManifest;
+  adapter: TenantAdapter;
+  source: { seq: number; sha: string | null; at: string };
+  options?: CompileOptions;
+}
+
+export interface ProjectionResult extends BuiltSnapshot {
+  records: FactoryRecords;
+  timings: { recordsMs: number; compileMs: number; hashMs: number };
+}
+
+export async function projectSnapshot(input: ProjectionInput): Promise<ProjectionResult> {
+  const t0 = Date.now();
+  const records = input.adapter.toRecords(input.state, { tenant: input.tenant, source: input.source });
+  const t1 = Date.now();
+  const docs = compile(records, input.tenant, input.options);
+  const t2 = Date.now();
+  const built = await buildSnapshot(docs, {
+    tenant: input.tenant,
+    tenantConfigSha256: await contentHash(input.tenant),
+    adapter: { name: input.adapter.name, version: input.adapter.version },
+    source: input.source,
+  });
+  const t3 = Date.now();
+  return { ...built, records, timings: { recordsMs: t1 - t0, compileMs: t2 - t1, hashMs: t3 - t2 } };
+}

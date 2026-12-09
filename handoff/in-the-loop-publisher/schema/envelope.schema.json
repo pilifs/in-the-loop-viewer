@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "envelope.schema.json",
+  "title": "Stream envelope v1",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "stream": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "session",
+        "usage-day",
+        "commit-day",
+        "change",
+        "issue",
+        "brief",
+        "family",
+        "case",
+        "queue",
+        "job",
+        "landing",
+        "trace-archive",
+        "site-copy",
+        "live-state",
+        "log-event"
+      ]
+    },
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "sha": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "sha"
+      ]
+    },
+    "data": {
+      "type": "object"
+    },
+    "deleted": {
+      "const": true
+    }
+  },
+  "required": [
+    "v",
+    "stream",
+    "seq",
+    "type",
+    "key",
+    "at",
+    "source"
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "log-event.schema.json",
+  "title": "log-event",
+  "description": "One event of an agent session's log, redacted, in the data plan's log schema.",
+  "type": "object",
+  "properties": {
+    "session": {
+      "type": "string"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "input",
+        "reply",
+        "tool",
+        "error",
+        "compaction"
+      ]
+    },
+    "who": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "tool": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "arg": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 1000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "step": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "headless": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "session",
+    "seq",
+    "at",
+    "kind",
+    "who",
+    "text",
+    "tool",
+    "arg",
+    "step",
+    "headless"
+  ]
+}

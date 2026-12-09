@@ -1,0 +1,28 @@
+{
+  "snapshot": "s1-df52fe0a42b8d4f8",
+  "documents": 470,
+  "tokensIn": 27178214696,
+  "tokensOut": 86697526,
+  "commits": 5982,
+  "modelCalls": 118805,
+  "changes": 685,
+  "mergedPrs": 427,
+  "projects": {
+    "all": 103,
+    "openSource": 96,
+    "synthetic": 7
+  },
+  "outcomes": {
+    "established": 84,
+    "observed": 1345,
+    "refuted": 198,
+    "open": 380
+  },
+  "issues": {
+    "all": 8,
+    "projects": [
+      "jackson-core",
+      "logback"
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "in-the-loop-publisher",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Draft: in-the-loop's stream publisher. Writes the viewer's stream to a local outbox. No network, no credentials, no dependencies.",
+  "engines": { "node": ">=24" },
+  "bin": { "publish-stream": "./publish.ts" }
+}

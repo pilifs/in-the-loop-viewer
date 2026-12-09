@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "issue.schema.json",
+  "title": "issue",
+  "description": "A review candidate from verification/review-candidates, with its classification when it has one.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^RC-[0-9a-f]{10}$"
+    },
+    "pr": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "org": {
+              "type": "string"
+            },
+            "repo": {
+              "type": "string"
+            },
+            "number": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "url",
+            "org",
+            "repo",
+            "number"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "change": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "claimId": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "role": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "heading": {
+      "type": "string"
+    },
+    "section": {
+      "type": "string"
+    },
+    "statement": {
+      "type": "string"
+    },
+    "observed": {
+      "type": "object",
+      "properties": {
+        "parent": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "rev": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "rev",
+                "value"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fix": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "rev": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "rev",
+                "value"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "parent",
+        "fix"
+      ]
+    },
+    "links": {
+      "type": "object",
+      "properties": {
+        "review": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "review",
+        "evidence"
+      ]
+    },
+    "classification": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "classifiedAt": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "why": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "register": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "finding": {
+              "type": "string"
+            },
+            "entry": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "finding",
+            "entry"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "classifiedBySession": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "pr",
+    "change",
+    "claimId",
+    "role",
+    "heading",
+    "section",
+    "statement",
+    "observed",
+    "links",
+    "classification",
+    "classifiedAt",
+    "why",
+    "register",
+    "classifiedBySession"
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "site-copy.schema.json",
+  "title": "site-copy",
+  "description": "Page copy about the factory, published with its records (llm-dlc/site/).",
+  "type": "object",
+  "properties": {
+    "page": {
+      "type": "string"
+    },
+    "slot": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "enum": [
+        "text",
+        "markdown",
+        "json"
+      ]
+    },
+    "text": {
+      "type": "string"
+    },
+    "origin": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page",
+    "slot",
+    "format",
+    "text",
+    "origin"
+  ]
+}

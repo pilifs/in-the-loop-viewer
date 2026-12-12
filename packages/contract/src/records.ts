@@ -45,6 +45,8 @@ export interface UsageRecord extends Usage {
   day: Day;
   model: string;
   effort: string;
+  /** False when sessions that day ran several models or efforts and the split was apportioned by model calls. */
+  exact: boolean;
 }
 
 /** Version-control activity for one UTC day. */
@@ -79,6 +81,10 @@ export interface ChangeRecord {
   /** How the change is referred to: "#452", "@1a2b3c4", "ex 196". */
   ref: { label: string; number: number | null; url: string | null };
   title: string;
+  /** What the change does, in a paragraph or two (inline markdown: `code`). */
+  summary: string | null;
+  /** Its separate assessments' own titles, when they say more than the change's title. */
+  assessments: string[];
   /** Where its record lives (the evidence a reader can open). */
   url: string;
   verifiedAt: Iso | null;
@@ -100,6 +106,8 @@ export interface FindingRecord {
   /** "new": the change introduced it; "pre-existing": it was there before and after. */
   kind: 'new' | 'pre-existing';
   status: 'confirmed' | 'candidate' | 'dismissed';
+  /** The factory's own grouping, e.g. "Questions for the maintainers". */
+  section: string | null;
   title: string;
   statement: string;
   before: { rev: string; value: string } | null;
@@ -130,7 +138,7 @@ export interface RunRecord {
   progress: string[];
   added: Iso | null;
   ended: Iso | null;
-  member: { parent: string; round: string; slot: string; position: string } | null;
+  member: { parent: string; position: string } | null;
   document: string | null;
   /** Settings, flattened ("domain.model" → "claude-fable-5-2"). */
   settings: Record<string, string>;
@@ -162,7 +170,6 @@ export interface QueueRecord {
   hold: { since: Iso; reason: string } | null;
   turn: { group: string | null; since: Iso | null; why: string | null };
   landings: { n: number; at: Iso | null; run: string | null };
-  order: string[];
   /** Default settings per kind of run. */
   kinds: Record<string, { for: string; settings: Record<string, string> }>;
 }
@@ -211,6 +218,8 @@ export interface CopyBlock {
   format: 'text' | 'markdown' | 'json';
   text: string;
   origin: string;
+  /** Drafted, not yet approved: a release compile fails while any remains, as for a placeholder. */
+  draft?: true;
 }
 
 export interface FactoryRecords {
@@ -299,9 +308,4 @@ export interface TenantManifest {
   dayBoundary: 'UTC';
   started: Day;
   timeZone: 'UTC';
-  /**
-   * Wording for the link-preview cards. {projects}, {models} and {issues} are filled in. Page copy, so
-   * it moves to the tenant's copy (llm-dlc/site) with the rest.
-   */
-  cards?: { kicker?: string; homeTitle?: string; homeSub?: string; proofsSub?: string; factorySub?: string };
 }

@@ -8,12 +8,19 @@
  *
  *   node tools/trace-table.ts [--raw raw/in-the-loop] [--out docs/trace-table.md] [--check]
  *
- * --check exits 1 when a declared raw field reaches no view and is not listed in ALLOWED_UNUSED.
+ * Snapshot 0 leaves some paths empty (no hold, no family rounds), so a small fixture sets them on a copy
+ * and projects that too: a field the views read only when it is set still counts as read.
+ *
+ * A field tagged "x-dev-only" in the schema (packages/contract/src/devonly.ts) is kept in dev streams
+ * and stripped at production ingest, so it may reach no view; a view that reads one is an error.
+ *
+ * --check exits 1 when a raw field that is not dev-only reaches no view (and is not in ALLOWED_UNUSED),
+ * or when a view reads a dev-only field.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyEvents, parseNdjson, type Envelope, type FactoryRecords, type StreamManifest, type TenantManifest } from '../packages/contract/src/index.ts';
+import { applyEvents, parseNdjson, STREAM_SCHEMAS, StreamValidator, type Envelope, type FactoryRecords, type StreamManifest, type TenantManifest } from '../packages/contract/src/index.ts';
 import { compile } from '../packages/compiler/src/index.ts';
 import adapter from '../packages/adapters/in-the-loop/src/index.ts';
 
@@ -43,29 +50,32 @@ type Schema = {
   anyOf?: Schema[];
   oneOf?: Schema[];
   description?: string;
+  'x-dev-only'?: boolean;
 };
 const variants = (s: Schema | undefined): Schema[] => (s ? (s.anyOf ?? s.oneOf ?? [s]) : []);
 const isObj = (s: Schema) => s.type === 'object' || !!s.properties || typeof s.additionalProperties === 'object';
 const isArr = (s: Schema) => s.type === 'array' || !!s.items;
 
-function leaves(s: Schema, path: string, out: Map<string, string>) {
+/** Declared leaves, each marked dev-only when it or an enclosing property is tagged. */
+function leaves(s: Schema, path: string, out: Map<string, { dev: boolean }>, dev = false) {
+  dev ||= !!s['x-dev-only'];
   let leaf = true;
   for (const v of variants(s)) {
     if (isObj(v)) {
       for (const [k, sub] of Object.entries(v.properties ?? {})) {
         leaf = false;
-        leaves(sub, `${path}.${k}`, out);
+        leaves(sub, `${path}.${k}`, out, dev);
       }
       if (typeof v.additionalProperties === 'object') {
         leaf = false;
-        leaves(v.additionalProperties, `${path}.*`, out);
+        leaves(v.additionalProperties, `${path}.*`, out, dev);
       }
     } else if (isArr(v)) {
       leaf = false;
-      leaves(v.items ?? {}, `${path}[]`, out);
+      leaves(v.items ?? {}, `${path}[]`, out, dev);
     }
   }
-  if (leaf) out.set(path, s.description ?? '');
+  if (leaf) out.set(path, { dev });
 }
 
 /** The child schema for key k, and the normalized path segment. */
@@ -191,6 +201,59 @@ walk([...docs.values()]);
 walk(liveOut);
 mode = 'read';
 
+// Layer 1b: the fixture. Snapshot 0 has no hold and no family rounds, so set them on a copy (each value
+// checked against the schema) and project that too.
+const validator = new StreamValidator(STREAM_SCHEMAS['in-the-loop@1']!);
+const clone = <T>(x: T): T => structuredClone(x);
+const fixture = new Map([...records].map(([type, items]) => [type, new Map(items)]));
+const fixtureNotes: string[] = [];
+const checked = (type: string, key: string, data: unknown) => {
+  const problems = validator.check({ v: 1, stream: 'in-the-loop', seq: 1, type, key, at: source.at, source: { sha: source.sha }, data });
+  if (problems.length) throw new Error(`trace fixture: ${type} ${key} fails the schema: ${problems.join('; ')}`);
+  return data;
+};
+{
+  const [qKey, q] = [...fixture.get('queue')!][0]!;
+  fixture.get('queue')!.set(qKey, checked('queue', qKey, { ...clone(q as object), hold: { since: source.at, reason: 'trace fixture' } }));
+  fixtureNotes.push('the queue on hold');
+  const families = fixture.get('family')!;
+  const [fKey, f] = [...families].find(([, x]) => (x as { entries: string[] }).entries.length > 0)!;
+  const fam = clone(f) as { entries: string[]; rounds: unknown[] };
+  fam.rounds = [{ round: '1', members: [{ slot: 't1-fixture--original', position: 't1-fixture--original', entry: fam.entries[0]!, case: null, pr: null }] }];
+  families.set(fKey, checked('family', fKey, fam));
+  fixtureNotes.push(`family \`${fKey}\` with one round`);
+  // A claim with no fix side falls back to its parent side; a landing still open dates from its opening.
+  const changes = fixture.get('change')!;
+  const [cKey, c] = [...changes].find(([, x]) => (x as { reviews: Array<{ claims: unknown[] }> }).reviews.some((r) => r.claims.length))!;
+  const ch = clone(c) as { reviews: Array<{ claims: Array<{ sides: { parent?: unknown; fix?: unknown } }> }> };
+  const claim = ch.reviews.find((r) => r.claims.length)!.claims[0]!;
+  claim.sides = { parent: claim.sides.parent ?? claim.sides.fix };
+  changes.set(cKey, checked('change', cKey, ch));
+  fixtureNotes.push('a claim with only its parent side');
+  const landings = fixture.get('landing')!;
+  const [lKey, l] = [...landings][0]!;
+  landings.set(lKey, checked('landing', lKey, { ...clone(l as object), closed: null }));
+  fixtureNotes.push('a landing still open');
+}
+const trackedFixture = new Map<string, Map<string, unknown>>();
+for (const [type, items] of fixture) {
+  const m = new Map<string, unknown>();
+  for (const [k, data] of items) m.set(k, trackRaw(data, type, schemas.get(type)));
+  trackedFixture.set(type, m);
+}
+const docsFixture = compile(adapter.toRecords(trackedFixture, { tenant, source }), tenant, { strict: false });
+const lastLive = [...live].reverse().find((e) => e.type === 'live-state' && e.data !== undefined);
+const liveFixture: unknown[] = [];
+if (lastLive) {
+  const data = checked('live-state', lastLive.key, { ...clone(lastLive.data as object), hold: { since: source.at, reason: 'trace fixture' } });
+  liveFixture.push(adapter.toLive('live-state', trackRaw(data, 'live-state', schemas.get('live-state'))));
+  fixtureNotes.push('the live state on hold');
+}
+mode = 'carried';
+walk([...docsFixture.values()]);
+walk(liveFixture);
+mode = 'read';
+
 // Layer 2: records → views, with the records tracked (a plain projection, so raw reads don't mix in).
 const plain = adapter.toRecords(records, { tenant, source }) as FactoryRecords;
 recLeaves(plain, 'records', REC.all);
@@ -202,42 +265,62 @@ mode = 'read';
 // ---- report ------------------------------------------------------------------------------------------
 const lines: string[] = [];
 const out = (s = '') => lines.push(s);
-const declared = new Map<string, Map<string, string>>();
+const declared = new Map<string, Map<string, { dev: boolean }>>();
 for (const [type, s] of schemas) {
   if (type === 'envelope') continue;
-  const m = new Map<string, string>();
+  const m = new Map<string, { dev: boolean }>();
   leaves(s, type, m);
   declared.set(type, m);
 }
 const status = (p: string, set: { read: Set<string>; carried: Set<string> }) => (set.read.has(p) ? 'read' : set.carried.has(p) ? 'carried' : '—');
 
 const unused: string[] = [];
+const devOnly: string[] = [];
+const devRead: string[] = [];
 let total = 0;
-for (const [type, m] of declared) for (const p of m.keys()) {
+for (const [, m] of declared) for (const [p, { dev }] of m) {
   total += 1;
-  if (status(p, RAW) === '—' && !ALLOWED_UNUSED[p]) unused.push(p);
+  const st = status(p, RAW);
+  if (dev) {
+    devOnly.push(p);
+    if (st !== '—') devRead.push(p);
+  } else if (st === '—' && !ALLOWED_UNUSED[p]) unused.push(p);
 }
+const reach = total - unused.length - devOnly.length + devRead.length;
 
 out('# Trace table: raw stream → views');
 out();
 out(`Generated by \`node tools/trace-table.ts\` from \`${relative(root, rawDir)}\` at ${manifest.source.sha?.slice(0, 12)} (schema v${manifest.schema.version}). Do not edit by hand.`);
 out();
-out('This is the raw schema\'s acceptance test (STRATEGY.md §4.6): nothing a view needs may be missing from the stream, and nothing may be pulled that no view needs. Snapshot 0 is projected with every raw value wrapped in a recording proxy.');
+out('This is the raw schema\'s acceptance test (STRATEGY.md §4.6): nothing a view needs may be missing from the stream, and nothing may reach production that no view needs. Snapshot 0 is projected with every raw value wrapped in a recording proxy.');
+out();
+out(`Snapshot 0 leaves some paths empty, so a fixture also projects a copy with ${fixtureNotes.join(', ')}.`);
 out();
 out('- **read**: the adapter or the compiler reads the field to build a view (or the live log).');
 out('- **carried**: not inspected, but carried whole into a view document.');
-out('- **—**: declared in the schema, pulled, and never reaches a view.');
+out('- **dev only**: tagged `x-dev-only` in the schema: kept in dev streams, stripped at production ingest, read by no view.');
+out('- **—**: declared in the schema, pulled, and never reaches a view: a finding.');
 out();
-out(`**${total} declared raw fields: ${total - unused.length} reach a view, ${unused.length} do not.**`);
+out(`**${total} declared raw fields: ${reach} reach a view, ${devOnly.length - devRead.length} are dev only, ${unused.length} are findings.**`);
+if (devRead.length) out(`\n**Dev-only fields a view reads** (production strips them, so these pages would break): ${devRead.map((p) => `\`${p}\``).join(', ')}`);
 if (RAW.undeclared.size) out(`\n**Read but not declared in the schema** (would fail validation if sent): ${[...RAW.undeclared].sort().map((p) => `\`${p}\``).join(', ')}`);
 out();
 out('## Raw fields that reach no view');
 out();
 if (!unused.length) out('None.');
 else {
-  out('Each is a finding: drop it from the schema and the publisher, or give it a view.');
+  out('Each is a finding: give it a view, tag it dev only, or drop it from the schema and the publisher.');
   out();
   for (const p of unused) out(`- \`${p}\``);
+}
+out();
+out('## Dev-only fields');
+out();
+if (!devOnly.length) out('None.');
+else {
+  out('Kept in local and dev streams for exploring; production ingest strips them.');
+  out();
+  for (const p of devOnly) out(`- \`${p}\``);
 }
 out();
 out('## Raw elements, field by field');
@@ -247,7 +330,11 @@ for (const [type, m] of declared) {
   out();
   out('| Field | Reaches a view |');
   out('|---|---|');
-  for (const p of [...m.keys()].sort()) out(`| \`${p.slice(type.length) || '(value)'}\` | ${status(p, RAW)}${ALLOWED_UNUSED[p] ? ` (allowed: ${ALLOWED_UNUSED[p]})` : ''} |`);
+  for (const p of [...m.keys()].sort()) {
+    const st = status(p, RAW);
+    const shown = m.get(p)!.dev ? (st === '—' ? 'dev only' : `${st} (**dev only**)`) : st;
+    out(`| \`${p.slice(type.length) || '(value)'}\` | ${shown}${ALLOWED_UNUSED[p] ? ` (allowed: ${ALLOWED_UNUSED[p]})` : ''} |`);
+  }
 }
 
 out();
@@ -293,9 +380,10 @@ for (const [kind, k] of [...kinds].sort(([a], [b]) => a.localeCompare(b))) out(`
 out();
 
 writeFileSync(outFile, `${lines.join('\n')}\n`);
-console.log(`trace table: ${total} raw fields, ${unused.length} reach no view; ${REC.all.size} record fields, ${recUnused.length} reach no view → ${relative(root, outFile)}`);
+console.log(`trace table: ${total} raw fields, ${unused.length} findings, ${devOnly.length} dev only; ${REC.all.size} record fields, ${recUnused.length} reach no view → ${relative(root, outFile)}`);
 if (RAW.undeclared.size) console.log(`  read but undeclared: ${[...RAW.undeclared].join(', ')}`);
-if (process.argv.includes('--check') && unused.length) {
-  console.error(`  unused raw fields:\n    ${unused.join('\n    ')}`);
+if (process.argv.includes('--check') && (unused.length || devRead.length)) {
+  if (unused.length) console.error(`  raw fields that reach no view:\n    ${unused.join('\n    ')}`);
+  if (devRead.length) console.error(`  dev-only fields a view reads (production strips them):\n    ${devRead.join('\n    ')}`);
   process.exit(1);
 }

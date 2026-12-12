@@ -6,7 +6,7 @@
  *
  * The tree is plain objects in Satori's element shape, so this module needs neither Satori nor React.
  */
-import type { MetaDoc, OgDoc, ProofsDoc, QueueDoc, RegressionDoc, RegressionsDoc, SummaryDoc, TenantManifest } from '@loop/contract';
+import type { MetaDoc, OgDoc, ProofsDoc, QueueDoc, RegressionDoc, RegressionsDoc, SummaryDoc, CopyDoc } from '@loop/contract';
 
 /** Bump when the layout changes: every card gets a new hash and is rendered again. */
 export const CARDS_VERSION = 1;
@@ -68,7 +68,7 @@ const same = (a: string, b: string) => a.replace(/\W+/g, ' ').trim().toLowerCase
 const fill = (text: string, vars: Record<string, string>) => text.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m);
 
 /** Every card one snapshot needs, by key. */
-export function buildCards(docs: Docs, tenant: TenantManifest): Map<string, Card> {
+export function buildCards(docs: Docs): Map<string, Card> {
   const get = <T>(name: string) => docs.get(name) as T | undefined;
   const meta = get<MetaDoc>('meta');
   const sum = get<SummaryDoc>('summary/all');
@@ -78,7 +78,10 @@ export function buildCards(docs: Docs, tenant: TenantManifest): Map<string, Card
   const out = new Map<string, Card>();
   if (!meta || !sum || !proofs) return out;
 
-  const t = tenant.cards ?? {};
+  // The cards' fixed wording is page copy (cards.*): {projects}, {models} and {issues} are filled in.
+  const copy = get<CopyDoc>('copy')?.blocks ?? {};
+  const w = (slot: string) => copy[`cards.${slot}`]?.text || undefined;
+  const t = { kicker: w('kicker'), homeTitle: w('home-title'), homeSub: w('home-sub'), proofsSub: w('proofs-sub'), factorySub: w('factory-sub') };
   const brand = meta.tenant.name;
   const tagline = meta.tenant.tagline;
   const suffix = (t.kicker ?? 'results').toUpperCase();

@@ -26,7 +26,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:issues'];
           <li>
             <a href={`/issues/${r.id}`} class="row">
               <span class="pr">{r.name} #{r.pr}</span>
-              <span class="what"><span class="t">{r.title}</span>{r.kind === 'pre-existing' && <span class="pre">PRE-EXISTING</span>}</span>
+              <span class="what"><span class="t">{r.title}</span>{r.kind === 'pre-existing' && <span class="pre">PRE-EXISTING</span>}{r.section && <span class="sec">{r.section}</span>}</span>
               {same ? (
                 <span class="ba both"><span class="s">Same before and after: {b.short}</span><span class="v">{b.detail || r.before}</span></span>
               ) : (
@@ -53,6 +53,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:issues'];
   .pr { font-family: var(--mono); font-size: 13px; }
   .what { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
   .what .t { font-size: 16px; font-weight: 600; line-height: 1.35; text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 4px; }
+  .what .sec { font-size: 12px; color: var(--muted); }
   .pre { font-family: var(--mono); font-size: 10px; letter-spacing: 0.4px; color: var(--muted); border: 1px solid var(--rule-2); padding: 1px 6px; white-space: nowrap; }
   .ba { display: flex; flex-direction: column; gap: 2px; }
   .ba .s { font-size: 14px; }

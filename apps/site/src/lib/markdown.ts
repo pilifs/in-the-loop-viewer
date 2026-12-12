@@ -5,7 +5,8 @@
  */
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-function inline(s: string): string {
+/** One line or paragraph of inline Markdown, escaped: `code`, **bold**, *italic*, [links](…). */
+export function inline(s: string): string {
   let out = esc(s);
   out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');

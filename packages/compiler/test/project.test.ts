@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { applyEvents, parseNdjson, type Envelope, type MetaDoc, type ProofsDoc, type StreamManifest, type SummaryDoc, type TenantManifest } from '@loop/contract';
+import { applyEvents, parseNdjson, STREAM_SCHEMAS, StreamValidator, type Envelope, type MetaDoc, type ProofsDoc, type StreamManifest, type SummaryDoc, type TenantManifest } from '@loop/contract';
 import adapter from '@loop/adapter-in-the-loop';
 import { projectSnapshot, type ProjectionResult } from '../src/project.ts';
 import { PlaceholderError } from '../src/index.ts';
@@ -40,6 +40,21 @@ describe('projection', () => {
     expect(again.snapshot.documents).toEqual(result.snapshot.documents);
   });
 
+  it('needs no dev-only field: stripping them, as production ingest does, gives the same snapshot', async () => {
+    const validator = new StreamValidator(STREAM_SCHEMAS['in-the-loop@1']!);
+    const stripped = new Map<string, Map<string, unknown>>();
+    for (const seg of input.manifest.segments.filter((s) => s.lane === 'records')) {
+      applyEvents(stripped, (parseNdjson(readFileSync(join(rawDir, seg.path), 'utf8')) as Envelope[]).map((e) => validator.strip(e)));
+    }
+    const session = [...stripped.get('session')!.values()][0] as Record<string, unknown>;
+    expect(session).not.toHaveProperty('prompts');
+    for (const [type, items] of stripped) for (const [key, data] of items) expect(validator.check({ v: 1, stream: 'in-the-loop', seq: 1, type, key, at: input.manifest.source.at, source: { sha: input.manifest.source.sha }, data })).toEqual([]);
+    const prod = await projectSnapshot({ state: stripped, tenant, adapter, source: { seq: input.manifest.highWater.records, sha: input.manifest.source.sha, at: input.manifest.source.at } });
+    const differ = Object.keys(result.snapshot.documents).filter((n) => prod.snapshot.documents[n] !== result.snapshot.documents[n]);
+    expect(differ).toEqual([]);
+    expect(prod.snapshot.id).toBe(result.snapshot.id);
+  });
+
   it('writes every view document', () => {
     const names = Object.keys(result.snapshot.documents);
     for (const n of ['meta', 'copy', 'summary/all', 'summary/day', 'proofs/all', 'reviews', 'projects', 'regressions', 'trends', 'queue', 'prompts', 'highlights', 'recent']) expect(names).toContain(n);
@@ -61,6 +76,19 @@ describe('projection', () => {
     const meta = docOf<MetaDoc>('meta');
     if (!meta.placeholders.length) return;
     await expect(projectSnapshot({ state: input.state, tenant, adapter, source: { seq: 1, sha: null, at: input.manifest.source.at }, options: { strict: true } })).rejects.toBeInstanceOf(PlaceholderError);
+  });
+
+  it('fails a strict compile on a draft too, until the draft mark is removed', async () => {
+    const copy = new Map<string, unknown>([['cards.kicker', { page: 'cards', slot: 'kicker', format: 'text', text: 'Fine wording', origin: 'stand-in', draft: true }]]);
+    const state = new Map([...input.state].filter(([type]) => type !== 'site-copy'));
+    state.set('site-copy', copy);
+    const run = (s: typeof state) => projectSnapshot({ state: s, tenant, adapter, source: { seq: 1, sha: null, at: input.manifest.source.at }, options: { strict: true } });
+    const err = await run(state).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PlaceholderError);
+    expect((err as PlaceholderError).drafts).toEqual(['cards.kicker']);
+    expect((err as PlaceholderError).placeholders).toEqual([]);
+    state.set('site-copy', new Map([['cards.kicker', { page: 'cards', slot: 'kicker', format: 'text', text: 'Fine wording', origin: 'stand-in' }]]));
+    await expect(run(state)).resolves.toBeTruthy();
   });
 
   it('matches the golden figures', () => {

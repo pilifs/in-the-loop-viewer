@@ -67,6 +67,9 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:factory'];
           ))}
         </tbody>
       </table>
+      {sum.apportionedTokensIn > 0 && sum.tokensIn > 0 && (
+        <p class="small muted est">Estimated in part: a session that ran more than one model reports one total, so {pct(sum.apportionedTokensIn / sum.tokensIn)} of tokens in are split between models by their share of model calls.</p>
+      )}
     </section>
     <section class="sec" aria-labelledby="h-around">
       <div class="sec-h"><h2 id="h-around">Around the factory</h2></div>
@@ -122,6 +125,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:factory'];
   .six { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
   .six .v { font-size: 32px; }
   .models { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .est { margin-top: 10px; max-width: 60ch; line-height: 1.5; }
   .models th, .models td { padding: 8px 0; border-bottom: 1px solid var(--rule); }
   .models .n { font-family: var(--mono); font-weight: 400; text-align: left; width: 140px; }
   .models .bar { padding: 8px 16px; }

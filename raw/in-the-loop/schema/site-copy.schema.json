@@ -24,6 +24,10 @@
     },
     "origin": {
       "type": "string"
+    },
+    "draft": {
+      "type": "boolean",
+      "description": "Drafted and not yet approved. A release build fails while any copy is a draft, as for a [bracketed placeholder]."
     }
   },
   "required": [

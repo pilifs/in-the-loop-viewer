@@ -11,7 +11,8 @@
     },
     "emptySessions": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "x-dev-only": true
     },
     "latestGzipBytes": {
       "type": "integer",
@@ -19,11 +20,13 @@
     },
     "allSnapshotsGzipBytes": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "x-dev-only": true
     },
     "snapshots": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "x-dev-only": true
     },
     "publicBase": {
       "type": "string"
@@ -31,10 +34,7 @@
   },
   "required": [
     "sessions",
-    "emptySessions",
     "latestGzipBytes",
-    "allSnapshotsGzipBytes",
-    "snapshots",
     "publicBase"
   ]
 }

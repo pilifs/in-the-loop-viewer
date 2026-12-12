@@ -41,12 +41,5 @@
   ],
   "dayBoundary": "UTC",
   "started": "2026-10-24",
-  "timeZone": "UTC",
-  "cards": {
-    "kicker": "Java formal verification pipeline results",
-    "homeTitle": "Models build a Java verifier, then use it on real code changes",
-    "homeSub": "Every commit links to the session that made it. Updated as the factory runs.",
-    "proofsSub": "Merged pull requests to {projects} open-source Java projects, and synthetic changes proved on mock projects inside the factory.",
-    "factorySub": "{models} models, one machine, and every session published. Copy a prompt and analyze it with your own agent."
-  }
+  "timeZone": "UTC"
 }

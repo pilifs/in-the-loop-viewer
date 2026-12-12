@@ -6,7 +6,6 @@ import { buildCards, cardTree, CARD_FONTS, CARD_SIZE, type Card } from '../../pa
 
 const req = createRequire(import.meta.url);
 const root = new URL('../../', import.meta.url).pathname;
-const tenant = JSON.parse(readFileSync(`${root}tenants/in-the-loop/tenant.json`, 'utf8'));
 
 function docs(): Map<string, unknown> {
   const d = `${root}.data/in-the-loop/`;
@@ -19,7 +18,7 @@ function docs(): Map<string, unknown> {
 
 describe('link-preview cards', () => {
   const all = docs();
-  const cards = buildCards(all, tenant);
+  const cards = buildCards(all);
 
   it('has a card for every designed page and every issue', () => {
     for (const k of ['home', 'live', 'proofs', 'issues', 'factory']) expect(cards.has(k)).toBe(true);
@@ -28,7 +27,7 @@ describe('link-preview cards', () => {
   });
 
   it('is deterministic', () => {
-    expect(JSON.stringify([...buildCards(all, tenant)])).toBe(JSON.stringify([...cards]));
+    expect(JSON.stringify([...buildCards(all)])).toBe(JSON.stringify([...cards]));
   });
 
   it('uses no glyph the subset fonts lack, and leaves no {placeholder}', () => {

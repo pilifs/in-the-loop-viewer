@@ -189,14 +189,14 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "x-dev-only": true
         }
       },
       "required": [
         "family",
         "since",
-        "why",
-        "epoch"
+        "why"
       ]
     },
     "landings": {
@@ -235,14 +235,14 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "x-dev-only": true
         }
       },
       "required": [
         "n",
         "at",
-        "run",
-        "commit"
+        "run"
       ]
     },
     "kinds": {
@@ -270,7 +270,8 @@
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "x-dev-only": true
     }
   },
   "required": [
@@ -278,7 +279,6 @@
     "hold",
     "turn",
     "landings",
-    "kinds",
-    "order"
+    "kinds"
   ]
 }

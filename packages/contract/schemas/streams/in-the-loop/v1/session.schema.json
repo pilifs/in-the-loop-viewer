@@ -74,7 +74,8 @@
     },
     "prompts": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "x-dev-only": true
     },
     "apiCalls": {
       "type": "integer",
@@ -86,15 +87,18 @@
     },
     "toolErrors": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "x-dev-only": true
     },
     "compactions": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "x-dev-only": true
     },
     "subagents": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "x-dev-only": true
     },
     "commits": {
       "type": "integer",
@@ -124,7 +128,8 @@
         },
         "thinking": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "x-dev-only": true
         },
         "cacheRead": {
           "type": "integer",
@@ -138,7 +143,6 @@
       "required": [
         "input",
         "output",
-        "thinking",
         "cacheRead",
         "cacheWrite"
       ]
@@ -148,27 +152,26 @@
       "properties": {
         "elapsedMs": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "x-dev-only": true
         },
         "agentMs": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "x-dev-only": true
         },
         "modelMs": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "x-dev-only": true
         },
         "toolMs": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "x-dev-only": true
         }
       },
-      "required": [
-        "elapsedMs",
-        "agentMs",
-        "modelMs",
-        "toolMs"
-      ]
+      "required": []
     },
     "log": {
       "anyOf": [
@@ -181,21 +184,21 @@
             },
             "bytes": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "x-dev-only": true
             },
             "gzipBytes": {
               "type": "integer",
               "minimum": 0
             },
             "sha256": {
-              "type": "string"
+              "type": "string",
+              "x-dev-only": true
             }
           },
           "required": [
             "lines",
-            "bytes",
-            "gzipBytes",
-            "sha256"
+            "gzipBytes"
           ]
         },
         {
@@ -216,7 +219,8 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "x-dev-only": true
             },
             "primary": {
               "anyOf": [
@@ -226,7 +230,8 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "x-dev-only": true
             },
             "parent": {
               "anyOf": [
@@ -250,7 +255,8 @@
                     "type": "string"
                   },
                   "run": {
-                    "type": "string"
+                    "type": "string",
+                    "x-dev-only": true
                   },
                   "started": {
                     "type": "string",
@@ -260,15 +266,12 @@
                 "required": [
                   "entry",
                   "phase",
-                  "run",
                   "started"
                 ]
               }
             }
           },
           "required": [
-            "kind",
-            "primary",
             "parent",
             "worked"
           ]
@@ -288,12 +291,8 @@
     "started",
     "ended",
     "status",
-    "prompts",
     "apiCalls",
     "toolCalls",
-    "toolErrors",
-    "compactions",
-    "subagents",
     "commits",
     "peakContextTokens",
     "tokens",

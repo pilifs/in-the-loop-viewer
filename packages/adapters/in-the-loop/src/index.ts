@@ -121,7 +121,7 @@ function runOf(c: RawCase, q: RawQueue | undefined, briefs: Map<string, RawBrief
     progress: c.done,
     added: c.added,
     ended: c.ended,
-    member: c.member,
+    member: c.member ? { parent: c.member.parent, position: c.member.position } : null,
     document: brief?.name ?? null,
     settings,
     setAside,
@@ -133,7 +133,9 @@ function runOf(c: RawCase, q: RawQueue | undefined, briefs: Map<string, RawBrief
 function toRecords(raw: RawState, ctx: { tenant: TenantManifest; source: { sha: string | null; seq: number; at: string } }): FactoryRecords {
   const t = ctx.tenant;
   const copy: Record<string, CopyBlock> = {};
-  for (const c of all<RawSiteCopy>(raw, 'site-copy')) copy[`${c.page}.${c.slot}`] = { format: c.format, text: c.text, origin: c.origin };
+  for (const c of all<RawSiteCopy>(raw, 'site-copy')) {
+    copy[`${c.page}.${c.slot}`] = { format: c.format, text: c.text, origin: c.origin, ...(c.draft ? { draft: true as const } : {}) };
+  }
 
   const archive = one<RawTraceArchive>(raw, 'trace-archive');
   const sessions: SessionRecord[] = all<RawSession>(raw, 'session').map((s) => ({
@@ -163,6 +165,7 @@ function toRecords(raw: RawState, ctx: { tenant: TenantManifest; source: { sha: 
     output: u.tokens.output,
     cacheRead: u.tokens.cacheRead,
     cacheWrite: u.tokens.cacheWrite,
+    exact: u.exact,
   }));
   const activity: ActivityRecord[] = all<RawCommitDay>(raw, 'commit-day').map((d) => ({ day: d.date, commits: d.commits, tracedCommits: d.traced }));
 
@@ -181,6 +184,7 @@ function toRecords(raw: RawState, ctx: { tenant: TenantManifest; source: { sha: 
       project: projectOf(c),
       ref: refOf(c),
       title: c.title,
+      ...summaryOf(c),
       url: `${t.links.treeBase}${recordPath(c)}`,
       verifiedAt: c.verifiedAt,
       outcomes,
@@ -215,7 +219,6 @@ function toRecords(raw: RawState, ctx: { tenant: TenantManifest; source: { sha: 
         hold: q.hold,
         turn: { group: q.turn.family, since: q.turn.since, why: q.turn.why },
         landings: { n: q.landings.n, at: q.landings.at, run: q.landings.run },
-        order: q.order,
         kinds: q.kinds,
       }
     : {
@@ -223,7 +226,6 @@ function toRecords(raw: RawState, ctx: { tenant: TenantManifest; source: { sha: 
         hold: null,
         turn: { group: null, since: null, why: null },
         landings: { n: 0, at: null, run: null },
-        order: [],
         kinds: {},
       };
 
@@ -282,6 +284,7 @@ function findingOf(i: RawIssue, copy: Record<string, CopyBlock>): FindingRecord 
     ref: i.pr ? { label: `#${i.pr.number}`, number: i.pr.number, url: i.pr.url } : { label: '', number: null, url: null },
     kind,
     status,
+    section: i.section || null,
     title: authored ?? titleFrom(i.statement),
     statement: i.statement,
     before: i.observed.parent,
@@ -290,6 +293,22 @@ function findingOf(i: RawIssue, copy: Record<string, CopyBlock>): FindingRecord 
     why: i.why,
     links: { review: i.links.review, evidence: i.links.evidence, change: i.change, session: i.classifiedBySession },
   };
+}
+
+/**
+ * What a change does: its examples' summaries, as paragraphs. Its reviews' summaries are titles of
+ * separate assessments; they are listed when they say more than the change's own title.
+ */
+function summaryOf(c: RawChange): Pick<ChangeRecord, 'summary' | 'assessments'> {
+  const paragraphs = c.examples.map((e) => e.summary.trim()).filter(Boolean);
+  const seen = new Set([c.title.trim().toLowerCase()]);
+  const assessments: string[] = [];
+  for (const r of c.reviews) {
+    const s = r.summary.trim();
+    if (s && !seen.has(s.toLowerCase())) assessments.push(s);
+    seen.add(s.toLowerCase());
+  }
+  return { summary: paragraphs.length ? paragraphs.join('\n\n') : null, assessments };
 }
 
 /** A title from a candidate's statement until someone writes one: its first sentence, kept short. */
@@ -311,7 +330,7 @@ function groupOf(f: RawFamily, briefs: Map<string, RawBrief>, runs: RunRecord[])
     rounds: f.rounds.map((r) => ({
       round: r.round,
       members: r.members.map((m) => {
-        const slotLabel = m.position.split('-')[0]?.toUpperCase() ?? m.slot;
+        const slotLabel = m.position.split('-')[0]!.toUpperCase();
         const row = parentBrief?.cohort.find((c) => c.case.toUpperCase() === slotLabel);
         const run = m.entry ? runs.find((x) => x.id === m.entry || x.id === `${m.entry}-brief`) : undefined;
         return { slot: slotLabel, position: m.position, run: run?.id ?? m.entry, label: row ? shortPr(row.prLabel) : (m.entry ?? m.position) };

@@ -9,7 +9,8 @@
       "type": "string"
     },
     "attempt": {
-      "type": "string"
+      "type": "string",
+      "x-dev-only": true
     },
     "entry": {
       "anyOf": [
@@ -19,7 +20,8 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "x-dev-only": true
     },
     "stage": {
       "anyOf": [
@@ -66,8 +68,6 @@
   },
   "required": [
     "run",
-    "attempt",
-    "entry",
     "stage",
     "opened",
     "closed",

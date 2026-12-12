@@ -16,7 +16,7 @@ export type Day = string; // YYYY-MM-DD, UTC
 export interface TokenCounts {
   input: number;
   output: number;
-  thinking: number;
+  thinking?: number; // dev only
   cacheRead: number;
   cacheWrite: number;
 }
@@ -31,24 +31,25 @@ export interface RawSession {
   started: Iso | null;
   ended: Iso | null;
   status: string | null; // "ended" | "running" | …
-  prompts: number;
+  prompts?: number; // dev only
   apiCalls: number;
   toolCalls: number;
-  toolErrors: number;
-  compactions: number;
-  subagents: number;
+  toolErrors?: number; // dev only
+  compactions?: number; // dev only
+  subagents?: number; // dev only
   commits: number;
   peakContextTokens: number | null;
   tokens: TokenCounts;
-  time: { elapsedMs: number; agentMs: number; modelMs: number; toolMs: number };
+  /** Dev only, every field. */
+  time: { elapsedMs?: number; agentMs?: number; modelMs?: number; toolMs?: number };
   /** The newest redacted log snapshot of this session (logs are cumulative prefixes of one log). */
-  log: { lines: number; bytes: number; gzipBytes: number; sha256: string } | null;
+  log: { lines: number; bytes?: number; gzipBytes: number; sha256?: string } | null;
   /** From the queue's session table: what it worked on. */
   queue: {
-    kind: string | null; // "product" | "pull-requests"
-    primary: boolean | null;
+    kind?: string | null; // dev only; "product" | "pull-requests"
+    primary?: boolean | null; // dev only
     parent: string | null; // the session it was forked from
-    worked: Array<{ entry: string; phase: string; run: string; started: Iso }>;
+    worked: Array<{ entry: string; phase: string; run?: string; started: Iso }>;
   } | null;
 }
 
@@ -60,7 +61,7 @@ export interface RawUsageDay {
   apiCalls: number;
   toolCalls: number;
   tokens: TokenCounts;
-  sessions: number;
+  sessions?: number; // dev only
   /** False when a session ran several models or efforts that day and the split was apportioned by model calls. */
   exact: boolean;
 }
@@ -89,15 +90,15 @@ export interface RawClaim {
 /** One published Proof Workflow review of a pull request revision pair. */
 export interface RawReview {
   path: string; // repository-relative folder of review.json
-  kind: string; // "landed" | "release" | "proposed" | "fixture"
-  state: string; // "reported"
-  workflow: string | null;
+  kind?: string; // dev only; "landed" | "release" | "proposed" | "fixture"
+  state?: string; // dev only; "reported"
+  workflow?: string | null; // dev only
   summary: string;
   revisions: { parent: string | null; fix: string | null };
-  primaryOutcome: string | null;
+  primaryOutcome?: string | null; // dev only
   claims: RawClaim[];
   /** When review.json first landed on main. */
-  addedAt: Iso | null;
+  addedAt?: Iso | null; // dev only
 }
 
 /** One example from examples/: constructed (synthetic) or real-world (an older open-source verification). */
@@ -107,14 +108,14 @@ export interface RawExample {
   title: string;
   summary: string;
   origin: 'constructed' | 'real-world';
-  system: string | null; // subject system, e.g. "Box Office" or "Spring Framework"
-  changeKind: string | null;
+  system?: string | null; // dev only; subject system, e.g. "Box Office" or "Spring Framework"
+  changeKind?: string | null; // dev only
   verdict: string | null; // result.json: "violation" | "verified" | "unverifiable" | null
   verdictLabel: string | null;
-  expectedVerdict: string | null;
+  expectedVerdict?: string | null; // dev only
   /** Whether the project's existing tests passed on the change (true while a violation was found means they missed it). */
   existingTestsPassed: boolean | null;
-  addedAt: Iso | null;
+  addedAt?: Iso | null; // dev only
 }
 
 /**
@@ -148,10 +149,10 @@ export interface RawIssue {
   id: string; // "RC-06f827b619"
   pr: { url: string; org: string; repo: string; number: number } | null;
   change: string | null; // RawChange id
-  claimId: string | null;
-  role: string | null;
+  claimId?: string | null; // dev only
+  role?: string | null; // dev only
   /** How the register lists it: "registered as a defect; the two revisions differ", … */
-  heading: string;
+  heading?: string; // dev only
   section: string; // the register section it sits in
   statement: string;
   observed: { parent: { rev: string; value: string } | null; fix: { rev: string; value: string } | null };
@@ -159,7 +160,7 @@ export interface RawIssue {
   classification: string | null; // "regression" | "left-in-place" | "artefact" | "intended" | "question" | null
   classifiedAt: Day | null;
   why: string | null;
-  register: { finding: string; entry: number } | null;
+  register: { finding?: string; entry?: number } | null; // fields dev only
   /** The session that recorded the classification, when one did. */
   classifiedBySession: string | null;
 }
@@ -189,7 +190,7 @@ export interface RawFamily {
   /** Round members, for a family that hands out cases in rounds. */
   rounds: Array<{
     round: string;
-    members: Array<{ slot: string; position: string; entry: string | null; case: string | null; pr: string | null }>;
+    members: Array<{ slot?: string; position: string; entry: string | null; case?: string | null; pr?: string | null }>; // slot, case, pr: dev only
   }>;
 }
 
@@ -204,10 +205,10 @@ export interface RawCase {
   added: Iso | null;
   ended: Iso | null;
   family: string | null;
-  member: { parent: string; round: string; slot: string; position: string } | null;
-  generatedBy: string | null;
+  member: { parent: string; round?: string; slot?: string; position: string } | null; // round, slot: dev only
+  generatedBy?: string | null; // dev only
   brief: string | null; // path of the brief copy
-  landed: Record<string, string>; // run → landing summary
+  landed?: Record<string, string>; // dev only; run → landing summary
   deadLetter: boolean;
   flagged: string | null; // why a session of it was flagged, if one was
 }
@@ -227,10 +228,10 @@ export interface RawQueue {
     autoLand: boolean;
   };
   hold: { since: Iso; reason: string } | null;
-  turn: { family: string | null; since: Iso | null; why: string | null; epoch: number | null };
-  landings: { n: number; at: Iso | null; run: string | null; commit: string | null };
+  turn: { family: string | null; since: Iso | null; why: string | null; epoch?: number | null };
+  landings: { n: number; at: Iso | null; run: string | null; commit?: string | null };
   kinds: Record<string, { for: string; settings: Record<string, string> }>;
-  order: string[]; // family names in turn order
+  order?: string[]; // dev only; family names in turn order
 }
 
 /** A verification job and, when it has one, its result. */
@@ -245,15 +246,15 @@ export interface RawJob {
   status: string | null; // "passed" | "failed" | "running" | null (not run yet)
   startedAt: Iso | null;
   finishedAt: Iso | null;
-  wallSeconds: number | null;
-  summary: string | null;
+  wallSeconds?: number | null; // dev only
+  summary?: string | null; // dev only
 }
 
 /** One landing attempt of a queued run (loop-summaries/<run>/landings.jsonl). */
 export interface RawLanding {
   run: string;
-  attempt: string;
-  entry: string | null;
+  attempt?: string; // dev only
+  entry?: string | null; // dev only
   stage: string | null;
   opened: Iso | null;
   closed: Iso | null;
@@ -263,12 +264,12 @@ export interface RawLanding {
 /** Totals of the published trace archive. */
 export interface RawTraceArchive {
   sessions: number;
-  emptySessions: number;
+  emptySessions?: number; // dev only
   /** Sum over sessions of the newest log snapshot, gzipped: the size of the archive a reader needs. */
   latestGzipBytes: number;
   /** Sum over every snapshot ever kept. */
-  allSnapshotsGzipBytes: number;
-  snapshots: number;
+  allSnapshotsGzipBytes?: number; // dev only
+  snapshots?: number; // dev only
   publicBase: string; // where the redacted logs are served
 }
 
@@ -280,7 +281,7 @@ export interface RawLiveState {
   running: Array<{
     entry: string;
     phase: string; // "generate" | "setup" | "domain" | "land"
-    run: string | null;
+    run?: string | null; // dev only
     session: string | null;
     client: string | null;
     model: string | null;
@@ -316,6 +317,8 @@ export interface RawSiteCopy {
   text: string;
   /** Where it came from: "llm-dlc/site/…" or "stand-in" while the copy still lives with the viewer. */
   origin: string;
+  /** Drafted and not yet approved; a release build fails while any copy is a draft. */
+  draft?: boolean;
 }
 
 export interface RawElementTypes {

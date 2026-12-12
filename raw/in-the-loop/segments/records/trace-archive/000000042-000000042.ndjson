@@ -1,1 +1,0 @@
-{"v":1,"stream":"in-the-loop","seq":42,"type":"trace-archive","key":"archive","at":"2026-12-09T13:26:20.000Z","source":{"sha":"4e07bdb48ec36416bc41059f9f892f837b4b41a0"},"data":{"sessions":994,"emptySessions":260,"latestGzipBytes":575836678,"allSnapshotsGzipBytes":93263065764,"snapshots":8694,"publicBase":"https://terminalvalue.net/raw-traces/"}}

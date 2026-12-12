@@ -14,6 +14,7 @@
   ],
   "scripts": {
     "pull": "node tools/ad-hoc-pull/pull.ts",
+    "recopy": "node tools/ad-hoc-pull/recopy.ts",
     "project": "node tools/project-local.ts",
     "typecheck": "npm run types:workers && tsc -p packages/contract --noEmit && tsc -p packages/adapters/in-the-loop --noEmit && tsc -p packages/compiler --noEmit && tsc -p packages/client --noEmit && tsc -p apps/ingest --noEmit && tsc -p tsconfig.tools.json --noEmit && npm run -w @loop/site check",
     "test": "vitest run",

@@ -110,10 +110,12 @@
             "type": "string"
           },
           "kind": {
-            "type": "string"
+            "type": "string",
+            "x-dev-only": true
           },
           "state": {
-            "type": "string"
+            "type": "string",
+            "x-dev-only": true
           },
           "workflow": {
             "anyOf": [
@@ -123,7 +125,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "x-dev-only": true
           },
           "summary": {
             "type": "string"
@@ -165,7 +168,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "x-dev-only": true
           },
           "claims": {
             "type": "array",
@@ -270,19 +274,15 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "x-dev-only": true
           }
         },
         "required": [
           "path",
-          "kind",
-          "state",
-          "workflow",
           "summary",
           "revisions",
-          "primaryOutcome",
-          "claims",
-          "addedAt"
+          "claims"
         ]
       }
     },
@@ -318,7 +318,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "x-dev-only": true
           },
           "changeKind": {
             "anyOf": [
@@ -328,7 +329,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "x-dev-only": true
           },
           "verdict": {
             "anyOf": [
@@ -358,7 +360,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "x-dev-only": true
           },
           "existingTestsPassed": {
             "anyOf": [
@@ -379,7 +382,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "x-dev-only": true
           }
         },
         "required": [
@@ -388,13 +392,9 @@
           "title",
           "summary",
           "origin",
-          "system",
-          "changeKind",
           "verdict",
           "verdictLabel",
-          "expectedVerdict",
-          "existingTestsPassed",
-          "addedAt"
+          "existingTestsPassed"
         ]
       }
     }

@@ -11,19 +11,19 @@
     "at": "2026-12-09T13:27:31.237Z",
     "producer": {
       "name": "tools/ad-hoc-pull",
-      "sha256": "a91934d08b42cd912c846dc172af1807bff04749166a3580d1e05dc79a2f67c1"
+      "sha256": "42f08a0b9b7a1dec8718457b82f94c180263f26dafe4cdfa67eced96f7ebd1a3"
     }
   },
   "highWater": {
-    "records": 6237,
+    "records": 6241,
     "live": 1065
   },
   "elements": {
     "site-copy": {
       "lane": "records",
-      "count": 41,
+      "count": 45,
       "tombstones": 0,
-      "sha256": "e311c06c119be4ee81959dcb5039e7dc56df1f2031843133151c80404f0aaa3d"
+      "sha256": "bdec755716ccbc050389dea7c076c832f4450295d58f41c1f33a58d947882392"
     },
     "trace-archive": {
       "lane": "records",
@@ -127,207 +127,207 @@
     "live-state": "disk",
     "log-event": "disk"
   },
-  "recordsSha256": "459421ac8d74c7b56e107d98e64eeeeec0ed9a9668db9410941c29da3f541702",
+  "recordsSha256": "42b7a92a05315c8a512bb65e98a5d2f177dbfa4a76aa05fa658fa82e307120bf",
   "segments": [
     {
-      "path": "segments/records/site-copy/000000001-000000041.ndjson",
+      "path": "segments/records/site-copy/000000001-000000045.ndjson",
       "lane": "records",
       "type": "site-copy",
       "from": 1,
-      "to": 41,
-      "count": 41,
-      "bytes": 17209,
-      "sha256": "0eec0f9a35c083598963a511da351a0ca51de6e38497a02624a4769afc6711e0"
+      "to": 45,
+      "count": 45,
+      "bytes": 19618,
+      "sha256": "b1540daeb5650365da2db24d94cf9c73645860898934b223cc82350fa5ea3d45"
     },
     {
-      "path": "segments/records/trace-archive/000000042-000000042.ndjson",
+      "path": "segments/records/trace-archive/000000046-000000046.ndjson",
       "lane": "records",
       "type": "trace-archive",
-      "from": 42,
-      "to": 42,
+      "from": 46,
+      "to": 46,
       "count": 1,
       "bytes": 349,
-      "sha256": "5a8e9c631b3e04897b5a6dc6ee65ee55127888d21c23773b6ee229fc891fd142"
+      "sha256": "d7efce30f1f08ca6ec345c0a19f3a095e4053e7198add604db2931f5d881e2a4"
     },
     {
-      "path": "segments/records/commit-day/000000043-000000080.ndjson",
+      "path": "segments/records/commit-day/000000047-000000084.ndjson",
       "lane": "records",
       "type": "commit-day",
-      "from": 43,
-      "to": 80,
+      "from": 47,
+      "to": 84,
       "count": 38,
       "bytes": 8586,
-      "sha256": "f04739101614ae933002cc487a6cab709593100ffec5dc28780bae12698c4d91"
+      "sha256": "ccc6b0043c647d21453f8d2069eceb8a238cb90867042c3dfdb00ccc6fcee7bf"
     },
     {
-      "path": "segments/records/usage-day/000000081-000000357.ndjson",
+      "path": "segments/records/usage-day/000000085-000000361.ndjson",
       "lane": "records",
       "type": "usage-day",
-      "from": 81,
-      "to": 357,
+      "from": 85,
+      "to": 361,
       "count": 277,
-      "bytes": 114172,
-      "sha256": "b0d6f220c169dbd79b402249c597f46b93525fa2dbed6537380cddf35ea83184"
+      "bytes": 114176,
+      "sha256": "402dc55e736f46ed0c14f1d9e677989819f887811c011baa2892ee5d17cc7ab7"
     },
     {
-      "path": "segments/records/session/000000358-000001000.ndjson",
+      "path": "segments/records/session/000000362-000001004.ndjson",
       "lane": "records",
       "type": "session",
-      "from": 358,
-      "to": 1000,
+      "from": 362,
+      "to": 1004,
       "count": 643,
-      "bytes": 525959,
-      "sha256": "d047b9089cd910ce995b9ccd3d3b082bf23330b89224cb5c3105f8339a7ef5ae"
+      "bytes": 525963,
+      "sha256": "2e4cc26a826ce2afa2d93a81846720b90d4ebeaab683347df3c3e5d72b2659ab"
     },
     {
-      "path": "segments/records/session/000001001-000001351.ndjson",
+      "path": "segments/records/session/000001005-000001355.ndjson",
       "lane": "records",
       "type": "session",
-      "from": 1001,
-      "to": 1351,
+      "from": 1005,
+      "to": 1355,
       "count": 351,
       "bytes": 308834,
-      "sha256": "6917738d6ba3d93bc79c950942a4ab7a2c4b06fe5408f62a3fd9aa878e92e4b1"
+      "sha256": "a6b7a79cceed57c1fedd16b2cf8d9e416d82f37025d725f63ea3b7fbce13567e"
     },
     {
-      "path": "segments/records/change/000001352-000001686.ndjson",
+      "path": "segments/records/change/000001356-000001690.ndjson",
       "lane": "records",
       "type": "change",
-      "from": 1352,
-      "to": 1686,
+      "from": 1356,
+      "to": 1690,
       "count": 335,
       "bytes": 511851,
-      "sha256": "67d4063aca7ef3ce9c63d926f9a9c5196f642527533aab2ddc4eebc97b0f7974"
+      "sha256": "6c00a25b04e41acd8f093c50da0fccec74b9df76764c6f9dea0f66ed32ea52ed"
     },
     {
-      "path": "segments/records/change/000001687-000001900.ndjson",
+      "path": "segments/records/change/000001691-000001904.ndjson",
       "lane": "records",
       "type": "change",
-      "from": 1687,
-      "to": 1900,
+      "from": 1691,
+      "to": 1904,
       "count": 214,
       "bytes": 524866,
-      "sha256": "2453537f47c7157b5dc613cbd038ed88d85ef98dbff478978296ba701d29a41c"
+      "sha256": "a1d0f843f6f8b2cbec0af409c696d714fc319a4b1e3e203cf0202acf6d3214cb"
     },
     {
-      "path": "segments/records/change/000001901-000002036.ndjson",
+      "path": "segments/records/change/000001905-000002040.ndjson",
       "lane": "records",
       "type": "change",
-      "from": 1901,
-      "to": 2036,
+      "from": 1905,
+      "to": 2040,
       "count": 136,
       "bytes": 189893,
-      "sha256": "fe6a6b0598df0bd8b8c6cee29bf785b8993dd7fdbd2c214e4c46eaab93ce598f"
+      "sha256": "adb9ccd00407dadcf5aae2813621829d019c587371f6305172109e884368042a"
     },
     {
-      "path": "segments/records/issue/000002037-000002154.ndjson",
+      "path": "segments/records/issue/000002041-000002158.ndjson",
       "lane": "records",
       "type": "issue",
-      "from": 2037,
-      "to": 2154,
+      "from": 2041,
+      "to": 2158,
       "count": 118,
       "bytes": 156820,
-      "sha256": "074d8f953827126ffab025eb2d7c1975d0083899b96379237fe0cf7711a7f324"
+      "sha256": "b7254c796da7194a48be4b49b21755386daee5ac2e57bf756f0844d1e2932df3"
     },
     {
-      "path": "segments/records/job/000002155-000003006.ndjson",
+      "path": "segments/records/job/000002159-000003010.ndjson",
       "lane": "records",
       "type": "job",
-      "from": 2155,
-      "to": 3006,
+      "from": 2159,
+      "to": 3010,
       "count": 852,
       "bytes": 540656,
-      "sha256": "893c00bedafcae5aad4cb3f3bed898c4926bca3ac00ad0cf596c3c27cca9eb5f"
+      "sha256": "c42ee414b8bcf6308db30372caec72485428b09c6825b8b5fffeee5ed4e8dcce"
     },
     {
-      "path": "segments/records/job/000003007-000003778.ndjson",
+      "path": "segments/records/job/000003011-000003782.ndjson",
       "lane": "records",
       "type": "job",
-      "from": 3007,
-      "to": 3778,
+      "from": 3011,
+      "to": 3782,
       "count": 772,
       "bytes": 539124,
-      "sha256": "31b93ae75c59dba4880528371e864a6e01ed80858618487567e5c89852ba46a7"
+      "sha256": "8db0a1ab0749a2cdb80b99f9a0ceb192ebe9f8a0b5190865d3856e59b5c32074"
     },
     {
-      "path": "segments/records/job/000003779-000004525.ndjson",
+      "path": "segments/records/job/000003783-000004529.ndjson",
       "lane": "records",
       "type": "job",
-      "from": 3779,
-      "to": 4525,
+      "from": 3783,
+      "to": 4529,
       "count": 747,
       "bytes": 539845,
-      "sha256": "ad7c55027d3416141a3e4ab28a6c19e4021925b43d9b01657ee49e9acdcce0f5"
+      "sha256": "30c2de93d657b3bce006f9d3b163337b5ce9294a4a7d4d4855231b919cd32e47"
     },
     {
-      "path": "segments/records/job/000004526-000005282.ndjson",
+      "path": "segments/records/job/000004530-000005286.ndjson",
       "lane": "records",
       "type": "job",
-      "from": 4526,
-      "to": 5282,
+      "from": 4530,
+      "to": 5286,
       "count": 757,
       "bytes": 541981,
-      "sha256": "be388d4c7fd8a73cbf7a34f9ea6f0c7dbed925c92dc196491d663af935f5d62a"
+      "sha256": "d3ffe93b4d3a5b863f624a275fad7158460b453b339dfce9ca534b7baf1b2797"
     },
     {
-      "path": "segments/records/job/000005283-000005496.ndjson",
+      "path": "segments/records/job/000005287-000005500.ndjson",
       "lane": "records",
       "type": "job",
-      "from": 5283,
-      "to": 5496,
+      "from": 5287,
+      "to": 5500,
       "count": 214,
       "bytes": 157911,
-      "sha256": "1d7da4051fc97b13d4799ff35b07328e2ab9e1db47046d97e4401704f6df1893"
+      "sha256": "10d835e347d98a1d947264336d02c5cf1bbe19cb549c1948c72202bf352e639f"
     },
     {
-      "path": "segments/records/brief/000005497-000005747.ndjson",
+      "path": "segments/records/brief/000005501-000005751.ndjson",
       "lane": "records",
       "type": "brief",
-      "from": 5497,
-      "to": 5747,
+      "from": 5501,
+      "to": 5751,
       "count": 251,
       "bytes": 346893,
-      "sha256": "6783b3e016037a0884c928732dc1f7a33a3351f4000078b92c73727b9b51ce71"
+      "sha256": "66a21f685f3a5e2b29c63659fe0709b3f0bd35c48367322f8f1bab9e3f419fc7"
     },
     {
-      "path": "segments/records/queue/000005748-000005748.ndjson",
+      "path": "segments/records/queue/000005752-000005752.ndjson",
       "lane": "records",
       "type": "queue",
-      "from": 5748,
-      "to": 5748,
+      "from": 5752,
+      "to": 5752,
       "count": 1,
       "bytes": 3617,
-      "sha256": "5e06a014f9a7122899b506802e2e6c1ae1bcc8ecb875e96f267356b31f8588b9"
+      "sha256": "401695fa79abeabcdb3ff123d183faba058b2ef153395423c81b6f9e4abf7355"
     },
     {
-      "path": "segments/records/family/000005749-000005765.ndjson",
+      "path": "segments/records/family/000005753-000005769.ndjson",
       "lane": "records",
       "type": "family",
-      "from": 5749,
-      "to": 5765,
+      "from": 5753,
+      "to": 5769,
       "count": 17,
       "bytes": 7537,
-      "sha256": "c057c37ebe71aa9ea884a7b7613f0644862ac9527ce812bd514e4460834b4064"
+      "sha256": "3cd05e8e6a427a7aba2614796d5bcb6fe3f0c651fd43a11b40ad0caf72ab6d08"
     },
     {
-      "path": "segments/records/case/000005766-000005973.ndjson",
+      "path": "segments/records/case/000005770-000005977.ndjson",
       "lane": "records",
       "type": "case",
-      "from": 5766,
-      "to": 5973,
+      "from": 5770,
+      "to": 5977,
       "count": 208,
       "bytes": 199777,
-      "sha256": "3d19b786e3e046b08a624e5425ab6fbaa180b502f90dec33c9263b0b7bfa5ffb"
+      "sha256": "3d78a0e65e09c0e09ee1aca9c8b17712c434b9c3e46a8e854ca343f122f83851"
     },
     {
-      "path": "segments/records/landing/000005974-000006237.ndjson",
+      "path": "segments/records/landing/000005978-000006241.ndjson",
       "lane": "records",
       "type": "landing",
-      "from": 5974,
-      "to": 6237,
+      "from": 5978,
+      "to": 6241,
       "count": 264,
       "bytes": 115742,
-      "sha256": "737f95541d7d110846e4ebe2fdff7d6f3fc82bec87170f2b8aab10f6d5c7e127"
+      "sha256": "eb0e86721ce03d4b45cbf12695c8b3ab1f90c0f26f32baa06163a0a127a6bbea"
     },
     {
       "path": "segments/live/live-state/000000001-000000001.ndjson",
@@ -363,7 +363,7 @@
   "notes": [
     "reconciled 197 reviews and 317 real-world examples into 473 open-source changes (6 examples merged into a change another record already verified); 212 constructed examples are synthetic changes",
     "118 review candidates, 11 classified",
-    "page copy is the stand-in extracted from the designs (41 slots); it moves to in-the-loop's llm-dlc/site/",
+    "page copy is the stand-in extracted from the designs (45 slots); it moves to in-the-loop's llm-dlc/site/",
     "no trace folder for session abaf5e8b-2258-41fb-b177-52fb6a14dcb7",
     "session e61d882b: 10620 events, kept the last 300",
     "session 6c5c7798: 22364 events, kept the last 300",

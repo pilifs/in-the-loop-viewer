@@ -62,7 +62,8 @@
               "type": "object",
               "properties": {
                 "slot": {
-                  "type": "string"
+                  "type": "string",
+                  "x-dev-only": true
                 },
                 "position": {
                   "type": "string"
@@ -85,7 +86,8 @@
                     {
                       "type": "null"
                     }
-                  ]
+                  ],
+                  "x-dev-only": true
                 },
                 "pr": {
                   "anyOf": [
@@ -95,15 +97,13 @@
                     {
                       "type": "null"
                     }
-                  ]
+                  ],
+                  "x-dev-only": true
                 }
               },
               "required": [
-                "slot",
                 "position",
-                "entry",
-                "case",
-                "pr"
+                "entry"
               ]
             }
           }

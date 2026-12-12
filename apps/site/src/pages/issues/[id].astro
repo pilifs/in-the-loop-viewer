@@ -5,6 +5,7 @@ import { chrome } from '../../lib/page.ts';
 import { maybeDoc } from '../../lib/store.ts';
 import { dayMonthYear } from '../../lib/format.ts';
 import { splitValue } from '../../lib/issue.ts';
+import { inline } from '../../lib/markdown.ts';
 import { POLICIES } from '../../lib/cache.ts';
 
 const id = Astro.params.id ?? '';
@@ -38,10 +39,12 @@ Astro.locals.tags = [`s:${c.snap.id}`, `issue:${r.id}`];
 
     <div class="grid">
       <div class="main">
-        <section>
-          <h2>{pre ? 'What’s wrong' : 'What changed'}</h2>
-          <p class="body">{r.note ?? c.t('issues.note-placeholder')}</p>
-        </section>
+        {r.note && (
+          <section>
+            <h2>{pre ? 'What’s wrong' : 'What changed'}</h2>
+            <p class="body">{r.note}</p>
+          </section>
+        )}
         <div class="ba-pair">
           {pre ? (
             <div class="ba"><span class="label">Before and after the PR</span><b>{b.short}</b><span class="mono v">{b.detail || r.before}</span></div>
@@ -52,6 +55,19 @@ Astro.locals.tags = [`s:${c.snap.id}`, `issue:${r.id}`];
             </>
           )}
         </div>
+        {r.change && (
+          <section>
+            <h2>The pull request</h2>
+            <p class="body"><b>{r.change.title}</b></p>
+            {r.change.summary?.split(/\n{2,}/).map((p) => <p class="body" set:html={inline(p)} />)}
+            {r.change.assessments.length > 0 && (
+              <>
+                <p class="body muted">Assessed separately:</p>
+                <ul class="assess">{r.change.assessments.map((x) => <li set:html={inline(x)} />)}</ul>
+              </>
+            )}
+          </section>
+        )}
         <section>
           <h2>How it was found</h2>
           <p class="body">The same caller ran on both pinned revisions, <code>{short(r.beforeRev)}</code> and <code>{short(r.afterRev)}</code>, on a real JVM.</p>
@@ -62,6 +78,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, `issue:${r.id}`];
       <aside class="side">
         <dl class="facts">
           <div><dt>Library</dt><dd>{lib}</dd></div>
+          {r.section && <div><dt>Filed under</dt><dd>{r.section}</dd></div>}
           <div><dt>Pull request</dt><dd>{r.prUrl ? <a href={r.prUrl}>#{r.pr}, merged</a> : `#${r.pr}`}</dd></div>
           <div><dt>Revisions compared</dt><dd class="mono">{short(r.beforeRev)} → {short(r.afterRev)}</dd></div>
           <div><dt>Confirmed</dt><dd>{dayMonthYear(r.confirmedAt)}, {pre ? 'as present before the change' : 'as a regression introduced by the change'}</dd></div>
@@ -85,6 +102,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, `issue:${r.id}`];
   </article>
 </Base>
 <style>
+  .assess { margin: 0 0 8px; padding-left: 18px; font-size: 15px; line-height: 1.5; color: var(--ink-2); }
   .issue { display: flex; flex-direction: column; }
   .back { padding: 20px 0 8px; font-size: 14px; align-self: flex-start; }
   .kicker { display: flex; gap: 10px; align-items: center; padding-top: 8px; font-size: 12px; }

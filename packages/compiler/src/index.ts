@@ -14,16 +14,23 @@ import {
 
 export const COMPILER = { version: '1.0.0' } as const;
 
+/** Copy that is not ready to publish: [bracketed placeholders] and slots still marked draft. */
 export class PlaceholderError extends Error {
   readonly placeholders: string[];
-  constructor(placeholders: string[]) {
-    super(`copy still holds ${placeholders.length} bracketed placeholder(s): ${placeholders.slice(0, 5).join('; ')}`);
+  readonly drafts: string[];
+  constructor(placeholders: string[], drafts: string[] = []) {
+    const parts = [
+      placeholders.length ? `${placeholders.length} bracketed placeholder(s): ${placeholders.slice(0, 5).join('; ')}` : '',
+      drafts.length ? `${drafts.length} draft(s) to approve: ${drafts.slice(0, 5).join(', ')}` : '',
+    ].filter(Boolean);
+    super(`copy still holds ${parts.join('; and ')}`);
     this.placeholders = placeholders;
+    this.drafts = drafts;
   }
 }
 
 export interface CompileOptions {
-  /** Fail when a [bracketed placeholder] remains in the copy (release builds). */
+  /** Fail while a [bracketed placeholder] or a draft remains in the copy (release builds). */
   strict?: boolean;
 }
 
@@ -61,10 +68,16 @@ export function placeholdersIn(copy: FactoryRecords['copy']): string[] {
   return out;
 }
 
+/** Copy slots still marked draft. */
+export function draftsIn(copy: FactoryRecords['copy']): string[] {
+  return Object.entries(copy).filter(([, b]) => b.draft).map(([key]) => key).sort();
+}
+
 export function compile(r: FactoryRecords, tenant: TenantManifest, opts: CompileOptions = {}): Map<string, unknown> {
   const docs = new Map<string, unknown>();
   const placeholders = placeholdersIn(r.copy);
-  if (opts.strict && placeholders.length) throw new PlaceholderError(placeholders);
+  const drafts = draftsIn(r.copy);
+  if (opts.strict && (placeholders.length || drafts.length)) throw new PlaceholderError(placeholders, drafts);
 
   const text = (key: string, fallback = '') => r.copy[key]?.text ?? fallback;
   const keys = projectKeys(r.changes);
@@ -110,6 +123,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       queued: queuedRuns.length,
     },
     placeholders,
+    drafts,
   };
   docs.set('meta', meta);
   docs.set('copy', { v, blocks: r.copy } satisfies CopyDoc);
@@ -146,6 +160,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
         .map(([model, m]) => ({ model, ...m }))
         .filter((m) => m.model && m.model !== 'unknown' && (m.tokensIn > 0 || m.tokensOut > 0))
         .sort((a, b) => b.tokensIn - a.tokensIn),
+      apportionedTokensIn: sum(usage.filter((u) => !u.exact), tokensIn),
     };
     docs.set(`summary/${p}`, summary);
 
@@ -179,6 +194,8 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       owner: c.project.owner,
       ref: c.ref.label,
       title: c.title,
+      summary: c.summary,
+      assessments: c.assessments,
       href: c.url,
       date: dayOf(c.verifiedAt),
       outcomes: c.outcomes,
@@ -225,6 +242,11 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
   docs.set('projects', { v, rows: projectRows } satisfies ProjectsDoc);
 
   // ---- regressions -----------------------------------------------------------------------------------
+  const changeById = new Map(r.changes.map((c) => [c.id, c]));
+  const changeOf = (id: string | null) => {
+    const c = id ? changeById.get(id) : undefined;
+    return c ? { title: c.title, summary: c.summary, assessments: c.assessments } : null;
+  };
   const issueRow = (f: FindingRecord): IssueRow => ({
     id: f.id,
     kind: f.kind,
@@ -233,6 +255,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     owner: f.project.owner,
     pr: f.ref.number,
     prUrl: f.ref.url,
+    section: f.section,
     title: f.title,
     before: text(`issues.${f.id}.before`) || f.before?.value || null,
     after: text(`issues.${f.id}.after`) || f.after?.value || null,
@@ -252,6 +275,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
         beforeRev: f.before?.rev ?? null,
         afterRev: f.after?.rev ?? null,
         note: r.copy[`issues.${f.id}.note`]?.text ?? null,
+        change: changeOf(f.change),
         links: {
           pr: f.ref.url,
           review: f.links.review ? `${tenant.links.blobBase}${f.links.review}` : null,
@@ -358,6 +382,9 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       : null,
     waiting: r.groups.filter((g) => g.id !== activeGroup?.id && g.state !== 'done').sort((a, b) => a.order - b.order).map(familyRow),
     startable: queuedRuns.length,
+    kinds: Object.entries(r.queue.kinds)
+      .map(([id, k]) => ({ id, about: firstSentence(k.for) }))
+      .filter((k) => k.about),
   };
   docs.set('queue', queueDoc);
 
@@ -600,4 +627,11 @@ export async function buildSnapshot(
     snapshot: { v: 1, id, tenant: ctx.tenant.id, createdFrom: ctx.source, adapter: ctx.adapter, compiler: { ...COMPILER }, documents },
     blobs,
   };
+}
+
+/** The first sentence of a description: the factory's kind descriptions go on to settings history. */
+function firstSentence(text: string): string {
+  const t = text.trim();
+  const m = /^(.+?[.!?])(\s|$)/s.exec(t);
+  return (m ? m[1]! : t).trim();
 }

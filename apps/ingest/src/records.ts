@@ -64,7 +64,10 @@ export class FactoryRecords extends DurableObject<Env> {
     const t = tenantEntry(tenant);
     if (!t) return { status: 404, reply: { ok: false, problems: ['unknown tenant'] } };
     const report = t.validator.checkSegment(body);
-    const sha = await sha256Hex(body);
+    // Production keeps no dev-only fields (contract/devonly.ts): strip them before anything is stored,
+    // and hash what is stored, so a re-sent segment is still recognised.
+    const stored = report.ok && this.env.DEV_FIELDS === 'strip' ? t.validator.stripSegment(body) : body;
+    const sha = await sha256Hex(stored);
 
     // Idempotent: the same segment again is a no-op.
     if (report.firstSeq !== null) {
@@ -87,10 +90,10 @@ export class FactoryRecords extends DurableObject<Env> {
     if (report.firstSeq !== expected) return { status: 409, reply: { ok: false, problems: [`expected a segment starting at seq ${expected}, got ${report.firstSeq}`] } };
 
     const key = `raw/${tenant}/segments/records/${segmentName(report.firstSeq!, report.lastSeq!)}`;
-    await this.env.RAW.put(key, body, { httpMetadata: { contentType: 'application/x-ndjson' }, sha256: sha });
+    await this.env.RAW.put(key, stored, { httpMetadata: { contentType: 'application/x-ndjson' }, sha256: sha });
     this.sql.exec(
       'INSERT INTO segments (from_seq, to_seq, key, sha256, count, bytes, received_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      report.firstSeq, report.lastSeq, key, sha, report.events, body.length, new Date().toISOString(),
+      report.firstSeq, report.lastSeq, key, sha, report.events, stored.length, new Date().toISOString(),
     );
     this.set('received', report.lastSeq!);
     await this.ctx.storage.setAlarm(Date.now() + DEBOUNCE_MS);

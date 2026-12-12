@@ -124,10 +124,10 @@ export function pullSessions(git: GitAt, queueSessions: Record<string, QueueSess
           u.toolCalls += (day.tool_calls ?? 0) * share;
           u.tokens.input += t.input * share;
           u.tokens.output += t.output * share;
-          u.tokens.thinking += t.thinking * share;
+          u.tokens.thinking = (u.tokens.thinking ?? 0) + (t.thinking ?? 0) * share;
           u.tokens.cacheRead += t.cacheRead * share;
           u.tokens.cacheWrite += t.cacheWrite * share;
-          u.sessions += 1;
+          u.sessions = (u.sessions ?? 0) + 1;
           if (!exact) u.exact = false;
         }
       }
@@ -142,7 +142,7 @@ export function pullSessions(git: GitAt, queueSessions: Record<string, QueueSess
       tokens: {
         input: Math.round(u.tokens.input),
         output: Math.round(u.tokens.output),
-        thinking: Math.round(u.tokens.thinking),
+        thinking: Math.round(u.tokens.thinking ?? 0),
         cacheRead: Math.round(u.tokens.cacheRead),
         cacheWrite: Math.round(u.tokens.cacheWrite),
       },

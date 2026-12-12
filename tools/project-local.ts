@@ -86,7 +86,8 @@ for (const [s, events] of bySession) writeFileSync(join(outDir, 'live', 'log', `
 
 console.log(`snapshot ${result.snapshot.id}: ${Object.keys(result.snapshot.documents).length} documents, ${result.blobs.size} unique, ${written} new, ${(bytes / 1e6).toFixed(2)} MB`);
 console.log(`timings: records ${result.timings.recordsMs} ms, compile ${result.timings.compileMs} ms, hash ${result.timings.hashMs} ms (total ${Date.now() - t0} ms)`);
-const meta = result.blobs.get(result.snapshot.documents.meta!) as { placeholders: string[] };
+const meta = result.blobs.get(result.snapshot.documents.meta!) as { placeholders: string[]; drafts: string[] };
 if (meta.placeholders.length) console.log(`placeholders in copy: ${meta.placeholders.length} (a release compile fails until they are written)`);
+if (meta.drafts.length) console.log(`drafts in copy: ${meta.drafts.join(', ')} (a release compile fails until each is approved)`);
 void statSync;
 void readdirSync;

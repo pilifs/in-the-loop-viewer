@@ -117,7 +117,7 @@ export function pullChanges(git: GitAt): { changes: RawChange[]; notes: string[]
     };
     if (origin === 'constructed') {
       const id = `example:${example.id}`;
-      ensure(id, () => ({ id, origin: 'constructed', upstream: null, system: example.system, title: example.title, verifiedAt: null, reviews: [], examples: [] })).examples.push(example);
+      ensure(id, () => ({ id, origin: 'constructed', upstream: null, system: example.system ?? null, title: example.title, verifiedAt: null, reviews: [], examples: [] })).examples.push(example);
       continue;
     }
     const srcUrl = typeof e.source === 'string' ? e.source : (ex?.source?.url ?? null);
@@ -125,14 +125,14 @@ export function pullChanges(git: GitAt): { changes: RawChange[]; notes: string[]
     if (!up) {
       notes.push(`real-world example ${example.id} has no GitHub source; kept as its own change`);
       const id = `example:${example.id}`;
-      ensure(id, () => ({ id, origin: 'open-source', upstream: null, system: example.system, title: example.title, verifiedAt: null, reviews: [], examples: [] })).examples.push(example);
+      ensure(id, () => ({ id, origin: 'open-source', upstream: null, system: example.system ?? null, title: example.title, verifiedAt: null, reviews: [], examples: [] })).examples.push(example);
       continue;
     }
     const id = changeId(up);
     if (byId.has(id)) merged += 1;
-    const c = ensure(id, () => ({ id, origin: 'open-source', upstream: up, system: example.system, title: '', verifiedAt: null, reviews: [], examples: [] }));
+    const c = ensure(id, () => ({ id, origin: 'open-source', upstream: up, system: example.system ?? null, title: '', verifiedAt: null, reviews: [], examples: [] }));
     c.examples.push(example);
-    if (!c.system) c.system = example.system;
+    if (!c.system) c.system = example.system ?? null;
   }
 
   // 3. Titles and dates.

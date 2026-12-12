@@ -9,28 +9,22 @@
  * Records are read from git objects at the pin, so equal SHAs give equal record hashes. The queue and
  * session logs are not in git; they are read from disk and listed as such in the manifest.
  */
-import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canonicalJson } from '../../packages/contract/src/identity.ts';
 import { redactValue } from '../../packages/contract/src/scan.ts';
-import { segmentName, toNdjson, type Envelope, type Lane, type SegmentRef, type StreamManifest } from '../../packages/contract/src/envelope.ts';
-import { RAW_SCHEMA_VERSION, type RawElementTypes, type RawSiteCopy, type RawType } from '../../packages/adapters/in-the-loop/src/raw.ts';
-import { StreamValidator } from '../../packages/contract/src/validate.ts';
-import { STREAM_SCHEMAS } from '../../packages/contract/src/streams.ts';
+import type { Lane } from '../../packages/contract/src/envelope.ts';
+import type { RawElementTypes, RawSiteCopy, RawType } from '../../packages/adapters/in-the-loop/src/raw.ts';
 import { GitAt } from './git.ts';
 import { pullCommitDays, pullSessions } from './sessions.ts';
 import { pullChanges, pullIssues } from './changes.ts';
 import { pullBriefs, pullJobs, pullLandings, pullQueue, readQueueJson, sampleLiveState } from './queue.ts';
 import { pullLogEvents, type LogSample } from './logs.ts';
-
-const validator = new StreamValidator(STREAM_SCHEMAS['in-the-loop@1']!);
+import { producerSha, writeSnapshot, type Elements, type Origin } from './write.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
-const STREAM = 'in-the-loop';
 
 function arg(name: string, fallback: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -49,8 +43,7 @@ const dirty = git.dirty('verification', 'examples', 'llm-dlc/traces', 'llm-dlc/l
 if (dirty.length) notes.push(`the working tree differed from the pin in ${dirty.length} tracked paths; records were read from the pin, not the working tree`);
 
 // ---- elements --------------------------------------------------------------------------------------
-type Origin = 'git' | 'disk' | 'viewer';
-const elements: { [K in RawType]?: { lane: Lane; origin: Origin; items: Array<{ key: string; data: RawElementTypes[K] }> } } = {};
+const elements: Elements = {};
 function put<K extends RawType>(type: K, lane: Lane, origin: Origin, items: Array<{ key: string; data: RawElementTypes[K] }>) {
   (elements as any)[type] = { lane, origin, items: [...items].sort((a, b) => a.key.localeCompare(b.key)) };
 }
@@ -132,94 +125,9 @@ for (const el of Object.values(elements)) {
 notes.push(`secret scan: ${redactions} key-shaped strings redacted; home paths written as ~`);
 
 // ---- write the outbox ------------------------------------------------------------------------------
-const sha256 = (s: string | Buffer) => createHash('sha256').update(s).digest('hex');
-if (existsSync(join(out, 'segments'))) rmSync(join(out, 'segments'), { recursive: true });
-mkdirSync(out, { recursive: true });
-
-const ORDER: RawType[] = [
-  'site-copy', 'trace-archive', 'commit-day', 'usage-day', 'session', 'change', 'issue', 'job', 'brief', 'queue', 'family', 'case', 'landing',
-  'live-state', 'log-event',
-];
-const seq: Record<Lane, number> = { records: 0, live: 0 };
-const segments: SegmentRef[] = [];
-const summaries: StreamManifest['elements'] = {};
-const origins: Record<string, Origin> = {};
-const CHUNK = 2000;
-const MAX_BYTES = 512 * 1024;
-for (const type of ORDER) {
-  const el = elements[type];
-  if (!el) continue;
-  origins[type] = el.origin;
-  summaries[type] = {
-    lane: el.lane,
-    count: el.items.length,
-    tombstones: 0,
-    sha256: sha256(canonicalJson(el.items.map((i) => [i.key, i.data]))),
-  };
-  // Segments hold at most CHUNK events and about MAX_BYTES, so each fits one ingest request.
-  const chunks: Array<Array<(typeof el.items)[number]>> = [];
-  let cur: Array<(typeof el.items)[number]> = [];
-  let size = 0;
-  for (const it of el.items) {
-    const n = JSON.stringify(it.data).length + 200;
-    if (cur.length && (cur.length >= CHUNK || size + n > MAX_BYTES)) {
-      chunks.push(cur);
-      cur = [];
-      size = 0;
-    }
-    cur.push(it);
-    size += n;
-  }
-  if (cur.length) chunks.push(cur);
-  for (const chunk of chunks) {
-    const from = seq[el.lane] + 1;
-    const events: Envelope[] = chunk.map((it) => ({
-      v: 1,
-      stream: STREAM,
-      seq: ++seq[el.lane],
-      type,
-      key: it.key,
-      at: el.origin === 'git' ? commitAt : pulledAt,
-      source: { sha: git.sha },
-      data: it.data,
-    }));
-    const text = toNdjson(events);
-    // The ingest refuses a segment that fails the schema: catch it here, before anything is written.
-    const report = validator.checkSegment(text);
-    if (!report.ok) throw new Error(`${type} ${from}-${seq[el.lane]} fails the schema:\n  ${report.problems.join('\n  ')}`);
-    const path = `segments/${el.lane}/${type}/${segmentName(from, seq[el.lane])}`;
-    mkdirSync(dirname(join(out, path)), { recursive: true });
-    writeFileSync(join(out, path), text);
-    segments.push({ path, lane: el.lane, type, from, to: seq[el.lane], count: chunk.length, bytes: Buffer.byteLength(text), sha256: sha256(text) });
-  }
-}
-
-// The schema ships with the data.
-const schemaSrc = join(root, 'packages/contract/schemas/streams/in-the-loop/v1');
-if (existsSync(schemaSrc)) {
-  rmSync(join(out, 'schema'), { recursive: true, force: true });
-  cpSync(schemaSrc, join(out, 'schema'), { recursive: true });
-} else notes.push('schema folder missing: write packages/contract/schemas/streams/in-the-loop/v1 first');
-
-const pullFiles = readdirSync(here).filter((f) => f.endsWith('.ts') || f.endsWith('.json')).sort();
-const producerSha = sha256(pullFiles.map((f) => `${f}\n${readFileSync(join(here, f), 'utf8')}`).join('\n'));
-const reproducible = ORDER.filter((t) => origins[t] === 'git' || origins[t] === 'viewer').map((t) => [t, summaries[t]?.sha256]);
-notes.push(`elements read from disk at pull time (not reproducible from the SHA): ${ORDER.filter((t) => origins[t] === 'disk').join(', ')}`);
-
-const manifest: StreamManifest & { origins: Record<string, Origin> } = {
-  v: 1,
-  stream: STREAM,
-  schema: { version: RAW_SCHEMA_VERSION, path: 'schema/' },
-  kind: 'snapshot',
-  source: { sha: git.sha, at: pulledAt, producer: { name: 'tools/ad-hoc-pull', sha256: producerSha } },
-  highWater: { records: seq.records, live: seq.live },
-  elements: summaries,
-  origins,
-  recordsSha256: sha256(canonicalJson(reproducible)),
-  segments,
-  notes,
-};
-writeFileSync(join(out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+const manifest = writeSnapshot({ root, out, elements, sha: git.sha, commitAt, pulledAt, producer: producerSha(here), notes });
+const segments = manifest.segments;
+const seq = manifest.highWater;
 
 const total = segments.reduce((a, s) => a + s.bytes, 0);
 console.log(`wrote ${segments.length} segments, ${(total / 1e6).toFixed(1)} MB, records seq ${seq.records}, live seq ${seq.live}`);

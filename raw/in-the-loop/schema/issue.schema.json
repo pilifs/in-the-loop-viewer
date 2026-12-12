@@ -58,7 +58,8 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "x-dev-only": true
     },
     "role": {
       "anyOf": [
@@ -68,10 +69,12 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "x-dev-only": true
     },
     "heading": {
-      "type": "string"
+      "type": "string",
+      "x-dev-only": true
     },
     "section": {
       "type": "string"
@@ -197,17 +200,16 @@
           "type": "object",
           "properties": {
             "finding": {
-              "type": "string"
+              "type": "string",
+              "x-dev-only": true
             },
             "entry": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "x-dev-only": true
             }
           },
-          "required": [
-            "finding",
-            "entry"
-          ]
+          "required": []
         },
         {
           "type": "null"
@@ -229,9 +231,6 @@
     "id",
     "pr",
     "change",
-    "claimId",
-    "role",
-    "heading",
     "section",
     "statement",
     "observed",

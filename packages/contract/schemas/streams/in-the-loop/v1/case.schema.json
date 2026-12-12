@@ -80,10 +80,12 @@
               "type": "string"
             },
             "round": {
-              "type": "string"
+              "type": "string",
+              "x-dev-only": true
             },
             "slot": {
-              "type": "string"
+              "type": "string",
+              "x-dev-only": true
             },
             "position": {
               "type": "string"
@@ -91,8 +93,6 @@
           },
           "required": [
             "parent",
-            "round",
-            "slot",
             "position"
           ]
         },
@@ -109,7 +109,8 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "x-dev-only": true
     },
     "brief": {
       "anyOf": [
@@ -125,7 +126,8 @@
       "type": "object",
       "additionalProperties": {
         "type": "string"
-      }
+      },
+      "x-dev-only": true
     },
     "deadLetter": {
       "type": "boolean"
@@ -152,9 +154,7 @@
     "ended",
     "family",
     "member",
-    "generatedBy",
     "brief",
-    "landed",
     "deadLetter",
     "flagged"
   ]

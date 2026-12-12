@@ -1,5 +1,5 @@
 {
-  "_about": "Stand-in page copy, extracted verbatim from the design canvas 'Factory status — design directions' (2026-12-09). It is copy about in-the-loop, so it belongs in in-the-loop's llm-dlc/site/ and moves there with the publisher (STRATEGY.md §2.3 item 8). Until then the ad hoc pull publishes it as site-copy elements with origin 'stand-in'. [Bracketed placeholders] are the designs' own; a release compile fails while any remains.",
+  "_about": "Stand-in page copy, extracted verbatim from the design canvas 'Factory status — design directions' (2026-12-09). It is copy about in-the-loop, so it belongs in in-the-loop's llm-dlc/site/ and moves there with the publisher (STRATEGY.md §2.3 item 8). Until then the ad hoc pull publishes it as site-copy elements with origin 'stand-in'. [Bracketed placeholders] are the designs' own; a release compile fails while any remains. Slots marked \"draft\": true were drafted from the data for review; a release compile fails on a draft too, until it is approved by removing the mark. The cards.* slots are the link-preview cards' fixed wording ({projects}, {models} and {issues} are filled in).",
   "copy": [
     {
       "page": "site",
@@ -110,16 +110,11 @@
       "text": "Merged, tested and still broken: new or pre-existing issues in big Java projects that test suites missed."
     },
     {
-      "page": "issues",
-      "slot": "note-placeholder",
-      "format": "text",
-      "text": "[Your note: why this matters to people who use the project.]"
-    },
-    {
       "page": "factory",
       "slot": "intro",
       "format": "text",
-      "text": "[Your paragraph on what the factory is: the models, the briefs and jobs they run, the machine it runs on, and the people in the loop. Two to four sentences.]"
+      "text": "Models from several labs work through a queue of briefs on one machine with 24 CPUs and 64 GiB of memory, running up to eight agent sessions at a time. A brief is a plan of work: proving what a merged pull request changed for the code that calls it, or improving the factory's own tools. Agents carry out each brief in steps, each in a session of its own, and hand builds, tests and proof runs to jobs. [Who is in the loop, and what they decide.]",
+      "draft": true
     },
     {
       "page": "factory",
@@ -137,7 +132,8 @@
       "page": "trends",
       "slot": "intro",
       "format": "text",
-      "text": "[Your paragraph on what these trends show: how the factory has grown since it started, what the quiet stretch in mid-November was, and what to watch for next.]"
+      "text": "The factory started on 24 October and ran in short bursts at first, with fewer than 50 commits a day before 6 November. It stopped from 10 to 13 November, with no commits and no model calls: [why it stopped]. Since 14 November it has run every day, and on its busiest day, 4 December, it made 441 commits. [What to watch for next.]",
+      "draft": true
     },
     {
       "page": "queue",
@@ -209,7 +205,8 @@
       "page": "issues",
       "slot": "RC-06f827b619.note",
       "format": "text",
-      "text": "[Your note: why this matters to people who use Jackson. For example, apps that parse many documents slowly use more memory when streams fail.]"
+      "text": "Jackson reuses its parsing buffers through a pool. Since this change, when reading a document and closing its stream fail together, the buffers never go back to the pool, so the next parser allocates new ones. An app that parses many documents from streams that fail, such as dropped network connections, allocates and collects more memory than it did before.",
+      "draft": true
     },
     {
       "page": "issues",
@@ -233,7 +230,8 @@
       "page": "issues",
       "slot": "RC-f422f19834.note",
       "format": "text",
-      "text": "[Your note: why this matters to people who use Jackson. For example, error handlers that look for an IOException never see the real cause.]"
+      "text": "When a stream's read and close fail with the same exception, Jackson tries to attach that exception to itself as suppressed, which Java forbids. Callers get an IllegalArgumentException instead of the stream's own error. Error handlers that catch IOException to retry or report a broken connection never see it, and the real cause is missing from the logs. The pull request did not cause this: it happens before and after it.",
+      "draft": true
     },
     {
       "page": "factory",
@@ -246,6 +244,36 @@
       "slot": "rules.dispatcher",
       "format": "text",
       "text": "One serial dispatcher hands over every due step; each step starts in a session of its own"
+    },
+    {
+      "page": "cards",
+      "slot": "kicker",
+      "format": "text",
+      "text": "Java formal verification pipeline results"
+    },
+    {
+      "page": "cards",
+      "slot": "home-title",
+      "format": "text",
+      "text": "Models build a Java verifier, then use it on real code changes"
+    },
+    {
+      "page": "cards",
+      "slot": "home-sub",
+      "format": "text",
+      "text": "Every commit links to the session that made it. Updated as the factory runs."
+    },
+    {
+      "page": "cards",
+      "slot": "proofs-sub",
+      "format": "text",
+      "text": "Merged pull requests to {projects} open-source Java projects, and synthetic changes proved on mock projects inside the factory."
+    },
+    {
+      "page": "cards",
+      "slot": "factory-sub",
+      "format": "text",
+      "text": "{models} models, one machine, and every session published. Copy a prompt and analyze it with your own agent."
     }
   ]
 }

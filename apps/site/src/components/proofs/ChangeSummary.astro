@@ -1,0 +1,35 @@
+---
+/** What a change does, behind a native disclosure: no script, and closed it costs one line. */
+import type { ReviewRow } from '@loop/contract';
+import { inline } from '../../lib/markdown.ts';
+
+interface Props { r: ReviewRow }
+const { r } = Astro.props;
+const paragraphs = r.summary?.split(/\n{2,}/) ?? [];
+const n = r.assessments.length;
+// A summary says what the change does; without one, the disclosure holds only further assessments.
+const label = paragraphs.length ? 'What it changes' : `${n} more ${n === 1 ? 'assessment' : 'assessments'}`;
+---
+{(paragraphs.length > 0 || r.assessments.length > 0) && (
+  <details class="sum">
+    <summary>{label}<span class="sr-only">: {r.name} {r.ref}</span></summary>
+    {paragraphs.map((p) => <p set:html={inline(p)} />)}
+    {n > 0 && (
+      <>
+        {paragraphs.length > 0 && <span class="label">Assessed separately</span>}
+        <ul>{r.assessments.map((a) => <li set:html={inline(a)} />)}</ul>
+      </>
+    )}
+  </details>
+)}
+<style>
+  .sum { position: relative; z-index: 1; font-size: 13px; color: var(--ink-2); }
+  .sum summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--muted); font-size: 12px; }
+  .sum summary:hover { color: var(--ink); }
+  .sum summary::-webkit-details-marker { display: none; }
+  .sum summary::before { content: '+'; width: 14px; font-family: var(--mono); }
+  .sum[open] summary::before { content: '−'; }
+  .sum p { margin: 0 0 8px; line-height: 1.5; max-width: 68ch; }
+  .sum ul { margin: 4px 0 8px; padding-left: 18px; }
+  .sum .label { display: block; margin-top: 4px; }
+</style>

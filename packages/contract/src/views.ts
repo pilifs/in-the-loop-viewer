@@ -37,6 +37,8 @@ export interface MetaDoc extends Doc {
   nav: { issues: number; mergedPrs: number; tokensIn: number; queued: number };
   /** Bracketed placeholders still in the copy (a release compile fails while any remains). */
   placeholders: string[];
+  /** Copy slots still marked draft (a release compile fails while any remains). */
+  drafts: string[];
 }
 
 export interface CopyDoc extends Doc {
@@ -66,6 +68,8 @@ export interface SummaryDoc extends Doc {
   /** The whole archive, whatever the period. */
   traceLogBytes: number;
   byModel: ModelTokens[];
+  /** Tokens in from days whose split by model was apportioned by model calls, not measured. */
+  apportionedTokensIn: number;
 }
 
 /** proofs/{period}: what the proofs found. */
@@ -90,6 +94,9 @@ export interface ReviewRow {
   owner: string | null;
   ref: string; // "#452"
   title: string;
+  /** What the change does (inline markdown), and its assessments' titles when they add to the title. */
+  summary: string | null;
+  assessments: string[];
   href: string;
   date: Day | null;
   outcomes: Record<string, number>;
@@ -131,6 +138,8 @@ export interface IssueRow {
   owner: string | null;
   pr: number | null;
   prUrl: string | null;
+  /** The factory's own grouping, e.g. "Questions for the maintainers". */
+  section: string | null;
   title: string;
   before: string | null;
   after: string | null;
@@ -151,6 +160,8 @@ export interface RegressionDoc extends Doc {
     beforeRev: string | null;
     afterRev: string | null;
     note: string | null;
+    /** The change it was found in: its title, what it does (inline markdown) and its assessments. */
+    change: { title: string; summary: string | null; assessments: string[] } | null;
     links: { pr: string | null; review: string | null; evidence: string | null; change: string | null; session: string | null };
   };
   related: Array<{ id: string; kind: 'new' | 'pre-existing'; title: string }>;
@@ -202,6 +213,8 @@ export interface QueueDoc extends Doc {
   active: (QueueFamilyRow & { since: Iso | null; document: string | null; round: string | null; agent: string | null; members: MemberRow[] }) | null;
   waiting: QueueFamilyRow[];
   startable: number;
+  /** The kinds of work the queue runs, each with the factory's one-line description. */
+  kinds: Array<{ id: string; about: string }>;
 }
 
 /** briefs/<name>. */

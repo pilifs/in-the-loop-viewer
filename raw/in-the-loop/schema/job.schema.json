@@ -98,7 +98,8 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "x-dev-only": true
     },
     "summary": {
       "anyOf": [
@@ -108,7 +109,8 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "x-dev-only": true
     }
   },
   "required": [
@@ -121,8 +123,6 @@
     "run",
     "status",
     "startedAt",
-    "finishedAt",
-    "wallSeconds",
-    "summary"
+    "finishedAt"
   ]
 }

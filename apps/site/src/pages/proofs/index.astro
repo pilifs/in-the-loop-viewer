@@ -9,6 +9,7 @@ import { loadProofs } from '../../lib/proofs.ts';
 import { current } from '../../lib/filters.ts';
 import { href } from '../../lib/canonical.ts';
 import { dayMonth, int } from '../../lib/format.ts';
+import Summary from '../../components/proofs/ChangeSummary.astro';
 import { POLICIES } from '../../lib/cache.ts';
 
 const d = await loadProofs(Astro.locals.tenant, 'proofs', Astro.url);
@@ -29,6 +30,7 @@ const mix = (o: Record<string, number>, missed: boolean) => {
 };
 Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
+
 ---
 <Base c={d.c} section="proofs" title="Proofs" description={d.c.t('proofs.intro')} og="proofs">
   <ProofsHeader d={d} view="proofs" label="PROOFS" title="Proofs" intro={d.c.t('proofs.intro')} />
@@ -43,7 +45,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
             {rows.map((r, i) => (
               <tr id={`r${i + 1}`}>
                 <td><div class="pc"><a class="rowlink" href={r.href}><b>{r.name} {r.ref}</b></a><span class="sub">{r.src === 'syn' ? 'synthetic' : r.owner}</span></div></td>
-                <td class="what"><span class="clamp">{r.title}</span></td>
+                <td class="what"><span class="clamp">{r.title}</span><Summary r={r} /></td>
                 <td><MixBar o={r.outcomes} /><span class="sr-only">{mix(r.outcomes, r.missed)}</span></td>
                 <td class="num">{claims(r.outcomes)}</td>
                 <td class:list={['num', { ref: (r.outcomes.refuted ?? 0) > 0 }]}>{r.outcomes.refuted ?? 0}</td>
@@ -63,6 +65,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
               <MixBar o={r.outcomes} />
               <span class="small">{mix(r.outcomes, r.missed)}</span>
             </a>
+            <Summary r={r} />
           </li>
         ))}
       </ol>
@@ -94,4 +97,5 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
   .cards li { border-bottom: 1px solid var(--rule); }
   .cards a { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; text-decoration: none; }
   .cards .t { font-size: 15px; font-weight: 600; line-height: 1.35; }
+  .cards :global(.sum) { margin: -6px 0 8px; }
 </style>

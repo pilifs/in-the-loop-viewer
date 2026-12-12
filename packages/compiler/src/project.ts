@@ -29,7 +29,7 @@ export async function projectSnapshot(input: ProjectionInput): Promise<Projectio
   // The cards are named in the snapshot, so a page can link its image before it is fetched.
   const cards: ProjectionResult['cards'] = [];
   const og: OgDoc = { v: 1, cards: {} };
-  for (const [key, card] of buildCards(docs, input.tenant)) {
+  for (const [key, card] of buildCards(docs)) {
     const hash = (await contentHash({ v: CARDS_VERSION, card })).slice(0, 32);
     og.cards[key] = { hash, alt: card.alt };
     cards.push({ hash, card });

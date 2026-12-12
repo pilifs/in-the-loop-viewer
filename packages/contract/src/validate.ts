@@ -5,6 +5,7 @@
 import { Validator } from '@cfworker/json-schema';
 import { envelopeProblems, parseNdjson, type Envelope, type Lane } from './envelope.ts';
 import type { StreamSchema } from './streams.ts';
+import { hasDevOnly, stripDevOnly } from './devonly.ts';
 
 export interface SegmentReport {
   ok: boolean;
@@ -69,5 +70,17 @@ export class StreamValidator {
     const first = events[0] as Envelope | undefined;
     const last = events.at(-1) as Envelope | undefined;
     return { ok: problems.length === 0 && events.length > 0, events: events.length, lane, firstSeq: first?.seq ?? null, lastSeq: last?.seq ?? null, problems: events.length ? problems : ['empty segment'] };
+  }
+
+  /** One event without its dev-only fields (devonly.ts). Tombstones and unknown types pass unchanged. */
+  strip(e: Envelope): Envelope {
+    const el = this.schema.elements[e.type];
+    if (!el || e.deleted || e.data === undefined || !hasDevOnly(el.schema)) return e;
+    return { ...e, data: stripDevOnly(e.data, el.schema) };
+  }
+
+  /** A valid segment without its dev-only fields, as NDJSON (one event per line, in order). */
+  stripSegment(ndjson: string): string {
+    return parseNdjson(ndjson).map((e) => `${JSON.stringify(this.strip(e as Envelope))}\n`).join('');
   }
 }

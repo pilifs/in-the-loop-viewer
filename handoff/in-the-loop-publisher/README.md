@@ -48,7 +48,7 @@ Its snapshot mode must reproduce snapshot 0 at the same SHA. Checked when this d
 ```sh
 cd ~/code/in-the-loop
 node …/publish.ts snapshot --outbox /tmp/outbox --rev 4e07bdb48ec36416bc41059f9f892f837b4b41a0
-# manifest.recordsSha256 = 459421ac8d74…, equal to raw/in-the-loop/manifest.json in the viewer
+# manifest.recordsSha256 equal to raw/in-the-loop/manifest.json in the viewer (or only `brief` differs: see below)
 ```
 
 `recordsSha256` covers the elements read from git (and the stand-in page copy). Elements read from

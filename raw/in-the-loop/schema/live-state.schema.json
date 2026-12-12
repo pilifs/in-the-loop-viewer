@@ -81,7 +81,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "x-dev-only": true
           },
           "session": {
             "anyOf": [
@@ -141,7 +142,6 @@
         "required": [
           "entry",
           "phase",
-          "run",
           "session",
           "client",
           "model",

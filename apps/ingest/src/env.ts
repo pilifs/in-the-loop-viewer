@@ -17,6 +17,8 @@ export interface Env {
   ADMIN_TOKEN: string;
   ENVIRONMENT: string;
   STRICT_COPY: string;
+  /** "strip" (production): drop dev-only raw fields at ingest. Anything else keeps them. */
+  DEV_FIELDS: string;
 }
 
 export const recordsStub = (env: Env, tenant: string) => env.FACTORY_RECORDS.get(env.FACTORY_RECORDS.idFromName(tenant));

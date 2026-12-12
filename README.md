@@ -26,13 +26,14 @@ the ingest Worker runs as an auxiliary Worker, and its hot reload doesn't surviv
 
 | Command | What it does |
 |---|---|
-| `npm test` | Unit tests: contract, adapter verdicts, compiler golden figures, link-preview cards, site libraries, ingest auth |
+| `npm test` | Unit tests: contract (including dev-only stripping), adapter verdicts, compiler golden figures and drafts, link-preview cards, site libraries, ingest auth |
 | `npm run e2e` | Playwright: every page at 390 and 1280 px, axe, 44 px targets, canonical URLs, live chip, 404. Starts `npm run dev` unless one is running. `ENGINES=chromium` for one engine; `CHROMIUM_PATH=…` to use an installed browser |
 | `npm run typecheck` | Every package, the tools and `astro check` |
 | `npm run deps:check` | The dependency rules (below) |
-| `npm run trace` | Regenerates `docs/trace-table.md`; `--check` fails on raw fields that reach no view |
-| `npm run project` | Projects `raw/in-the-loop` in-process into `.data/` (add `--strict` to fail on placeholders) |
-| `npm run pull` | The one-off pull of snapshot 0 from `~/code/in-the-loop` (reads git objects only) |
+| `npm run trace` | Regenerates `docs/trace-table.md`; `--check` fails on a raw field that reaches no view and isn't dev-only, or on a dev-only field a view reads |
+| `npm run project` | Projects `raw/in-the-loop` in-process into `.data/` (add `--strict` to fail on placeholders and drafts) |
+| `npm run recopy` | Rewrites snapshot 0 with the current `stand-in-copy.json`, carrying every other element over unchanged. Reads nothing from in-the-loop |
+| `npm run pull` | The one-off pull of snapshot 0 from `~/code/in-the-loop` (records from git objects; the queue, landings and logs from its working tree as they are now) |
 
 ## Layout
 
@@ -68,17 +69,34 @@ the compiler); only `tools/ad-hoc-pull` mentions the in-the-loop checkout; `hand
 - **Live mode of the publisher polls** (every 10 s by default) and re-derives its inputs each tick. Good
   enough for a draft; the strategy's 2 s cadence needs the git-backed inputs split out first.
 - **Page copy is the stand-in extracted from the designs** (`tools/ad-hoc-pull/stand-in-copy.json`,
-  41 slots). It moves to in-the-loop's `llm-dlc/site/copy.json`; the designs' `[bracketed placeholders]`
-  are kept as written and shown in muted italics. A `--strict` compile (a release gate) fails
-  while any remains.
+  45 slots). It moves to in-the-loop's `llm-dlc/site/copy.json`; the designs' `[bracketed placeholders]`
+  are kept as written and shown in muted italics. Four slots (the Factory and Trends intros, the two
+  Jackson issue notes) were drafted from the data and carry `"draft": true`. A `--strict` compile (a
+  release gate) fails while a placeholder or a draft remains: approve a draft by removing its mark.
+  Issues without a note of their own show no note block. After editing the stand-in, `npm run recopy`.
+- **Dev-only raw fields.** Raw fields no view reads stay in the schema, tagged `"x-dev-only": true`
+  (48 of 241), so local and dev streams keep them for exploring. Production ingest strips them before
+  storing anything (`DEV_FIELDS=strip`, `packages/contract/src/devonly.ts`). The trace table fails if a
+  view reads one, and a compiler test checks that stripping them leaves every document unchanged. A
+  local run with `DEV_FIELDS=strip` in `.dev.vars` published the same snapshot as the Node projection.
+  The trace also projects a small fixture (a hold, a family round, a claim with only its parent side,
+  an open landing), because snapshot 0 leaves those paths empty and a field read only there would
+  otherwise look unused.
+- **Four views beyond the designs**, from fields the trace found unused:
+  - what each change does, in a "What it changes" disclosure on Proofs rows and on its issues' pages;
+  - the factory's own section for each issue, on the Issues list and the issue page;
+  - one line per kind of queue work, at the end of Queue;
+  - on Factory, the share of tokens whose split between models is estimated from model calls (64% of
+    all-time tokens in).
+
 - **Link previews** follow the six SharePreview artboards. The compiler decides what each card says
   (`packages/compiler/src/cards.ts`) and names its image in the snapshot's `og` document, so a card's
   hash is part of the snapshot. The projection Workflow draws only cards whose `og/<hash>.png` is
   missing, before the pointer moves, so no page names an image that isn't there. The local projection
-  draws the same bytes in Node. The cards' wording that isn't data sits in `tenant.json` under `cards`,
-  and moves to the tenant's copy with the rest. The fonts are the site's subsets as TTF
+  draws the same bytes in Node. The cards' wording that isn't data is page copy (`cards.*` slots),
+  so it moves to `llm-dlc/site` with the rest. The fonts are the site's subsets as TTF
   (`tools/fonts/card-fonts.ts`); they have no arrows, so cards write "0 to 1" rather than "0 → 1".
-- **Satori is pinned to 0.32.0**, the last release without HarfBuzz. From 0.33.0 its HarfBuzz loader
+- **Satori is pinned to 0.32.0** (decided on review, 2026-12-12), the last release without HarfBuzz. From 0.33.0 its HarfBuzz loader
   compiles WASM from bytes when the module loads, which Workers refuse. 0.32.0 carries a moderate
   advisory (GHSA-wx4j-mvgx-mqwp, improper escaping in the SVG). It doesn't reach these cards: with
   embedded fonts, every piece of text becomes glyph paths, and `tools/test/cards.test.ts` checks that
@@ -93,17 +111,21 @@ the compiler); only `tools/ad-hoc-pull` mentions the in-the-loop checkout; `hand
 - **The kill switch doesn't purge the edge cache.** It stops new log ranges, but immutable ranges
   already cached stay until evicted. Needs a purge by cache tag (`live`, `log:<session>`) with an API
   token the site doesn't hold yet.
-- **The trace table has 63 findings**: raw fields pulled that no view uses (session timing breakdowns,
-  review bookkeeping, register cross-references, …). Drop them from the schema, the pull and the
-  publisher, or give them a view. `release.yml` fails until then. It traces raw → records → documents;
-  which document fields the pages read is not traced yet.
+- **The trace table traces raw → records → documents.** Which document fields the pages read is not
+  traced yet, and a field read only on a path neither snapshot 0 nor the fixture takes still looks
+  unused: the types caught two such fallbacks (a claim's parent side, a landing's opening time).
+- **Snapshot 0 has 35 briefs twice under one key**, read from two files (`verification/projects/…` and
+  `llm-dlc/loops/…`); the later one silently wins. The pull and the publisher both do this. Pick one
+  source per brief name.
+- **Issue sections say little on the Issues list today**: 7 of the 8 confirmed issues are "In the
+  register". The other 110 findings, with the varied sections, have no page.
 - **Owner names appear in two casings in snapshot 0** (`fasterxml` and `FasterXML`), so some project
   rows show both spellings. Normalize in the publisher or the adapter.
 - **The running session in snapshot 0 has no log sample**, because it has no trace folder yet.
 - **The Factory page's "Agents at once" and "Machine" rows** show only once those copy keys exist.
 - **Playwright has run on Chromium only** (42 passing; Lighthouse accessibility and best practices score 100 locally). WebKit, Firefox, screenshot comparison against
   the artboards, and Lighthouse CI are configured for `release.yml` but have not run.
-- **Pages are 8–17 KB of HTML gzipped**, within the 25 KB budget, except a Live page with a selected
+- **Pages are 9–19 KB of HTML gzipped**, within the 25 KB budget, except a Live page with a selected
   agent (about 30 KB, from the 200 inline log rows). Lower the inline count or fold more rows if that
   matters.
 

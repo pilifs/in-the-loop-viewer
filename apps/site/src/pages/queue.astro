@@ -62,8 +62,27 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:queue'];
       </section>
     </div>
   )}
+  {queue.kinds.length > 0 && (
+    <section class="kinds" aria-labelledby="h-kinds">
+      <h2 id="h-kinds">Kinds of work</h2>
+      <dl>{queue.kinds.map((k) => <div><dt>{k.id}</dt><dd>{k.about}</dd></div>)}</dl>
+    </section>
+  )}
 </Base>
 <style>
+  .kinds { margin-top: 48px; border-top: 1px solid var(--ink); padding-top: 12px; }
+  .kinds h2 { font-size: 22px; }
+  .kinds dl { display: grid; grid-template-columns: 184px minmax(0, 1fr); margin: 8px 0 0; max-width: 900px; }
+  .kinds dt { padding-right: 24px; }
+  .kinds dl > div { display: contents; }
+  .kinds dt, .kinds dd { padding: 10px 0; border-bottom: 1px solid var(--rule); margin: 0; }
+  .kinds dt { font-family: var(--mono); font-size: 13px; }
+  .kinds dd { font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+  @media (max-width: 720px) {
+    .kinds dl { grid-template-columns: minmax(0, 1fr); }
+    .kinds dt { border-bottom: 0; padding-bottom: 2px; }
+    .kinds dd { padding-top: 0; }
+  }
   .page-h { padding-top: 28px; font-size: 44px; font-weight: 700; letter-spacing: -1.2px; }
   .qgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 56px; padding-top: 32px; }
   .qsec { display: flex; flex-direction: column; gap: 12px; }

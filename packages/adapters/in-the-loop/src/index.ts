@@ -178,17 +178,27 @@ function toRecords(raw: RawState, ctx: { tenant: TenantManifest; source: { sha: 
   const changes: ChangeRecord[] = all<RawChange>(raw, 'change').map((c) => {
     const claims = changeClaims(c);
     const outcomes = Object.fromEntries(OUTCOMES.map((o) => [o, claims.filter((x) => x.outcome === o).length]));
+    const path = recordPath(c);
     return {
       id: c.id,
       source: c.origin === 'constructed' ? 'synthetic' : 'open-source',
+      isPr: c.origin === 'open-source' && c.upstream?.kind === 'pull-request',
       project: projectOf(c),
       ref: refOf(c),
       title: c.title,
       ...summaryOf(c),
-      url: `${t.links.treeBase}${recordPath(c)}`,
+      path,
+      url: `${t.links.treeBase}${path}`,
       verifiedAt: c.verifiedAt,
       outcomes,
-      claims: claims.map((x) => ({ id: x.id, role: x.role, statement: x.statement, outcome: x.outcome })),
+      claims: claims.map((x) => ({
+        id: x.id,
+        role: x.role,
+        statement: x.statement,
+        outcome: x.outcome,
+        ...(x.revisions ? { revisions: x.revisions } : {}),
+        ...(x.fromTitle ? { fromTitle: true as const } : {}),
+      })),
       findings: confirmedByChange.get(c.id) ?? 0,
       testsMissed: testsMissed(c, claims),
     };

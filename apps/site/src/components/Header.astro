@@ -1,12 +1,13 @@
 ---
+/** Editorial top bar: Lora wordmark + mark, Proofs and Factory first, honest snapshot/live status chip. */
 import Icon from './Icon.astro';
 import LiveChip from './LiveChip.astro';
 import type { Chrome, Section } from '../lib/page.ts';
-interface Props { c: Chrome; section: Section; poll: number }
-const { c, section, poll } = Astro.props;
+interface Props { c: Chrome; section: Section; poll: number; deferPoll?: boolean }
+const { c, section, poll, deferPoll = false } = Astro.props;
 const repo = c.meta.tenant.repository;
 const near = [
-  { s: 'issues', href: '/issues', label: 'Issues' },
+  { s: 'home', href: '/', label: 'Overview' },
   { s: 'proofs', href: '/proofs', label: 'Proofs' },
   { s: 'factory', href: '/factory', label: 'Factory' },
 ];
@@ -20,8 +21,10 @@ const cur = (s: string) => (s === section ? 'page' : undefined);
 <header class="hdr">
   <div class="hdr-in">
     <div class="brand">
-      <a class="wordmark" href="/" aria-current={section === 'home' ? 'page' : undefined}>{c.meta.tenant.name}</a>
-      <span class="tagline">{c.meta.tenant.tagline}</span>
+      <a class="wordmark" href="/" aria-current={section === 'home' ? 'page' : undefined}>
+        <Icon name="logo" size={24} />
+        <span>{c.meta.tenant.name}</span>
+      </a>
     </div>
     <nav class="nav" aria-label="Sections">
       {near.map((l) => <a href={l.href} aria-current={cur(l.s)}>{l.label}</a>)}
@@ -30,29 +33,29 @@ const cur = (s: string) => (s === section ? 'page' : undefined);
         <button class="more" popovertarget="more-menu" aria-haspopup="true">More ▾</button>
         <div id="more-menu" class="pop" popover>
           {far.map((l) => <a href={l.href} aria-current={cur(l.s)}>{l.label}</a>)}
+          <a href="/issues" aria-current={cur('issues')}>Confirmed findings</a>
         </div>
       </div>
     </nav>
     <div class="tools">
-      <LiveChip fresh={c.fresh} asOf={c.live.asOf} poll={poll} />
-      <share-button><button class="icon-btn" aria-label="Share"><Icon name="share" /></button></share-button>
-      <a class="icon-btn" href={repo} aria-label="GitHub repository"><Icon name="github" /></a>
+      <LiveChip fresh={c.fresh} asOf={c.asOf} snapshotAsOf={c.meta.asOf} poll={poll} deferPoll={deferPoll} />
+      <share-button class="desk-tool"><button class="icon-btn" aria-label="Share"><Icon name="share" size={19} /></button></share-button>
+      <a class="icon-btn desk-tool" href={repo} aria-label="GitHub repository"><Icon name="github" size={20} /></a>
       <div class="burger-wrap">
         <button class="icon-btn" popovertarget="burger-menu" aria-label="Menu"><Icon name="menu" /></button>
         <div id="burger-menu" class="pop" popover>
-          <a href="/" aria-current={cur('home')}>Home</a>
-          <a href="/live" aria-current={cur('live')}>Live</a>
           {[...near, ...far].map((l) => <a href={l.href} aria-current={cur(l.s)}>{l.label}</a>)}
+          <a href="/issues" aria-current={cur('issues')}>Confirmed findings</a>
+          <a href="/live" aria-current={cur('live')}>Live activity</a>
         </div>
       </div>
     </div>
-    <span class="tagline below">{c.meta.tenant.tagline}</span>
   </div>
 </header>
 <style>
   .burger-wrap :global(.pop), .more-wrap :global(.pop) { position-anchor: auto; }
-  #more-menu { inset: auto; top: 52px; right: calc((100vw - min(100vw, var(--page))) / 2 + var(--gutter) + 120px); }
-  #burger-menu { inset: auto; top: 52px; right: var(--gutter); min-width: 200px; }
+  #more-menu { inset: auto; top: 58px; right: calc((100vw - min(100vw, var(--page))) / 2 + var(--gutter) + 120px); }
+  #burger-menu { inset: auto; top: 58px; right: var(--gutter); min-width: 210px; }
   #burger-menu a { font-size: 15px; padding: 11px 16px; }
   @supports (anchor-name: --a) {
     .more { anchor-name: --more; }

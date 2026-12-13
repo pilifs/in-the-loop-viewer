@@ -63,6 +63,10 @@ export interface ClaimRecord {
   statement: string;
   /** One key of the tenant's outcome vocabulary. */
   outcome: string;
+  /** Pinned parent/fix revisions when this claim came from a revision-pair review. */
+  revisions?: { parent: string | null; fix: string | null };
+  /** True when a historical example's title stands in for original per-claim statements. */
+  fromTitle?: true;
 }
 
 export interface ProjectRef {
@@ -77,6 +81,8 @@ export interface ProjectRef {
 export interface ChangeRecord {
   id: string;
   source: 'open-source' | 'synthetic';
+  /** True when the upstream change is explicitly an open-source pull request. */
+  isPr: boolean;
   project: ProjectRef;
   /** How the change is referred to: "#452", "@1a2b3c4", "ex 196". */
   ref: { label: string; number: number | null; url: string | null };
@@ -85,6 +91,8 @@ export interface ChangeRecord {
   summary: string | null;
   /** Its separate assessments' own titles, when they say more than the change's title. */
   assessments: string[];
+  /** Repository-relative path to the record's evidence directory, when available. */
+  path: string;
   /** Where its record lives (the evidence a reader can open). */
   url: string;
   verifiedAt: Iso | null;

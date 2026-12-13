@@ -4,12 +4,13 @@
  * Node, and in local development alike.
  */
 import {
-  contentHash, PERIODS, snapshotId, VIEWS_VERSION,
-  type BriefDoc, type CaseDoc, type ChangeRecord, type CopyDoc, type FactoryRecords, type FindingRecord, type GroupRecord,
-  type HighlightsDoc, type IssueRow, type MemberRow, type MetaDoc, type Period, type PeriodWindow, type ProjectRow, type ProjectsDoc,
-  type ProofsDoc, type PromptsDoc, type QueueDoc, type QueueFamilyRow, type RecentDoc, type RegressionDoc, type RegressionsDoc,
-  type ReviewRow, type ReviewsDoc, type RunRecord, type Series, type SessionDoc, type SnapshotDoc, type StepState, type SummaryDoc,
-  type TenantManifest, type TrendsDoc,
+  contentHash, hasClaims, PERIODS, slugChangeId, snapshotId, totalClaims, VIEWS_VERSION,
+  type BriefDoc, type BrowseChange, type BrowseClaim, type BrowseDoc, type BrowseProofsRollup, type BrowseSummary,
+  type CaseDoc, type ChangeRecord, type CopyDoc, type FactoryRecords, type FeaturedProof, type FindingRecord, type GroupRecord,
+  type HighlightsDoc, type HomeDoc, type IssueRow, type MemberRow, type MetaDoc, type OutcomeKey, type Period, type PeriodWindow,
+  type ProjectRow, type ProjectsDoc, type ProofsDoc, type PromptsDoc, type QueueDoc, type QueueFamilyRow, type RecentDoc,
+  type RegressionDoc, type RegressionsDoc, type ReviewRow, type ReviewsDoc, type RunRecord, type Series, type SessionDoc,
+  type SnapshotDoc, type StepState, type SummaryDoc, type TenantManifest, type TrendsDoc,
 } from '@loop/contract';
 
 export const COMPILER = { version: '1.0.0' } as const;
@@ -59,6 +60,25 @@ export function projectKeys(changes: ChangeRecord[]): Map<string, string> {
   return keys;
 }
 
+/** Deterministic URL-safe keys for changes, independent of sort order. */
+export function changeKeys(changes: ChangeRecord[]): Map<string, string> {
+  const sorted = [...changes].sort((a, b) => a.id.localeCompare(b.id));
+  const used = new Set<string>();
+  const out = new Map<string, string>();
+  for (const c of sorted) {
+    const base = slugChangeId(c.id) || 'change';
+    let key = base;
+    let n = 2;
+    while (used.has(key)) {
+      key = `${base}-${n}`;
+      n += 1;
+    }
+    used.add(key);
+    out.set(c.id, key);
+  }
+  return out;
+}
+
 export function placeholdersIn(copy: FactoryRecords['copy']): string[] {
   const out: string[] = [];
   for (const [key, block] of Object.entries(copy)) {
@@ -82,6 +102,8 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
   const text = (key: string, fallback = '') => r.copy[key]?.text ?? fallback;
   const keys = projectKeys(r.changes);
   const keyOf = (projectId: string) => keys.get(projectId) ?? projectId.split('/').pop()!;
+  const cKeys = changeKeys(r.changes);
+  const changeKeyOf = (id: string) => cKeys.get(id) ?? slugChangeId(id);
 
   // ---- periods ----------------------------------------------------------------------------------
   const lastDay = [
@@ -98,7 +120,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
 
   const confirmed = r.findings.filter((f) => f.status === 'confirmed' && f.project.owner);
   const queuedRuns = r.runs.filter((x) => x.state === 'queued');
-  const mergedPrs = r.changes.filter((c) => c.source === 'open-source' && c.ref.number !== null && c.ref.url?.includes('/pull/'));
+  const pullRequests = r.changes.filter((c) => c.isPr);
   const tokensIn = (u: { input: number; cacheRead: number; cacheWrite: number }) => u.input + u.cacheRead + u.cacheWrite;
 
   // ---- meta, copy ---------------------------------------------------------------------------------
@@ -118,7 +140,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     periods: windows,
     nav: {
       issues: confirmed.length,
-      mergedPrs: mergedPrs.length,
+      mergedPrs: pullRequests.length,
       tokensIn: sum(r.usage, tokensIn),
       queued: queuedRuns.length,
     },
@@ -129,6 +151,8 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
   docs.set('copy', { v, blocks: r.copy } satisfies CopyDoc);
 
   // ---- summary/{period}, proofs/{period} -------------------------------------------------------------
+  const browseSummaries = {} as Record<Period, BrowseSummary>;
+  const browseProofs = {} as Record<Period, BrowseProofsRollup>;
   for (const p of PERIODS) {
     const w = windows[p];
     const usage = r.usage.filter((u) => inWindow(u.day, w));
@@ -163,32 +187,60 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       apportionedTokensIn: sum(usage.filter((u) => !u.exact), tokensIn),
     };
     docs.set(`summary/${p}`, summary);
+    browseSummaries[p] = {
+      tokensIn: summary.tokensIn,
+      tokensOut: summary.tokensOut,
+      cacheHitRatio: summary.cacheHitRatio,
+      modelCalls: summary.modelCalls,
+      commits: summary.commits,
+      jobs: summary.jobs,
+      changesVerified: summary.changesVerified,
+    };
 
     const os = changes.filter((c) => c.source === 'open-source');
+    const prs = changes.filter((c) => c.isPr);
+    const withClaims = changes.filter((c) => hasClaims(c.outcomes)).length;
     const found = confirmed.filter((f) => p === 'all' || inWindow(f.confirmedAt, w));
     const proofs: ProofsDoc = {
       v,
       window: w,
       changes: changes.length,
+      withClaims,
+      withoutClaims: changes.length - withClaims,
       openSource: os.length,
       synthetic: changes.length - os.length,
-      mergedPrs: os.filter((c) => c.ref.url?.includes('/pull/')).length,
+      mergedPrs: prs.length,
+      pullRequests: prs.length,
       projects: {
         all: new Set(changes.map((c) => c.project.id)).size,
         openSource: new Set(os.map((c) => c.project.id)).size,
+        pullRequests: new Set(prs.map((c) => c.project.id)).size,
         synthetic: new Set(changes.filter((c) => c.source === 'synthetic').map((c) => c.project.id)).size,
       },
       outcomes: Object.fromEntries(tenant.outcomes.map((o) => [o.key, sum(changes, (c) => c.outcomes[o.key] ?? 0)])),
       issues: { all: found.length, projects: [...new Set(found.map((f) => f.project.name))] },
     };
     docs.set(`proofs/${p}`, proofs);
+    browseProofs[p] = {
+      changes: proofs.changes,
+      withClaims: proofs.withClaims,
+      withoutClaims: proofs.withoutClaims,
+      openSource: proofs.openSource,
+      synthetic: proofs.synthetic,
+      pullRequests: proofs.pullRequests,
+      projects: proofs.projects,
+      outcomes: proofs.outcomes,
+      issues: proofs.issues.all,
+    };
   }
 
   // ---- reviews, projects -----------------------------------------------------------------------------
   const rows: ReviewRow[] = r.changes
     .map((c) => ({
+      key: changeKeyOf(c.id),
       id: c.id,
       src: c.source === 'open-source' ? ('os' as const) : ('syn' as const),
+      isPr: c.isPr,
       project: keyOf(c.project.id),
       name: c.project.name,
       owner: c.project.owner,
@@ -196,6 +248,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       title: c.title,
       summary: c.summary,
       assessments: c.assessments,
+      path: c.path,
       href: c.url,
       date: dayOf(c.verifiedAt),
       outcomes: c.outcomes,
@@ -486,17 +539,101 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
   const byProject = new Map<string, number>();
   for (const f of confirmed) byProject.set(f.project.name, (byProject.get(f.project.name) ?? 0) + 1);
   const top = [...byProject.entries()].sort((a, b) => b[1] - a[1])[0];
-  const osProjects = new Set(mergedPrs.map((c) => c.project.id)).size;
+  const osProjects = new Set(pullRequests.map((c) => c.project.id)).size;
   const slides: HighlightsDoc['slides'] = [];
   if (confirmed.length) {
-    slides.push({ label: 'OPEN-SOURCE ISSUES FOUND · ALL TIME', num: confirmed.length, text: 'Confirmed in merged pull requests to major Java projects', href: '/issues', short: 'all issues' });
+    slides.push({ label: 'OPEN-SOURCE ISSUES FOUND · ALL TIME', num: confirmed.length, text: 'Confirmed in pull requests to major Java projects', href: '/issues', short: 'all issues' });
   }
   if (top) {
     const key = keyOf(confirmed.find((f) => f.project.name === top[0])!.project.id);
-    slides.push({ label: `${top[0].toUpperCase()} · ISSUES FOUND`, num: top[1], text: `Confirmed in merged pull requests to ${top[0]}`, href: `/issues?project=${key}`, short: top[0] });
+    slides.push({ label: `${top[0].toUpperCase()} · ISSUES FOUND`, num: top[1], text: `Confirmed in pull requests to ${top[0]}`, href: `/issues?project=${key}`, short: top[0] });
   }
-  slides.push({ label: 'MERGED PULL REQUESTS · ALL TIME', num: mergedPrs.length, text: `Merged PRs verified in ${osProjects} open-source Java projects`, href: '/proofs/projects?source=open-source', short: 'merged pull requests' });
+  slides.push({ label: 'PULL REQUESTS · ALL TIME', num: pullRequests.length, text: `Pull requests checked in ${osProjects} open-source Java projects`, href: '/proofs/projects?source=pull-requests', short: 'pull requests' });
   docs.set('highlights', { v, slides } satisfies HighlightsDoc);
+
+  // ---- featured proof, home, browse ------------------------------------------------------------------
+  const featured = resolveFeaturedProof(rows, changeById, text);
+  const recentForHome = rows
+    .filter((row) => hasClaims(row.outcomes) && row.key !== featured?.changeKey && row.src === 'os')
+    .slice(0, 5)
+    .map((row) => ({
+      key: row.key,
+      id: row.id,
+      project: row.project,
+      name: row.name,
+      owner: row.owner,
+      ref: row.ref,
+      title: row.title,
+      date: row.date,
+      outcomes: row.outcomes,
+      claims: totalClaims(row.outcomes),
+      issues: row.issues,
+      src: row.src,
+      isPr: row.isPr,
+    }));
+  docs.set('home', { v, featured, recent: recentForHome } satisfies HomeDoc);
+
+  const trendsDoc = docs.get('trends') as TrendsDoc;
+  const seriesLast7 = (k: Series['key']) => trendsDoc.series.find((s) => s.key === k)?.last7 ?? 0;
+  const browseChanges: BrowseChange[] = rows.map((row) => {
+    const rawChange = changeById.get(row.id);
+    const claims: BrowseClaim[] = (rawChange?.claims ?? []).map((cl) => ({
+      id: cl.id,
+      ...(cl.role ? { role: cl.role } : {}),
+      statement: cl.statement,
+      outcome: (['established', 'observed', 'refuted', 'open'].includes(cl.outcome) ? cl.outcome : 'open') as OutcomeKey,
+      ...(cl.revisions ? { revisions: cl.revisions } : {}),
+      ...(cl.fromTitle ? { fromTitle: true as const } : {}),
+    }));
+    return {
+      key: row.key,
+      id: row.id,
+      src: row.src,
+      isPr: row.isPr,
+      project: row.project,
+      name: row.name,
+      owner: row.owner,
+      ref: row.ref,
+      title: row.title,
+      summary: row.summary,
+      assessments: row.assessments,
+      path: row.path,
+      href: row.href,
+      date: row.date,
+      outcomes: row.outcomes,
+      issues: row.issues,
+      missed: row.missed,
+      claims,
+    };
+  });
+  const browseDoc: BrowseDoc = {
+    v,
+    tenant: tenant.id,
+    asOf: r.source.at,
+    started,
+    sourceSha: r.source.sha,
+    repository: tenant.repository.url,
+    periods: windows,
+    summaries: browseSummaries,
+    proofs: browseProofs,
+    trends: {
+      from: trendsDoc.from,
+      to: trendsDoc.to,
+      commitsLast7: seriesLast7('commits'),
+      modelCallsLast7: seriesLast7('modelCalls'),
+      tokensInLast7: seriesLast7('tokensIn'),
+      tokensOutLast7: seriesLast7('tokensOut'),
+    },
+    queue: {
+      queued: queueDoc.startable,
+      families: (queueDoc.active ? 1 : 0) + queueDoc.waiting.length,
+      activeTitle: queueDoc.active?.title ?? queueDoc.active?.id ?? null,
+      asOf: queueDoc.asOf,
+    },
+    featured,
+    changes: browseChanges,
+  };
+  docs.set('browse', browseDoc);
 
   // ---- sessions, recent ------------------------------------------------------------------------------
   const recentCut = addDays(lastDay, -7);
@@ -634,4 +771,92 @@ function firstSentence(text: string): string {
   const t = text.trim();
   const m = /^(.+?[.!?])(\s|$)/s.exec(t);
   return (m ? m[1]! : t).trim();
+}
+
+interface FeaturedConfig {
+  changeId: string;
+  headline: string;
+  question: string;
+  summary: string;
+  scopeTitle: string;
+  scopeBody: string;
+  diagramCaption?: string;
+  diagramKind?: 'two-releases' | 'none';
+  steps?: FeaturedProof['steps'];
+}
+
+/**
+ * Resolve the featured proof by stable change ID from copy (`home.featured`), requiring actual
+ * established claims. Falls back to the newest open-source change with an established claim and a
+ * real title, never inferring a proof from an observation alone.
+ */
+function resolveFeaturedProof(
+  rows: ReviewRow[],
+  changeById: Map<string, ChangeRecord>,
+  text: (key: string, fallback?: string) => string,
+): FeaturedProof | null {
+  let cfg: FeaturedConfig | null = null;
+  const raw = text('home.featured');
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Partial<FeaturedConfig>;
+      if (parsed && typeof parsed.changeId === 'string') cfg = parsed as FeaturedConfig;
+    } catch {
+      cfg = null;
+    }
+  }
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  if (cfg) {
+    const match = byId.get(cfg.changeId);
+    if (match && (match.outcomes.established ?? 0) > 0) {
+      return {
+        changeKey: match.key,
+        changeId: match.id,
+        project: match.project,
+        name: match.name,
+        owner: match.owner,
+        ref: match.ref,
+        date: match.date,
+        headline: cfg.headline,
+        question: cfg.question,
+        summary: cfg.summary,
+        scopeTitle: cfg.scopeTitle,
+        scopeBody: cfg.scopeBody,
+        diagramCaption: cfg.diagramCaption ?? '',
+        diagramKind: cfg.diagramKind ?? 'none',
+        steps: cfg.steps ?? [],
+        outcomes: match.outcomes,
+        totalClaims: totalClaims(match.outcomes),
+        href: match.href,
+      };
+    }
+  }
+  const fallback =
+    rows.find((r) => r.src === 'os' && (r.outcomes.established ?? 0) > 0 && r.title.trim().length > 0)
+    ?? rows.find((r) => (r.outcomes.established ?? 0) > 0 && r.title.trim().length > 0);
+  if (!fallback) return null;
+  const rawChange = changeById.get(fallback.id);
+  const estClaim = rawChange?.claims.find((c) => c.outcome === 'established');
+  const est = fallback.outcomes.established ?? 0;
+  const tot = totalClaims(fallback.outcomes);
+  return {
+    changeKey: fallback.key,
+    changeId: fallback.id,
+    project: fallback.project,
+    name: fallback.name,
+    owner: fallback.owner,
+    ref: fallback.ref,
+    date: fallback.date,
+    headline: fallback.title,
+    question: fallback.title,
+    summary: estClaim?.statement ?? fallback.summary ?? fallback.title,
+    scopeTitle: 'Scope of this result',
+    scopeBody: `${est} established ${est === 1 ? 'claim' : 'claims'} out of ${tot} total ${tot === 1 ? 'claim' : 'claims'} assessed on this change.`,
+    diagramCaption: '',
+    diagramKind: 'none',
+    steps: [],
+    outcomes: fallback.outcomes,
+    totalClaims: tot,
+    href: fallback.href,
+  };
 }

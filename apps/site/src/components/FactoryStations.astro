@@ -1,0 +1,170 @@
+---
+/**
+ * Direction B's 4-station process diagram re-themed in Style C's warm paper, sage gridlines and
+ * forest-emerald editorial palette. Explains one specific assessment without implying live status.
+ */
+import type { FeaturedProof } from '@loop/contract';
+import Icon from './Icon.astro';
+
+interface Props {
+  featured: FeaturedProof;
+}
+const { featured } = Astro.props;
+const steps = featured.steps.length
+  ? featured.steps
+  : [
+      { phase: 'Input', title: 'Pull request', detail: `${featured.name} ${featured.ref}`, body: 'The factory compares behaviour on the parent and changed revisions.' },
+      { phase: 'Specify', title: 'Claim', detail: 'Caller contract', body: 'Agents state what the change must keep true for callers.' },
+      { phase: 'Verify', title: 'Exploration', detail: `${featured.totalClaims} claims assessed`, body: 'The verifier checks bounded caller schedules and replays counterexamples on a real JVM.' },
+      { phase: 'Evidence', title: 'Result', detail: `${featured.outcomes.established ?? 0} established`, body: 'Every verdict links back to its revision pair and evidence record.' },
+    ];
+const proofHref = `/proofs/changes/${featured.changeKey}`;
+---
+<section class="stations-wrap" aria-labelledby="h-walkthrough">
+  <div class="stations-head">
+    <div class="sh-left">
+      <span class="kicker-accent sh-pr"><Icon name="pr" size={15} /> Example assessment · {featured.name} {featured.ref}</span>
+      <h2 id="h-walkthrough">{featured.question}</h2>
+    </div>
+    <a class="sh-link" href={proofHref}>Read the proof ›</a>
+  </div>
+
+  <ol class="stations">
+    {steps.slice(0, 4).map((s, idx) => (
+      <li class="station">
+        <a class="station-card" href={proofHref} data-explore-step={String(idx)} data-explore-change={featured.changeKey}>
+          <svg viewBox="0 0 276 126" class="glyph" aria-hidden="true">
+            <path d={`M${idx === 0 ? 36 : 0} 79H${idx === 3 ? 240 : 276}`} stroke="#72a895" stroke-width="1.3" stroke-dasharray="4 4" />
+            <circle cx={idx === 0 ? 36 : 232} cy="79" r="3.4" fill="#096853" />
+            <path d="M138 55l65 32-65 32-65-32z" fill="#e0eae0" stroke="#9db6a8" stroke-width="1" />
+            <g class="moving">
+              {idx === 0 && (
+                <>
+                  <path d="M73 62v9l65 32 65-32v-9l-65 32z" fill="#c7dcd1" stroke="#096853" stroke-width="1.2" />
+                  <path d="M138 30l65 32-65 32-65-32z" fill="#ebf1e7" stroke="#096853" stroke-width="1.4" />
+                  <g stroke="#08765a" stroke-width="2.2" fill="none">
+                    <path d="m105 57 40 20m-14-27 19 10-16 8" />
+                    <ellipse cx="105" cy="57" rx="6" ry="3.3" fill="#fbfaf4" />
+                    <ellipse cx="131" cy="50" rx="6" ry="3.3" fill="#fbfaf4" />
+                    <ellipse cx="145" cy="77" rx="6" ry="3.3" fill="#fbfaf4" />
+                  </g>
+                </>
+              )}
+              {idx === 1 && (
+                <>
+                  <path d="M73 73v9l65 32 65-32v-9l-65 32z" fill="#d5e4da" stroke="#53655f" stroke-width="1" />
+                  <path d="M138 41l65 32-65 32-65-32z" fill="#eaf0e6" stroke="#53655f" stroke-width="1" />
+                  <path d="M73 59v9l65 32 65-32v-9l-65 32z" fill="#c4dbd0" stroke="#096853" stroke-width="1.1" />
+                  <path d="M138 27l65 32-65 32-65-32z" fill="#eff5eb" stroke="#096853" stroke-width="1.1" />
+                  <path d="M73 45v9l65 32 65-32v-9l-65 32z" fill="#b4d3c5" stroke="#08765a" stroke-width="1.3" />
+                  <path d="M138 13l65 32-65 32-65-32z" fill="#fbfaf4" stroke="#08765a" stroke-width="1.4" />
+                  <path d="m106 46 30-15m-19 20 38-19m-27 25 38-19m-27 25 21-10" fill="none" stroke="#096853" stroke-width="2" />
+                </>
+              )}
+              {idx === 2 && (
+                <>
+                  <path d="M73 73v9l65 32 65-32v-9l-65 32z" fill="#c7dcd1" stroke="#096853" stroke-width="1.1" />
+                  <path d="M138 41l65 32-65 32-65-32z" fill="#ebf1e7" stroke="#096853" stroke-width="1.2" />
+                  {Array.from({ length: 9 }, (_, i) => {
+                    const x = 138 + ((i % 3) - Math.floor(i / 3)) * 19;
+                    const y = 39 + ((i % 3) + Math.floor(i / 3)) * 9.5;
+                    return (
+                      <>
+                        <path d={`M${x} ${y}l16 8v16l-16 8-16-8V${y + 8}z`} fill="#d7e7de" stroke="#096853" stroke-width="1" />
+                        <path d={`M${x} ${y}l16 8-16 8-16-8z`} fill={i === 4 ? '#096853' : '#b7d4c6'} stroke="#08765a" stroke-width="1" />
+                        <path d={`M${x} ${y + 16}v16`} stroke="#096853" stroke-width="1" />
+                      </>
+                    );
+                  })}
+                </>
+              )}
+              {idx === 3 && (
+                <>
+                  <path d="M73 71v9l65 32 65-32v-9l-65 32z" fill="#d0e2d8" stroke="#53655f" stroke-width="1" />
+                  <path d="M138 39l65 32-65 32-65-32z" fill="#ebf1e7" stroke="#53655f" stroke-width="1" />
+                  <path d="M73 53v9l65 32 65-32v-9l-65 32z" fill="#b4d3c5" stroke="#08765a" stroke-width="1.3" />
+                  <path d="M138 21l65 32-65 32-65-32z" fill="#fbfaf4" stroke="#08765a" stroke-width="1.4" />
+                  <ellipse cx="138" cy="53" rx="34" ry="17" fill="#096853" />
+                  <path d="m120 53 12 7 24-13" stroke="#fbfaf4" fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+                </>
+              )}
+            </g>
+          </svg>
+          <span class="label st-phase">{s.phase}</span>
+          <h3>{s.title}</h3>
+          <p class="st-detail">{s.detail}</p>
+          <p class="st-body">{s.body}</p>
+        </a>
+      </li>
+    ))}
+  </ol>
+  <p class="stations-foot small">
+    Walkthrough of one recorded assessment ({featured.name} {featured.ref}), separate from live queue status.{' '}
+    <a href="/live">See live activity ›</a>
+  </p>
+</section>
+
+<style>
+  .stations-wrap {
+    margin-top: 24px;
+    border: 1px solid var(--schematic-border);
+    border-radius: 8px;
+    background: var(--paper);
+    overflow: hidden;
+  }
+  .stations-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px 20px;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--wash);
+  }
+  .sh-left { display: flex; flex-direction: column; gap: 4px; }
+  .sh-pr { display: inline-flex; align-items: center; gap: 7px; }
+  .stations-head h2 { font-family: var(--display); font-size: 22px; font-weight: 400; line-height: 1.2; }
+  .sh-link { font-size: 14px; font-weight: 600; color: var(--accent); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+  .sh-link:hover { text-decoration: underline; }
+  .stations {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background-color: var(--schematic);
+    background-image: radial-gradient(rgb(44 85 69 / 0.16) 0.9px, transparent 1px);
+    background-size: 15px 15px;
+  }
+  .station { min-width: 0; border-left: 1px solid var(--schematic-border); }
+  .station:first-child { border-left: 0; }
+  .station-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    height: 100%;
+    padding: 14px 18px 18px;
+    text-decoration: none;
+    color: var(--ink);
+    transition: background-color 140ms var(--ease);
+  }
+  .station-card:hover { background: rgb(251 250 244 / 0.65); }
+  .glyph { width: calc(100% + 36px); max-width: none; margin: 0 -18px 6px; height: auto; overflow: visible; }
+  .moving { transition: transform 200ms var(--ease); }
+  .station-card:hover .moving { transform: translateY(-4px); }
+  .st-phase { color: var(--accent); }
+  .station-card h3 { font-family: var(--display); font-size: 20px; font-weight: 400; line-height: 1.2; color: var(--ink); }
+  .st-detail { font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+  .st-body { font-size: 13px; line-height: 1.48; color: var(--muted); margin-top: 4px; }
+  .stations-foot { padding: 10px 20px; border-top: 1px solid var(--rule); background: var(--paper); }
+  .stations-foot a { color: var(--accent); font-weight: 600; }
+  @media (max-width: 920px) {
+    .stations { grid-template-columns: 1fr 1fr; }
+    .station:nth-child(3) { border-left: 0; }
+    .station:nth-child(n+3) { border-top: 1px solid var(--schematic-border); }
+  }
+  @media (max-width: 520px) {
+    .stations { grid-template-columns: 1fr; }
+    .station { border-left: 0; border-top: 1px solid var(--schematic-border); }
+    .station:first-child { border-top: 0; }
+    .glyph { max-width: 260px; margin: 0 auto 6px; }
+  }
+</style>

@@ -1,12 +1,16 @@
 ---
-/** Factory: what it took, for a period, and how it runs. */
+/**
+ * Factory: how a question about a pull request becomes evidence (Direction B's 4-station
+ * walkthrough re-themed in Style C's warm editorial palette), plus factory metrics, models,
+ * recent jobs, agent prompts, data and rules. Snapshot-only SSR (no blocking live RPC).
+ */
 import Base from '../layouts/Base.astro';
 import PeriodTabs from '../components/PeriodTabs.astro';
+import FactoryStations from '../components/FactoryStations.astro';
 import JobsList from '../components/home/JobsList.astro';
 import { PERIODS, type Period } from '@loop/contract';
-import { chrome, isPlaceholder } from '../lib/page.ts';
-import { doc } from '../lib/store.ts';
-import { sectionHashes } from '../lib/live.ts';
+import { chromeFromSnapshot, isPlaceholder, measure } from '../lib/page.ts';
+import { doc, snapshot } from '../lib/store.ts';
 import { dataUrl } from '../lib/links.ts';
 import { POLICIES } from '../lib/cache.ts';
 import { bytes, compact, dayMonth, int, model, pct, tokens } from '../lib/format.ts';
@@ -14,15 +18,21 @@ import { bytes, compact, dayMonth, int, model, pct, tokens } from '../lib/format
 const tenant = Astro.locals.tenant;
 const q = Astro.url.searchParams.get('period');
 const period: Period = (PERIODS as readonly string[]).includes(q ?? '') ? (q as Period) : 'all';
-const c = await chrome(tenant);
-const [sum, proofsAll, trends, prompts, queue] = await Promise.all([
-  doc(tenant, 'summary', `summary/${period}`, c.snap),
-  doc(tenant, 'proofs', 'proofs/all', c.snap),
-  doc(tenant, 'trends', 'trends', c.snap),
-  doc(tenant, 'prompts', 'prompts', c.snap),
-  doc(tenant, 'queue', 'queue', c.snap),
-]);
-const hashes = await sectionHashes(c.live);
+
+const snap = await measure(Astro.locals.timings, 'snap', () => snapshot(tenant));
+const [c, sum, proofsAll, home, trends, prompts, queue, recent] = await measure(Astro.locals.timings, 'docs', () =>
+  Promise.all([
+    chromeFromSnapshot(tenant, snap),
+    doc(tenant, 'summary', `summary/${period}`, snap),
+    doc(tenant, 'proofs', 'proofs/all', snap),
+    doc(tenant, 'home', 'home', snap),
+    doc(tenant, 'trends', 'trends', snap),
+    doc(tenant, 'prompts', 'prompts', snap),
+    doc(tenant, 'queue', 'queue', snap),
+    doc(tenant, 'recent', 'recent', snap),
+  ]),
+);
+
 const maxIn = Math.max(1, ...sum.byModel.map((m) => m.tokensIn));
 const calls = trends.series.find((s) => s.key === 'modelCalls');
 const families = (queue.active ? 1 : 0) + queue.waiting.length;
@@ -34,24 +44,33 @@ const rules = [
   ['Machine', c.t('factory.rules.machine')],
 ].filter(([, v]) => v);
 const figures = [dataUrl(c.meta, c.snap, `summary/${period}`), dataUrl(c.meta, c.snap, 'trends')];
+const prCount = proofsAll.pullRequests ?? proofsAll.mergedPrs;
+
 Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${c.snap.id}`, 'p:factory'];
 ---
 <Base c={c} section="factory" title="Factory" description={c.t('factory.analyze')} og="factory">
-  <h1 class="title page-h">Factory</h1>
+  <span class="kicker-accent page-kicker">Inside the proof factory</span>
+  <h1 class="title page-h">Inside the proof factory</h1>
   <p class:list={['lead', { placeholder: isPlaceholder(c.t('factory.intro')) }]}>{c.t('factory.intro')}</p>
-  <PeriodTabs path="/factory" period={period} window={sum.window} started={c.meta.started} />
+
+  {home.featured && <FactoryStations featured={home.featured} />}
+
+  <div class="period-wrap">
+    <PeriodTabs path="/factory" period={period} window={sum.window} started={c.meta.started} />
+  </div>
+
   <div class="tiles six">
-    <div class="tile"><span class="k">Tokens in</span><span class="v">{compact(sum.tokensIn)}</span><span class="s">{pct(sum.cacheHitRatio)} cache hits</span></div>
-    <div class="tile"><span class="k">Tokens out</span><span class="v">{compact(sum.tokensOut)}</span></div>
+    <div class="tile"><span class="k">Jobs</span><span class="v">{int(sum.jobs)}</span></div>
     <div class="tile"><span class="k">Model calls</span><span class="v">{compact(sum.modelCalls)}</span></div>
     <div class="tile"><span class="k">Commits</span><span class="v">{int(sum.commits)}</span><span class="s">{int(sum.tracedCommits)} traced to a session</span></div>
-    <div class="tile"><span class="k">Jobs</span><span class="v">{int(sum.jobs)}</span></div>
+    <div class="tile"><span class="k">Tokens in</span><span class="v">{compact(sum.tokensIn)}</span><span class="s">{pct(sum.cacheHitRatio)} cache hits</span></div>
+    <div class="tile"><span class="k">Tokens out</span><span class="v">{compact(sum.tokensOut)}</span></div>
     <div class="tile"><span class="k">Trace log size</span><span class="v">{bytes(sum.traceLogBytes)}</span><span class="s">zipped</span></div>
   </div>
 
   <div class="cols">
-    <section class="sec" aria-labelledby="h-models">
+    <section class="sec" id="models" aria-labelledby="h-models">
       <div class="sec-h"><h2 id="h-models">Tokens by model</h2><span class="small">all {sum.byModel.length} models · in · out</span></div>
       <table class="models">
         <caption class="sr-only">Tokens in and out by model</caption>
@@ -71,16 +90,19 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:factory'];
         <p class="small muted est">Estimated in part: a session that ran more than one model reports one total, so {pct(sum.apportionedTokensIn / sum.tokensIn)} of tokens in are split between models by their share of model calls.</p>
       )}
     </section>
+
     <section class="sec" aria-labelledby="h-around">
       <div class="sec-h"><h2 id="h-around">Around the factory</h2></div>
       <ul>
-        <li><a class="link-row" href="/live"><span><b>Live</b> <span class="muted">{c.live.now.label ? c.live.now.label.toLowerCase().replace(/^./, (x) => x.toUpperCase()) : 'Nothing running'}</span></span><span class="ar">›</span></a></li>
-        <li><a class="link-row" href="/queue"><span><b>Queue</b> <span class="muted">{int(c.live.now.queued)} briefs queued · {families} families</span></span><span class="ar">›</span></a></li>
-        {calls && <li><a class="link-row" href="/trends"><span><b>Trends</b> <span class="muted">Peak {int(calls.peak.value)} model calls on {dayMonth(calls.peak.day)}</span></span><span class="ar">›</span></a></li>}
-        <li><a class="link-row" href="/proofs"><span><b>Proofs</b> <span class="muted">{int(proofsAll.mergedPrs)} merged PRs verified</span></span><span class="ar">›</span></a></li>
+        <li><a class="link-row" href="/live"><span><b>Live activity</b> <span class="muted">{queue.active ? (queue.active.title ?? queue.active.id).replace(/^\d+\s·\s/, '') : 'View live status'}</span></span><span class="ar">›</span></a></li>
+        <li><a class="link-row" href="/queue"><span><b>Queue</b> <span class="muted">{int(queue.startable)} briefs queued · {families} families</span></span><span class="ar">›</span></a></li>
+        {calls && <li><a class="link-row" href="/trends#modelCalls"><span><b>Trends</b> <span class="muted">Peak {int(calls.peak.value)} model calls on {dayMonth(calls.peak.day)}</span></span><span class="ar">›</span></a></li>}
+        <li><a class="link-row" href="/proofs?source=pull-requests"><span><b>Proofs</b> <span class="muted">{int(prCount)} pull requests checked</span></span><span class="ar">›</span></a></li>
       </ul>
       <h3 class="small jobs-h" id="jobs">Recent jobs</h3>
-      <live-fragment section="jobs" hash={hashes.jobs}><JobsList jobs={c.live.jobs.jobs} /></live-fragment>
+      <live-fragment section="jobs" hash="">
+        <JobsList jobs={recent.jobs.slice(0, 5)} />
+      </live-fragment>
     </section>
   </div>
 
@@ -121,25 +143,28 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:factory'];
   </div>
 </Base>
 <style>
-  .page-h { padding-top: 28px; font-size: 44px; font-weight: 700; letter-spacing: -1.2px; }
+  .page-kicker { padding-top: 26px; display: block; }
+  .page-h { margin-top: 8px; font-size: clamp(2.1rem, 3.8vw, 3rem); line-height: 1.08; }
+  .period-wrap { margin-top: 28px; }
   .six { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
-  .six .v { font-size: 32px; }
-  .models { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .six .v { font-size: 31px; }
+  .sec[id], #jobs { scroll-margin-top: 20px; }
+  .models { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .est { margin-top: 10px; max-width: 60ch; line-height: 1.5; }
-  .models th, .models td { padding: 8px 0; border-bottom: 1px solid var(--rule); }
+  .models th, .models td { padding: 9px 0; border-bottom: 1px solid var(--rule); }
   .models .n { font-family: var(--mono); font-weight: 400; text-align: left; width: 140px; }
   .models .bar { padding: 8px 16px; }
   .models .num { text-align: right; width: 70px; }
-  .jobs-h { margin-top: 20px; font-weight: 400; }
-  .analyze { max-width: 760px; }
+  .jobs-h { margin-top: 20px; font-weight: 500; text-transform: uppercase; font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.04em; }
+  .analyze { max-width: 72ch; }
   .prompts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(280px, calc((100% - 40px) / 3)); gap: 20px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; }
-  .prompt { scroll-snap-align: start; display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--rule); }
+  .prompt { scroll-snap-align: start; display: flex; flex-direction: column; gap: 10px; padding: 18px; border: 1px solid var(--rule); border-radius: 7px; background: var(--wash); }
   .prompt p { font-size: 14px; line-height: 1.5; color: var(--ink-2); flex: 1; }
   .p-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
   .rule-v { font-weight: 400; max-width: 60%; }
-  .settings { margin-top: 12px; display: inline-block; padding: 8px 0; }
+  .settings { margin-top: 12px; display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 600; }
   live-fragment { display: contents; }
-  @media (max-width: 759px) { .page-h { font-size: 32px; padding-top: 18px; } .prompts { grid-auto-columns: 85%; } }
+  @media (max-width: 759px) { .page-kicker { padding-top: 18px; } .prompts { grid-auto-columns: 86%; } }
 </style>
 <script>
   import '@client/live-fragment.ts';

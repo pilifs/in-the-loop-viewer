@@ -1,12 +1,20 @@
 ---
-/** Claims mix: established (black), observed (grey), refuted (blue); the white rest is left open. */
+/** Claims mix bar in the Style C editorial outcome palette: established, observed, refuted, left open. */
 interface Props { o: Record<string, number> }
 const { o } = Astro.props;
 const total = (o.established ?? 0) + (o.observed ?? 0) + (o.refuted ?? 0) + (o.open ?? 0);
 const w = (n: number | undefined) => (total ? `${(((n ?? 0) / total) * 100).toFixed(1)}%` : '0%');
 ---
-<span class="mix" aria-hidden="true"><span class="e" style={`width:${w(o.established)}`}></span><span class="b" style={`width:${w(o.observed)}`}></span><span class="r" style={`width:${w(o.refuted)}`}></span></span>
+<span class="mix" aria-hidden="true">
+  <span class="e" style={`width:${w(o.established)}`}></span>
+  <span class="b" style={`width:${w(o.observed)}`}></span>
+  <span class="r" style={`width:${w(o.refuted)}`}></span>
+  <span class="u" style={`width:${w(o.open)}`}></span>
+</span>
 <style>
-  .mix { display: flex; height: 8px; background: #fff; box-shadow: inset 0 0 0 1px var(--stale); }
-  .e { background: var(--ink); } .b { background: var(--stale); } .r { background: var(--accent); }
+  .mix { display: flex; gap: 1px; height: 8px; background: var(--wash); border-radius: 1px; overflow: hidden; }
+  .e { background: var(--est); }
+  .b { background: var(--obs); }
+  .r { background: var(--ref); }
+  .u { background: var(--open); }
 </style>

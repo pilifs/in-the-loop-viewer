@@ -9,7 +9,7 @@ import { inline } from '../../lib/markdown.ts';
 import { POLICIES } from '../../lib/cache.ts';
 
 const id = Astro.params.id ?? '';
-const c = await chrome(Astro.locals.tenant);
+const c = await chrome(Astro.locals.tenant, Astro.locals.timings);
 const d = /^RC-[0-9a-f]{6,20}$/i.test(id) ? await maybeDoc(Astro.locals.tenant, 'regression', `regressions/${id}`, c.snap) : null;
 if (!d) {
   Astro.locals.cache = POLICIES.page;
@@ -106,7 +106,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, `issue:${r.id}`];
   .issue { display: flex; flex-direction: column; }
   .back { padding: 20px 0 8px; font-size: 14px; align-self: flex-start; }
   .kicker { display: flex; gap: 10px; align-items: center; padding-top: 8px; font-size: 12px; }
-  .big { margin: 10px 0 10px; font-size: 40px; font-weight: 700; letter-spacing: -1px; line-height: 1.12; max-width: 900px; }
+  .big { margin: 10px 0 10px; font-size: clamp(1.9rem, 3.3vw, 2.65rem); font-weight: 400; letter-spacing: -0.035em; line-height: 1.12; max-width: 900px; }
   .by { font-size: 14px; color: var(--muted); }
   .mono { font-family: var(--mono); }
   .grid { display: flex; flex-wrap: wrap; gap: 0 56px; padding-top: 28px; border-top: 1px solid var(--ink); margin-top: 22px; }

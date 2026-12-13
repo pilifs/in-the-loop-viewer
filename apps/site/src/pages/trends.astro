@@ -7,7 +7,7 @@ import { doc } from '../lib/store.ts';
 import { compact, dayMonth, dayMonthYear, int } from '../lib/format.ts';
 import { POLICIES } from '../lib/cache.ts';
 
-const c = await chrome(Astro.locals.tenant);
+const c = await chrome(Astro.locals.tenant, Astro.locals.timings);
 const trends = await doc(c.tenant, 'trends', 'trends', c.snap);
 const intro = c.t('trends.intro');
 const days = trends.series[0]?.daily.map((_, i) => new Date(Date.parse(`${trends.from}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10)) ?? [];
@@ -36,7 +36,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:trends'];
   <div class="next"><a href="/factory">The factory’s totals ›</a><a href="/queue">What’s queued next ›</a></div>
 </Base>
 <style>
-  .page-h { padding-top: 28px; margin-bottom: 4px; font-size: 44px; font-weight: 700; letter-spacing: -1.2px; }
+  .page-h { padding-top: 28px; margin-bottom: 4px; font-size: clamp(2.1rem, 3.8vw, 3rem); font-weight: 400; letter-spacing: -0.04em; }
   .lead { padding-top: 8px; }
   .daily { margin-top: 24px; }
   .daily summary { cursor: pointer; padding: 12px 0; font-size: 14px; }

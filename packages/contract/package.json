@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./live": "./src/live.ts",
+    "./browse": "./src/browse.ts",
     "./schemas/*": "./schemas/*"
   },
   "dependencies": {

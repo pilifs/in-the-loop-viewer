@@ -5,5 +5,6 @@ export * from './streams.ts';
 export * from './validate.ts';
 export * from './records.ts';
 export * from './views.ts';
+export * from './browse.ts';
 export * from './live.ts';
 export * from './devonly.ts';

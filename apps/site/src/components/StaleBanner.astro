@@ -7,5 +7,5 @@ const { c } = Astro.props;
 ---
 <div class="banner if-paused" role="note">
   <b>Live updates are paused</b>
-  <span class="note">Everything below is as of <span data-asof-hhmm>{hhmm(c.live.asOf)}</span> UTC, <span data-asof-ago>a while ago</span>. All-time totals stay correct; only the live parts go grey.</span>
+  <span class="note">Everything below is as of <span data-asof-hhmm>{hhmm(c.asOf)}</span> UTC (<span data-asof-ago>historical snapshot</span>). Proof totals stay accurate; only live activity is paused.</span>
 </div>

@@ -35,6 +35,8 @@ export interface DerivedClaim {
   role: string | null;
   statement: string;
   outcome: Outcome;
+  revisions?: { parent: string | null; fix: string | null };
+  fromTitle?: true;
 }
 
 /**
@@ -46,9 +48,11 @@ export function changeClaims(change: RawChange): DerivedClaim[] {
     const byId = new Map<string, DerivedClaim>();
     for (const review of change.reviews) {
       // reviews are oldest first, so later ones overwrite
+      const hasRev = !!(review.revisions.parent || review.revisions.fix);
+      const revisions = hasRev ? { parent: review.revisions.parent, fix: review.revisions.fix } : undefined;
       for (const c of review.claims) {
         const key = `${c.id}|${review.revisions.parent ?? ''}-${review.revisions.fix ?? ''}`;
-        byId.set(key, { id: c.id, role: c.role, statement: c.statement, outcome: claimOutcome(c) });
+        byId.set(key, { id: c.id, role: c.role, statement: c.statement, outcome: claimOutcome(c), ...(revisions ? { revisions } : {}) });
       }
     }
     return [...byId.values()];
@@ -63,7 +67,7 @@ export function changeClaims(change: RawChange): DerivedClaim[] {
  */
 export function exampleClaims(ex: RawExample): DerivedClaim[] {
   const one = (outcome: Outcome, n = 1): DerivedClaim[] =>
-    Array.from({ length: n }, (_, i) => ({ id: `${ex.id}.${outcome}.${i + 1}`, role: null, statement: ex.title, outcome }));
+    Array.from({ length: n }, (_, i) => ({ id: `${ex.id}.${outcome}.${i + 1}`, role: null, statement: ex.title, outcome, fromTitle: true as const }));
   if (ex.origin === 'constructed') {
     if (ex.verdict === 'violation') return one('refuted');
     if (ex.verdict === 'verified') return one('established');

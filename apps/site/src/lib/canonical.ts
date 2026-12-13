@@ -1,8 +1,7 @@
 /**
- * Canonical query strings (STRATEGY.md §4.3): fixed parameter order, unknown parameters and default
- * values dropped, a 308 otherwise. Equal filters then share one cache entry, and the URL is both the
- * cache key and the shareable link. A Snippet issues the same redirect before the Worker runs
- * (deploy/snippets/canonical.js imports these rules); the middleware repeats the check.
+ * Canonical query strings: fixed parameter order, unknown parameters and default values dropped,
+ * a 308 otherwise. Equal filters share one cache entry, and the URL is both the cache key and
+ * the shareable link.
  */
 
 type Rule = { values?: readonly string[]; pattern?: RegExp; default?: string };
@@ -10,11 +9,12 @@ type RouteRules = Record<string, Rule>;
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const FILTERS: RouteRules = {
-  source: { values: ['open-source', 'synthetic'] },
+  source: { values: ['open-source', 'pull-requests', 'synthetic'] },
   project: { pattern: SLUG },
-  outcome: { values: ['refuted', 'formal', 'tests-missed', 'issues'] },
+  outcome: { values: ['formal', 'observed', 'refuted', 'open', 'tests-missed', 'issues'] },
+  claims: { values: ['any'] },
   kind: { values: ['new', 'pre-existing'] },
-  verified: { values: ['7d', '30d'] },
+  verified: { values: ['1d', '7d', '30d'] },
 };
 const PERIOD: Rule = { values: ['day', 'week', 'month', 'all'], default: 'all' };
 const SHOW: Rule = { pattern: /^(?:[1-9]\d{0,3}|all)$/, default: '20' };
@@ -25,6 +25,7 @@ export const RULES: Array<{ match: RegExp; params: RouteRules }> = [
   { match: /^\/factory$/, params: { period: PERIOD } },
   { match: /^\/proofs$/, params: { ...FILTERS, show: SHOW } },
   { match: /^\/proofs\/projects$/, params: { ...FILTERS, sort: { values: ['reviewed', 'issues', 'az'], default: 'reviewed' }, show: SHOW } },
+  { match: /^\/proofs\/changes\/[a-z0-9][a-z0-9-]{0,120}$/, params: { outcome: { values: ['formal', 'observed', 'refuted', 'open'] } } },
   { match: /^\/issues$/, params: { ...FILTERS, show: SHOW } },
   { match: /^\/count\/(?:proofs|projects|issues)\.json$/, params: FILTERS },
   {
@@ -37,7 +38,7 @@ export const RULES: Array<{ match: RegExp; params: RouteRules }> = [
   },
 ];
 
-/** The canonical search string for a path ("" or "?a=b&c=d"), or null when the path takes no query. */
+/** The canonical search string for a path ("" or "?a=b&c=d"). */
 export function canonicalSearch(pathname: string, search: URLSearchParams): string {
   const rule = RULES.find((r) => r.match.test(pathname));
   if (!rule) return '';
@@ -56,7 +57,6 @@ export function canonicalSearch(pathname: string, search: URLSearchParams): stri
 
 /** Where to redirect, or null when the URL is already canonical. */
 export function canonicalRedirect(url: URL): string | null {
-  // Paths: no trailing slash (except "/"), lower-case route words.
   let path = url.pathname;
   if (path.length > 1 && path.endsWith('/')) path = path.replace(/\/+$/, '');
   const search = canonicalSearch(path, url.searchParams);

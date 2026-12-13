@@ -3,7 +3,7 @@
  * session id prefix for any recent log), its session facts and the newest log events.
  */
 import { LOG_INLINE_EVENTS, type CaseDoc, type LogEventRecord, type SessionDoc } from '@loop/contract';
-import { chrome } from './page.ts';
+import { liveChrome } from './page.ts';
 import { doc, maybeDoc } from './store.ts';
 import { liveStub } from './live.ts';
 
@@ -18,7 +18,7 @@ export interface AgentEntry {
 }
 
 export async function loadLive(tenant: string, url: URL) {
-  const c = await chrome(tenant);
+  const c = await liveChrome(tenant);
   const view = c.live.view;
   const now = c.live.now;
   const primary = now.agents.find((a) => !a.headless) ?? now.agents[0] ?? null;

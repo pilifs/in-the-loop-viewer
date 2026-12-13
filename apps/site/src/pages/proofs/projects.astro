@@ -1,5 +1,9 @@
 ---
-/** Proofs · Projects: every project with verified changes. A carried project is pinned and highlighted. */
+/**
+ * Proofs · Projects: every project with verified changes.
+ * Recomputes per-project aggregates dynamically for filtered subsets (e.g., ?source=pull-requests
+ * returns exact 85 Java projects with counts over those 427 pull requests).
+ */
 import Base from '../../layouts/Base.astro';
 import ProofsHeader from '../../components/proofs/ProofsHeader.astro';
 import Legend from '../../components/proofs/Legend.astro';
@@ -11,10 +15,14 @@ import { href } from '../../lib/canonical.ts';
 import { int } from '../../lib/format.ts';
 import { POLICIES } from '../../lib/cache.ts';
 
-const d = await loadProofs(Astro.locals.tenant, 'projects', Astro.url);
+const d = await loadProofs(Astro.locals.tenant, 'projects', Astro.url, Astro.locals.timings);
 const sort = Astro.url.searchParams.get('sort') ?? 'reviewed';
 const list = [...d.rows.projects].sort((a, b) =>
-  sort === 'az' ? a.name.localeCompare(b.name) : sort === 'issues' ? b.issues - a.issues || b.changes - a.changes : b.changes - a.changes || a.name.localeCompare(b.name),
+  sort === 'az'
+    ? a.name.localeCompare(b.name)
+    : sort === 'issues'
+      ? b.issues - a.issues || b.changes - a.changes
+      : b.changes - a.changes || a.name.localeCompare(b.name),
 );
 const pin = d.f.project ? list.findIndex((r) => r.key === d.f.project) : -1;
 if (pin > 0) list.unshift(...list.splice(pin, 1));
@@ -23,25 +31,58 @@ const totals: Record<string, number> = { established: 0, observed: 0, refuted: 0
 for (const r of list) for (const k of Object.keys(totals)) totals[k]! += r.outcomes[k] ?? 0;
 const cur = current(Astro.url);
 const more = list.length > rows.length ? href('/proofs/projects', cur, { show: 'all' }) : null;
+const drillQuery: Record<string, string> = {};
+if (d.f.source) drillQuery.source = d.f.source;
+if (d.f.verified) drillQuery.verified = d.f.verified;
+if (d.f.claims) drillQuery.claims = d.f.claims;
 Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
 ---
 <Base c={d.c} section="proofs" title="Proofs by project" description={d.c.t('projects.intro')} og="proofs">
-  <ProofsHeader d={d} view="projects" label="PROOFS" title="By project" intro={d.c.t('projects.intro')} sorts={[{ key: 'reviewed', label: 'Most changes' }, { key: 'issues', label: 'Most issues' }, { key: 'az', label: 'A–Z' }]} />
+  <ProofsHeader
+    d={d}
+    view="projects"
+    label="PROOFS"
+    title="By project"
+    intro={d.c.t('projects.intro')}
+    sorts={[
+      { key: 'reviewed', label: 'Most changes' },
+      { key: 'issues', label: 'Most findings' },
+      { key: 'az', label: 'A–Z' },
+    ]}
+  />
   <Legend totals={totals} t={d.c.t} />
   {list.length === 0 ? <Empty what="projects" clear="/proofs/projects" /> : (
     <div class="table-scroll">
       <table class="data projects">
         <caption class="sr-only">Projects with verified changes</caption>
-        <thead><tr><th scope="col">Project</th><th scope="col" class="num">Changes</th><th scope="col" class="num">Claims</th><th scope="col">Mix</th><th scope="col" class="num">Established</th><th scope="col" class="num">Observed</th><th scope="col" class="num">Refuted</th><th scope="col" class="num">Left open</th><th scope="col" class="num">Issues found</th></tr></thead>
+        <thead>
+          <tr>
+            <th scope="col">Project</th>
+            <th scope="col" class="num">{d.f.source === 'pull-requests' ? 'Pull requests' : 'Changes'}</th>
+            <th scope="col" class="num">Claims</th>
+            <th scope="col">Mix</th>
+            <th scope="col" class="num">Established</th>
+            <th scope="col" class="num">Observed</th>
+            <th scope="col" class="num">Refuted</th>
+            <th scope="col" class="num">Left open</th>
+            <th scope="col" class="num">Findings</th>
+          </tr>
+        </thead>
         <tbody>
           {rows.map((r) => (
             <tr class:list={{ hl: r.key === d.f.project }}>
-              <td><a class="pj" href={href('/proofs', {}, { project: r.key })} ><b>{r.name}</b><span class="sub">{r.src === 'syn' ? 'synthetic' : r.owner}</span><span class="sr-only">: see its changes in All</span></a></td>
+              <td>
+                <a class="pj" href={href('/proofs', drillQuery, { project: r.key })}>
+                  <b>{r.name}</b>
+                  <span class="sub">{r.src === 'syn' ? 'synthetic' : r.owner}</span>
+                  <span class="sr-only">: see its changes in All</span>
+                </a>
+              </td>
               <td class="num">{int(r.changes)}</td>
               <td class="num">{int(r.claims)}</td>
               <td><MixBar o={r.outcomes} /></td>
-              <td class="num">{int(r.outcomes.established ?? 0)}</td>
+              <td class="num est">{int(r.outcomes.established ?? 0)}</td>
               <td class="num">{int(r.outcomes.observed ?? 0)}</td>
               <td class:list={['num', { ref: (r.outcomes.refuted ?? 0) > 0 }]}>{int(r.outcomes.refuted ?? 0)}</td>
               <td class="num">{int(r.outcomes.open ?? 0)}</td>
@@ -56,18 +97,22 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
   <p class="note foot-note">{d.c.t('projects.footnote')}</p>
 </Base>
 <style>
-  .projects { min-width: 960px; }
-  .projects td { vertical-align: middle; padding: 12px 20px 12px 0; }
+  .projects { min-width: 920px; }
+  .projects td { vertical-align: middle; padding: 12px 18px 12px 0; }
   .projects td.num { padding: 12px 0 12px 12px; }
-  .projects td:nth-child(4) { width: 18%; padding-left: 20px; }
-  .pj { display: flex; align-items: baseline; gap: 8px; text-decoration: none; min-width: 0; }
+  .projects td:nth-child(4) { width: 17%; padding-left: 18px; }
+  .projects tbody tr:hover { background: var(--hover); }
+  .pj { display: flex; align-items: baseline; gap: 8px; text-decoration: none; min-width: 0; color: var(--ink); }
   .pj b { font-size: 15px; text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 4px; }
+  .pj:hover b { color: var(--accent); text-decoration-color: currentColor; }
   .sub { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .hl { background: #eef2ff; box-shadow: inset 3px 0 0 var(--accent); }
+  .hl { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }
   .hl td:first-child { padding-left: 12px; }
-  .ref { color: var(--accent); font-weight: 600; }
-  .iss { color: var(--accent); font-weight: 700; }
+  .est { color: var(--accent); font-weight: 600; }
+  .ref { color: var(--ref-ink); font-weight: 600; }
+  .iss { color: var(--accent); font-weight: 700; text-decoration: none; }
+  .iss:hover { text-decoration: underline; }
   .none { color: var(--stale); }
   .more { align-self: flex-start; margin-top: 18px; }
-  .foot-note { margin-top: 22px; max-width: 760px; }
+  .foot-note { margin-top: 22px; max-width: 72ch; }
 </style>

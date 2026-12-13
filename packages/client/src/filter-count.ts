@@ -1,12 +1,19 @@
 /**
  * <filter-count view="proofs" base="/proofs"> around the filter panel.
  *
- * Without JavaScript every option is a link that applies at once. With it, options toggle staged
- * choices: the links, the pressed states and "Show N changes" follow, and the count comes from
- * /count/<view>.json with the same canonical query (cached like any page). The project list gets a
- * search box.
+ * Without JS every option is a direct link. With JS, options stage choices and update "Show N changes":
+ * when the warmed browse index is ready, counts compute locally in memory (zero network requests);
+ * otherwise falls back to /count/<view>.json with sequenced fetch guards.
  */
-const ORDER = ['source', 'project', 'outcome', 'kind', 'verified', 'sort'];
+import { aggregateProjectsFromChanges, filterChanges, type FilterCriteria } from '@loop/contract/browse';
+import { getBrowseIndex, warmBrowse } from './browse-store.ts';
+
+const ORDER = ['source', 'project', 'outcome', 'claims', 'kind', 'verified', 'sort'];
+
+function localCountLabel(view: string, n: number): string {
+  const noun = view === 'proofs' ? ['change', 'changes'] : view === 'projects' ? ['project', 'projects'] : ['finding', 'findings'];
+  return `${n.toLocaleString('en-US')} ${n === 1 ? noun[0] : noun[1]}`;
+}
 
 class FilterCount extends HTMLElement {
   private staged = new Map<string, string>();
@@ -25,7 +32,9 @@ class FilterCount extends HTMLElement {
       search.hidden = false;
       search.addEventListener('input', () => {
         const t = search.value.trim().toLowerCase();
-        this.querySelectorAll<HTMLElement>('.proj-list .opt').forEach((o) => (o.hidden = !!t && !(o.dataset.name ?? '').includes(t)));
+        this.querySelectorAll<HTMLElement>('.proj-list .opt').forEach((o) => {
+          o.hidden = !!t && !(o.dataset.name ?? '').includes(t);
+        });
       });
     }
   }
@@ -47,7 +56,7 @@ class FilterCount extends HTMLElement {
 
   private onClick = (e: MouseEvent) => {
     const a = (e.target as Element).closest('a');
-    if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     if (a.classList.contains('opt')) {
       e.preventDefault();
       const k = a.dataset.k!;
@@ -62,13 +71,37 @@ class FilterCount extends HTMLElement {
     }
   };
 
+  private computeLocalCount(view: string): number | null {
+    const idx = getBrowseIndex();
+    if (!idx) return null;
+    const criteria: FilterCriteria = {
+      source: this.staged.get('source'),
+      project: this.staged.get('project'),
+      outcome: this.staged.get('outcome'),
+      claims: this.staged.get('claims'),
+      verified: this.staged.get('verified'),
+    };
+    if (view === 'proofs') {
+      return filterChanges(idx.doc.changes, criteria, idx.doc.periods).length;
+    }
+    if (view === 'projects') {
+      const subset = filterChanges(
+        idx.doc.changes,
+        { source: criteria.source, claims: criteria.claims, verified: criteria.verified },
+        idx.doc.periods,
+      );
+      return aggregateProjectsFromChanges(subset).length;
+    }
+    return null;
+  }
+
   private update() {
     const base = this.getAttribute('base') ?? location.pathname;
+    const view = this.getAttribute('view') ?? 'proofs';
     this.querySelectorAll<HTMLAnchorElement>('a.opt').forEach((o) => {
       const k = o.dataset.k!;
       const v = o.dataset.v!;
       const on = this.staged.get(k) === v;
-      // Links: the chosen option is aria-current (aria-pressed is for buttons).
       o.toggleAttribute('aria-current', on);
       if (on) o.setAttribute('aria-current', 'true');
       const next = new Map(this.staged);
@@ -79,12 +112,21 @@ class FilterCount extends HTMLElement {
     const show = this.querySelector<HTMLAnchorElement>('.fp-show');
     const q = this.query();
     if (show) show.href = base + q;
+
+    const countEl = this.querySelector('[data-count]');
+    const local = this.computeLocalCount(view);
+    if (local !== null && countEl) {
+      countEl.textContent = localCountLabel(view, local);
+      return;
+    }
+
+    // Warm browse on intent while falling back to the sequenced count endpoint.
+    void warmBrowse(true);
     const n = ++this.seq;
-    fetch(`/count/${this.getAttribute('view')}.json${q}`)
+    fetch(`/count/${view}.json${q}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { label: string } | null) => {
-        const c = this.querySelector('[data-count]');
-        if (j && c && n === this.seq) c.textContent = j.label;
+        if (j && countEl && n === this.seq) countEl.textContent = j.label;
       })
       .catch(() => {});
   }

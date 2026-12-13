@@ -8,6 +8,7 @@
  */
 
 import type { Day, Iso, StepState } from './records.ts';
+import type { BrowseDoc, HomeDoc } from './browse.ts';
 
 export const VIEWS_VERSION = 1 as const;
 export const PERIODS = ['day', 'week', 'month', 'all'] as const;
@@ -76,18 +77,26 @@ export interface SummaryDoc extends Doc {
 export interface ProofsDoc extends Doc {
   window: PeriodWindow;
   changes: number;
+  withClaims: number;
+  withoutClaims: number;
   openSource: number;
   synthetic: number;
+  /** Open-source pull requests (same predicate as ReviewRow.isPr). */
   mergedPrs: number;
-  projects: { all: number; openSource: number; synthetic: number };
+  pullRequests: number;
+  projects: { all: number; openSource: number; pullRequests: number; synthetic: number };
   outcomes: Record<string, number>;
   issues: { all: number; projects: string[] };
 }
 
 /** One row of the Proofs table. */
 export interface ReviewRow {
+  /** Stable URL-safe route key for /proofs/changes/<key>. */
+  key: string;
   id: string;
   src: 'os' | 'syn';
+  /** True when the upstream change is explicitly an open-source pull request. */
+  isPr: boolean;
   /** Project key: the URL slug used by ?project= (e.g. "jackson-core", "box-office"). */
   project: string;
   name: string; // project display name
@@ -97,6 +106,7 @@ export interface ReviewRow {
   /** What the change does (inline markdown), and its assessments' titles when they add to the title. */
   summary: string | null;
   assessments: string[];
+  path: string;
   href: string;
   date: Day | null;
   outcomes: Record<string, number>;
@@ -313,6 +323,8 @@ export interface DocTypes {
   og: OgDoc;
   meta: MetaDoc;
   copy: CopyDoc;
+  home: HomeDoc;
+  browse: BrowseDoc;
   summary: SummaryDoc;
   proofs: ProofsDoc;
   reviews: ReviewsDoc;

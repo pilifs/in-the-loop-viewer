@@ -1,0 +1,451 @@
+---
+/**
+ * Canonical Proof Story page (/proofs/changes/<key>): Style C editorial destination for an
+ * individual change and shared links. Shows the result, its exact bounds, illustrative schematic
+ * (when curated), every typed claim with revision identity and honest snapshot provenance, and
+ * visible links back to the matching project, outcome and full Proofs board.
+ */
+import Base from '../../../layouts/Base.astro';
+import Icon from '../../../components/Icon.astro';
+import ProofSchematicSvg from '../../../components/ProofSchematicSvg.astro';
+import { outcomeFilterToKey, totalClaims, type OutcomeKey } from '@loop/contract';
+import { chromeFromSnapshot, measure } from '../../../lib/page.ts';
+import { doc, snapshot } from '../../../lib/store.ts';
+import { href } from '../../../lib/canonical.ts';
+import { inline } from '../../../lib/markdown.ts';
+import { dayMonthYear, hhmm, int } from '../../../lib/format.ts';
+import { POLICIES } from '../../../lib/cache.ts';
+
+const key = Astro.params.key ?? '';
+const tenant = Astro.locals.tenant;
+const snap = await measure(Astro.locals.timings, 'snap', () => snapshot(tenant));
+const [c, browse] = await measure(Astro.locals.timings, 'docs', () =>
+  Promise.all([chromeFromSnapshot(tenant, snap), doc(tenant, 'browse', 'browse', snap)]),
+);
+
+const change = browse.changes.find((r) => r.key === key);
+if (!change) {
+  Astro.locals.cache = POLICIES.page;
+  return new Response(null, { status: 404 });
+}
+
+const isFeatured = browse.featured?.changeKey === change.key;
+const featured = isFeatured ? browse.featured : null;
+
+const outcomeParam = Astro.url.searchParams.get('outcome') ?? '';
+const activeOutcome = outcomeFilterToKey(outcomeParam);
+
+const claimTotal = totalClaims(change.outcomes);
+const visibleClaims = activeOutcome ? change.claims.filter((cl) => cl.outcome === activeOutcome) : change.claims;
+const hasFallbackTitles = visibleClaims.some((cl) => cl.fromTitle);
+
+const outcomeMeta: Record<OutcomeKey, { label: string; filter: string; color: string; desc: string }> = {
+  established: {
+    label: 'Established',
+    filter: 'formal',
+    color: 'var(--est)',
+    desc: c.t('verdicts.established', 'The claim holds for every input within its stated bounds.'),
+  },
+  observed: {
+    label: 'Observed',
+    filter: 'observed',
+    color: 'var(--obs)',
+    desc: c.t('verdicts.observed', 'What the original JVM did on recorded inputs.'),
+  },
+  refuted: {
+    label: 'Refuted',
+    filter: 'refuted',
+    color: 'var(--ref)',
+    desc: c.t('verdicts.refuted', 'A concrete input contradicted the claim.'),
+  },
+  open: {
+    label: 'Left open',
+    filter: 'open',
+    color: 'var(--open)',
+    desc: c.t('verdicts.open', 'The checker could not decide the claim; never counts as a pass.'),
+  },
+};
+
+const headline = featured ? featured.headline : change.title;
+const headlineLines = headline.split('\n');
+const pageTitle = featured
+  ? `${change.name} ${change.ref} · ${featured.headline.replace(/\n/g, ' ')}`
+  : `${change.name} ${change.ref} · Proof record`;
+const pageDesc = featured ? featured.summary : change.title;
+const ogKey = c.og?.cards[`changes/${change.key}`] ? `changes/${change.key}` : 'proofs';
+
+const sha = c.meta.source.sha;
+const commitUrl = sha ? `${c.meta.tenant.repository.replace(/\/$/, '')}/commit/${sha}` : null;
+const shortRev = (rev: string | null) => (rev ? rev.slice(0, 7) : '—');
+const changeUrl = `/proofs/changes/${change.key}`;
+
+Astro.locals.cache = POLICIES.page;
+Astro.locals.tags = [`s:${c.snap.id}`, `change:${change.key}`];
+---
+<Base c={c} section="proofs" title={pageTitle} description={pageDesc} og={ogKey}>
+  <article class="story-page">
+    <div class="editorial-bar">
+      <div class="crumb-row">
+        <a class="crumb-link" href="/proofs">‹ All proofs</a>
+        <span class="sep" aria-hidden="true">/</span>
+        <a class="crumb-link" href={href('/proofs', {}, { project: change.project })}>{change.name}</a>
+      </div>
+      <span class="label">
+        {change.date ? dayMonthYear(change.date) : `Snapshot ${dayMonthYear(c.meta.asOf)}`}
+      </span>
+    </div>
+
+    <section class:list={['story-hero', { 'with-diagram': featured?.diagramKind === 'two-releases' }]}>
+      <div class="story-lead">
+        <div class="story-kicker">
+          <Icon name={change.isPr ? 'pr' : 'check'} size={15} />
+          <span>{change.owner ? `${change.owner} / ` : ''}{change.name} {change.ref}</span>
+          {change.src === 'syn' && <span class="syn-pill">Synthetic</span>}
+        </div>
+
+        <h1 class:list={['story-h1', { editorial: !!featured }]}>
+          {headlineLines.map((line, i) => (
+            <>{i > 0 && <br />}{line}</>
+          ))}
+        </h1>
+
+        {featured ? (
+          <>
+            <p class="story-question">{featured.question}</p>
+            <p class="story-copy">{featured.summary}</p>
+          </>
+        ) : (
+          change.summary && (
+            <div class="story-copy">
+              {change.summary.split(/\n{2,}/).map((p) => <p set:html={inline(p)} />)}
+            </div>
+          )
+        )}
+
+        <div class="story-actions">
+          <a class="btn solid" href={change.href} target="_blank" rel="noopener">
+            View evidence on GitHub
+          </a>
+          <a class="btn" href={href('/proofs', {}, { project: change.project })}>
+            All {change.name} changes
+          </a>
+          {change.issues > 0 && (
+            <a class="link-inline" href={href('/issues', {}, { project: change.project })}>
+              {int(change.issues)} confirmed {change.issues === 1 ? 'finding' : 'findings'} ›
+            </a>
+          )}
+        </div>
+      </div>
+
+      {featured?.diagramKind === 'two-releases' && (
+        <div class="story-diagram">
+          <ProofSchematicSvg caption={featured.diagramCaption} />
+        </div>
+      )}
+    </section>
+
+    {featured && (
+      <div class="scope-box" role="note">
+        <b>{featured.scopeTitle}</b>
+        <p>{featured.scopeBody}</p>
+      </div>
+    )}
+
+    <section class="sec" aria-labelledby="h-outcomes">
+      <div class="sec-h">
+        <h2 id="h-outcomes">{int(claimTotal)} {claimTotal === 1 ? 'claim' : 'claims'} across this change</h2>
+        {activeOutcome && <a href={changeUrl}>Show all {int(claimTotal)} claims</a>}
+      </div>
+
+      <div class="outcome-strip">
+        {(['established', 'observed', 'refuted', 'open'] as const).map((k) => {
+          const m = outcomeMeta[k];
+          const count = change.outcomes[k] ?? 0;
+          const isActive = activeOutcome === k;
+          const target = isActive ? changeUrl : `${changeUrl}?outcome=${m.filter}`;
+          return count > 0 ? (
+            <a
+              class:list={['oc-tile', { active: isActive }]}
+              href={target}
+              style={`--key:${m.color}`}
+              aria-current={isActive ? 'true' : undefined}
+            >
+              <span class="oc-name"><span class="swatch" aria-hidden="true"></span>{m.label}</span>
+              <b class="oc-num">{int(count)}</b>
+              <small>{isActive ? 'Showing below · clear' : 'Filter claims'}</small>
+            </a>
+          ) : (
+            <div class="oc-tile zero" style={`--key:${m.color}`}>
+              <span class="oc-name"><span class="swatch" aria-hidden="true"></span>{m.label}</span>
+              <b class="oc-num">0</b>
+              <small>None on this change</small>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+
+    {change.assessments.length > 0 && (
+      <section class="sec" aria-labelledby="h-assessments">
+        <div class="sec-h">
+          <h2 id="h-assessments">Assessments included</h2>
+          <span class="label">{int(change.assessments.length)} {change.assessments.length === 1 ? 'assessment' : 'assessments'}</span>
+        </div>
+        <ul class="assess-list">
+          {change.assessments.map((a) => <li set:html={inline(a)} />)}
+        </ul>
+      </section>
+    )}
+
+    {featured && featured.steps.length > 0 && (
+      <section class="sec" aria-labelledby="h-steps">
+        <div class="sec-h">
+          <h2 id="h-steps">How this assessment ran</h2>
+          <a href="/factory">Inside the factory ›</a>
+        </div>
+        <ol class="walk-steps">
+          {featured.steps.map((s) => (
+            <li>
+              <span class="label walk-phase">{s.phase}</span>
+              <h3>{s.title}</h3>
+              <span class="mono walk-detail">{s.detail}</span>
+              <p class="note">{s.body}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+    )}
+
+    <section class="sec" aria-labelledby="h-claims">
+      <div class="sec-h">
+        <h2 id="h-claims">
+          {activeOutcome
+            ? `${int(visibleClaims.length)} ${activeOutcome === 'open' ? (visibleClaims.length === 1 ? 'claim left open' : 'claims left open') : `${outcomeMeta[activeOutcome].label.toLowerCase()} ${visibleClaims.length === 1 ? 'claim' : 'claims'}`}`
+            : 'Claim statements'}
+        </h2>
+        {activeOutcome && (
+          <a href={href('/proofs', {}, { outcome: outcomeMeta[activeOutcome].filter })}>
+            All {outcomeMeta[activeOutcome].label.toLowerCase()} across board ›
+          </a>
+        )}
+      </div>
+
+      {activeOutcome && (
+        <p class="note">{outcomeMeta[activeOutcome].desc}</p>
+      )}
+
+      {hasFallbackTitles && (
+        <p class="note fallback-note">
+          Note: for historical example records without separate per-claim prose, the example title stands in for each recorded verdict below.
+        </p>
+      )}
+
+      {visibleClaims.length === 0 ? (
+        <p class="note">There are no matching claims for this change in the current snapshot.</p>
+      ) : (
+        <ol class="claim-list">
+          {visibleClaims.map((cl) => {
+            const m = outcomeMeta[cl.outcome];
+            return (
+              <li class="claim-item">
+                <div class="ci-head">
+                  <span class="ci-outcome" style={`--key:${m.color}`}>
+                    <span class="swatch" aria-hidden="true"></span>
+                    <strong>{m.label}</strong>
+                  </span>
+                  <span class="ci-id mono">{cl.id}</span>
+                  {cl.role && <span class="ci-pill">{cl.role}</span>}
+                  {cl.revisions && (cl.revisions.parent || cl.revisions.fix) && (
+                    <span class="ci-rev mono">
+                      rev {shortRev(cl.revisions.parent)}..{shortRev(cl.revisions.fix)}
+                    </span>
+                  )}
+                  {cl.fromTitle && <span class="ci-pill muted-pill">Example title</span>}
+                </div>
+                <p class="ci-stmt">{cl.statement}</p>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+
+    <aside class="provenance" aria-label="Snapshot provenance and navigation">
+      <div class="prov-meta">
+        <span class="label">Record provenance</span>
+        <p class="note">
+          Snapshot from {dayMonthYear(c.meta.asOf)} at {hhmm(c.meta.asOf)} UTC
+          {commitUrl && <> · commit <a href={commitUrl}><code>{sha!.slice(0, 7)}</code></a></>}
+          {change.path && <> · path <code>{change.path}</code></>}.
+        </p>
+      </div>
+      <div class="prov-links">
+        <a href={change.href} target="_blank" rel="noopener">View evidence on GitHub ›</a>
+        <a href={href('/proofs', {}, { project: change.project })}>More from {change.name} ›</a>
+        <a href="/proofs">Full proof board ›</a>
+      </div>
+    </aside>
+  </article>
+</Base>
+
+<style>
+  .story-page { display: flex; flex-direction: column; padding-top: 20px; }
+  .editorial-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--ink);
+  }
+  .crumb-row { display: flex; align-items: center; gap: 8px; }
+  .crumb-link { font-size: 14px; font-weight: 600; color: var(--accent); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+  .crumb-link:hover { text-decoration: underline; }
+  .sep { color: var(--rule-2); }
+
+  .story-hero {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding: 28px 0 30px;
+    border-bottom: 1px solid var(--ink);
+  }
+  .story-hero.with-diagram {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 44px;
+    align-items: center;
+  }
+  .story-lead { display: flex; flex-direction: column; gap: 14px; }
+  .story-kicker {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .syn-pill {
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border: 1px solid var(--rule-2);
+    border-radius: 999px;
+    color: var(--muted);
+    background: var(--wash);
+  }
+  .story-h1 {
+    font-family: var(--display);
+    font-size: clamp(1.85rem, 3.2vw, 2.65rem);
+    font-weight: 400;
+    line-height: 1.12;
+    letter-spacing: -0.035em;
+    color: var(--ink);
+    max-width: 28ch;
+  }
+  .story-h1.editorial {
+    font-size: clamp(2.4rem, 4.4vw, 3.8rem);
+    line-height: 1.05;
+    letter-spacing: -0.045em;
+  }
+  .story-question { font-size: 18px; font-weight: 600; color: var(--ink); line-height: 1.38; }
+  .story-copy { font-size: 16px; line-height: 1.62; color: var(--muted); max-width: 64ch; }
+  .story-copy p + p { margin-top: 10px; }
+  .story-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 6px; }
+  .link-inline { font-size: 14px; font-weight: 600; color: var(--accent); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; padding: 0 4px; }
+  .link-inline:hover { text-decoration: underline; }
+
+  .scope-box {
+    margin-top: 22px;
+    padding: 15px 18px;
+    background: var(--wash);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 6px 6px 0;
+  }
+  .scope-box b { font-size: 14px; color: var(--ink); }
+  .scope-box p { margin-top: 5px; font-size: 14px; line-height: 1.55; color: var(--muted); max-width: 78ch; }
+
+  .outcome-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border: 1px solid var(--rule);
+    border-radius: 7px;
+    overflow: hidden;
+  }
+  .oc-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 15px 16px;
+    border-left: 1px solid var(--rule);
+    text-decoration: none;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  .oc-tile:first-child { border-left: 0; }
+  a.oc-tile:hover, a.oc-tile.active { background: var(--hover); box-shadow: inset 0 -3px 0 var(--key); }
+  .oc-tile.zero { background: var(--wash); color: var(--muted); }
+  .oc-name { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; }
+  .oc-num { font-family: var(--display); font-size: 30px; font-weight: 400; line-height: 1.1; }
+  .oc-tile small { font-size: 12px; color: var(--muted); }
+
+  .assess-list { display: flex; flex-direction: column; gap: 8px; padding-left: 20px; list-style: disc; color: var(--ink-2); font-size: 15px; line-height: 1.55; }
+
+  .walk-steps {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .walk-steps li {
+    padding: 14px 16px;
+    border: 1px solid var(--rule);
+    border-radius: 7px;
+    background: var(--wash);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .walk-phase { color: var(--accent); }
+  .walk-steps h3 { font-family: var(--display); font-size: 19px; font-weight: 400; }
+  .walk-detail { font-size: 12px; color: var(--ink-2); }
+
+  .fallback-note { padding: 10px 14px; background: var(--wash); border-radius: 5px; }
+
+  .claim-list { display: flex; flex-direction: column; }
+  .claim-item { padding: 16px 0; border-bottom: 1px solid var(--rule); display: flex; flex-direction: column; gap: 7px; }
+  .ci-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .ci-outcome { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--ink); }
+  .ci-id { font-size: 12px; color: var(--muted); }
+  .ci-rev { font-size: 11.5px; color: var(--muted); }
+  .ci-pill { font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--wash); border: 1px solid var(--rule); color: var(--ink-2); }
+  .muted-pill { color: var(--muted); }
+  .ci-stmt { font-size: 15px; line-height: 1.6; color: var(--ink-2); max-width: 78ch; overflow-wrap: anywhere; }
+
+  .provenance {
+    margin-top: 36px;
+    padding-top: 18px;
+    border-top: 1px solid var(--ink);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 14px 28px;
+  }
+  .prov-meta { display: flex; flex-direction: column; gap: 4px; max-width: 60ch; }
+  .prov-links { display: flex; flex-wrap: wrap; gap: 14px 22px; }
+  .prov-links a { font-size: 14px; font-weight: 600; color: var(--accent); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+  .prov-links a:hover { text-decoration: underline; }
+
+  @media (max-width: 880px) {
+    .story-hero.with-diagram { grid-template-columns: 1fr; gap: 24px; }
+    .walk-steps { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 640px) {
+    .outcome-strip { grid-template-columns: 1fr 1fr; }
+    .oc-tile:nth-child(3) { border-left: 0; }
+    .oc-tile:nth-child(n + 3) { border-top: 1px solid var(--rule); }
+    .walk-steps { grid-template-columns: 1fr; }
+  }
+</style>

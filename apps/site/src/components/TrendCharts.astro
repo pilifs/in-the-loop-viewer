@@ -13,14 +13,14 @@ const charts = trends.series
 ---
 <div class:list={['charts', { large }]}>
   {charts.map(({ s, m }) => (
-    <figure class="chart">
+    <figure class="chart" id={s.key}>
       <div class="hd"><figcaption class="nm">{s.name}</figcaption><span class="tot">{totalFor(s.key, s.total)}</span></div>
       <span class="small">{totalFor(s.key, s.last7)} in the last 7 days</span>
       <div class="plot">
         <svg viewBox="0 0 260 64" preserveAspectRatio="none" role="img" aria-label={m.aria}>
-          <path d="M0 62.5 H260" stroke="#E5E7EB" stroke-width="1" vector-effect="non-scaling-stroke" />
-          <path d={m.bars} stroke="#D1D5DB" stroke-width="3.5" vector-effect="non-scaling-stroke" />
-          <path d={m.line} fill="none" stroke="#111827" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+          <path d="M0 62.5 H260" stroke="#CFD6CA" stroke-width="1" vector-effect="non-scaling-stroke" />
+          <path d={m.bars} stroke="#87B6A4" stroke-width="3.5" vector-effect="non-scaling-stroke" />
+          <path d={m.line} fill="none" stroke="#096853" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
         </svg>
         <span class="pk" style={`left:${m.peakLeft}`} data-shift={m.peakShift} aria-hidden="true">{m.peakLabel}</span>
       </div>
@@ -32,7 +32,7 @@ const charts = trends.series
   .large { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; margin-top: 18px; border-top: 1px solid var(--ink); }
   .large .chart { padding: 22px 0 20px; gap: 6px; }
   .large .nm { font-size: 16px; }
-  .large .tot { font-size: 34px; font-weight: 700; letter-spacing: -0.6px; }
+  .large .tot { font-family: var(--display); font-size: 34px; font-weight: 400; letter-spacing: -0.03em; }
   .large svg { height: 150px; }
   .large .pk { top: 50px; font-size: 11px; }
   .axis { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px; color: var(--muted); }

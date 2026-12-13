@@ -1,17 +1,21 @@
 ---
-/** Provenance: which commit and snapshot every figure on the page comes from. */
-import { dayTime } from '../lib/format.ts';
+/** Editorial provenance footer: snapshot timestamp, source commit SHA, and secondary links. */
+import { dayMonthYear, hhmm } from '../lib/format.ts';
 import type { Chrome } from '../lib/page.ts';
 interface Props { c: Chrome }
 const { c } = Astro.props;
 const sha = c.meta.source.sha;
 const commitUrl = sha ? `${c.meta.tenant.repository.replace(/\/$/, '')}/commit/${sha}` : null;
 ---
-<footer class="foot">
+<footer class="foot ftr">
   <div class="wrap">
     <span>
-      Figures from {commitUrl ? <a href={commitUrl}><code>{sha!.slice(0, 7)}</code></a> : 'the factory'} · as of {dayTime(c.meta.asOf)} UTC
+      Snapshot · {dayMonthYear(c.meta.asOf)}, {hhmm(c.meta.asOf)} UTC{commitUrl && <> · <a href={commitUrl}><code>{sha!.slice(0, 7)}</code></a></>}
     </span>
-    <span><a href="/about">About</a> · <a href={c.meta.tenant.repository}>Source</a></span>
+    <span class="foot-links">
+      <a href="/issues">Confirmed findings</a>
+      <a href="/about">About</a>
+      <a href={c.meta.tenant.repository}>GitHub</a>
+    </span>
   </div>
 </footer>

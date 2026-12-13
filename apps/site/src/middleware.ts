@@ -21,6 +21,8 @@ const SECURITY: Record<string, string> = {
 const CSP_EXTRA = "frame-ancestors 'none'";
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
+  const t0 = performance.now();
+  ctx.locals.timings = [];
   const url = new URL(ctx.request.url);
   const e = env as unknown as { ENVIRONMENT?: string; INGEST?: Fetcher };
   if (e.ENVIRONMENT === 'local' && e.INGEST && /^\/(ingest|admin)\//.test(url.pathname)) return e.INGEST.fetch(ctx.request);
@@ -50,5 +52,10 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   headers.set('cache-tag', tags.join(','));
   // Public pages carry no cookies, so the URL is the whole cache key.
   headers.delete('set-cookie');
+  const spans = [...(ctx.locals.timings ?? []), { name: 'total', dur: performance.now() - t0 }];
+  headers.set(
+    'server-timing',
+    spans.map((s) => `${s.name};dur=${s.dur.toFixed(1)}${s.desc ? `;desc="${s.desc}"` : ''}`).join(', '),
+  );
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 });

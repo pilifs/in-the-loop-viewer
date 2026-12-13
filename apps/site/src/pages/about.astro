@@ -7,7 +7,7 @@ import { POLICIES } from '../lib/cache.ts';
 import serif400 from '../fonts/ibm-plex-serif-latin-400-normal.woff2?url';
 import '../styles/serif.css';
 
-const c = await chrome(Astro.locals.tenant);
+const c = await chrome(Astro.locals.tenant, Astro.locals.timings);
 const title = c.t('about.title', 'About');
 const summary = c.t('about.summary');
 const body = c.t('about.body');
@@ -44,10 +44,10 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:about'];
 </Base>
 <style>
   .about { width: 100%; max-width: 720px; margin: 0 auto; padding: 48px 0 24px; display: flex; flex-direction: column; gap: 16px; }
-  h1 { font-size: 44px; font-weight: 700; line-height: 1.12; letter-spacing: -1px; }
+  h1 { font-family: var(--display); font-size: clamp(2.1rem, 3.8vw, 3rem); font-weight: 400; line-height: 1.1; letter-spacing: -0.04em; }
   .summary { font-family: var(--serif); font-size: 22px; line-height: 1.5; color: var(--ink-3); }
   .meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--ink); border-bottom: 1px solid var(--rule); padding: 12px 0; }
-  .about :global(h2) { margin-top: 18px; font-size: 24px; font-weight: 600; }
+  .about :global(h2) { margin-top: 18px; font-family: var(--display); font-size: 26px; font-weight: 400; }
   .about :global(h3) { margin-top: 8px; font-size: 19px; }
   .about :global(p), .about :global(ul) { font-family: var(--serif); font-size: 19px; line-height: 1.7; color: var(--ink-2); }
   .about :global(ul) { list-style: disc; padding-left: 24px; }

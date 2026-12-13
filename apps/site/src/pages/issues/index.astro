@@ -8,13 +8,13 @@ import { dayMonthYear } from '../../lib/format.ts';
 import { capital, splitValue } from '../../lib/issue.ts';
 import { POLICIES } from '../../lib/cache.ts';
 
-const d = await loadProofs(Astro.locals.tenant, 'issues', Astro.url);
+const d = await loadProofs(Astro.locals.tenant, 'issues', Astro.url, Astro.locals.timings);
 const list = d.rows.issues;
 Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:issues'];
 ---
 <Base c={d.c} section="issues" title="Open-source issues found" description={d.c.t('issues.intro')} og="issues">
-  <ProofsHeader d={d} view="issues" label={`FOUND BY ${d.c.meta.tenant.name.toUpperCase()} · CONFIRMED ONLY`} title="Open-source issues found" intro={d.c.t('issues.intro')} />
+  <ProofsHeader d={d} view="issues" label={`CONFIRMED FINDINGS · ${d.c.meta.tenant.name.toUpperCase()}`} title="Confirmed findings" intro={d.c.t('issues.intro')} />
   {list.length === 0 ? <Empty what="issues" clear="/issues" /> : (
     <ul class="issues">
       <li class="head desk-only" aria-hidden="true"><span>Project and PR</span><span>What changed</span><span>Before the PR</span><span>After the merge</span><span>Confirmed</span></li>
@@ -49,7 +49,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:issues'];
   .head, .row { display: grid; grid-template-columns: 170px minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 110px; gap: 20px; }
   .head { padding: 14px 0 10px; border-bottom: 1px solid var(--ink); font-size: 12px; color: var(--muted); }
   .row { align-items: baseline; padding: 18px 0; border-bottom: 1px solid var(--rule); text-decoration: none; color: var(--ink); }
-  .row:hover { background: #f9fafb; }
+  .row:hover { background: var(--hover); margin-inline: -8px; padding-inline: 8px; }
   .pr { font-family: var(--mono); font-size: 13px; }
   .what { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
   .what .t { font-size: 16px; font-weight: 600; line-height: 1.35; text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 4px; }

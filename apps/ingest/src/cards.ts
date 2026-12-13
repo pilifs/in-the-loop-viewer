@@ -16,6 +16,7 @@ import sans400 from '@loop/compiler/fonts/plex-sans-400.bin';
 import sans600 from '@loop/compiler/fonts/plex-sans-600.bin';
 import sans700 from '@loop/compiler/fonts/plex-sans-700.bin';
 import mono400 from '@loop/compiler/fonts/plex-mono-400.bin';
+import lora400 from '@loop/compiler/fonts/lora-400.bin';
 import { CARD_SIZE, renderCard, type Card, type CardRenderer } from '@loop/compiler/cards';
 
 let ready: Promise<CardRenderer> | null = null;
@@ -27,7 +28,7 @@ function renderer(): Promise<CardRenderer> {
       satori: satori as unknown as CardRenderer['satori'],
       png: (svg: string) => new Resvg(svg, { fitTo: { mode: 'width', value: CARD_SIZE.width } }).render().asPng(),
       // In CARD_FONTS order.
-      fonts: [sans400, sans600, sans700, mono400],
+      fonts: [sans400, sans600, sans700, mono400, lora400],
     };
   })();
   return ready;

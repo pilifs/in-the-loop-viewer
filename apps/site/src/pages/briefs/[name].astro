@@ -7,23 +7,21 @@ import { dayTime, int } from '../../lib/format.ts';
 import { POLICIES } from '../../lib/cache.ts';
 
 const name = Astro.params.name ?? '';
-const c = await chrome(Astro.locals.tenant);
+const c = await chrome(Astro.locals.tenant, Astro.locals.timings);
 const b = /^[a-z0-9][a-z0-9-]{0,120}$/.test(name) ? await maybeDoc(c.tenant, 'brief', `briefs/${name}`, c.snap) : null;
 if (!b) {
   Astro.locals.cache = POLICIES.page;
   return new Response(null, { status: 404 });
 }
-const running = c.live.now.run?.brief === b.name || c.live.now.agents.some((a) => a.run === b.name);
+const running = b.status.label === 'Running' || b.status.label === 'Has the turn';
 const caseDoc = `cases/${b.name}` in c.snap.documents;
 const stepOf = (m: (typeof b.cohort)[number]) => {
-  const live = m.run ? c.live.now.agents.find((a) => a.run === m.run)?.step : undefined;
-  if (live) return { text: live, cls: 'running' };
   if (m.stands === 'done') return { text: 'done', cls: 'done' };
   if (m.stands === 'set-aside') return { text: 'set aside', cls: 'aside' };
-  const next = Object.entries(m.steps).find(([, s]) => s === 'next');
-  if (next) return { text: `${next[0]} next`, cls: 'next' };
   const cur = Object.entries(m.steps).find(([, s]) => s === 'running');
   if (cur) return { text: cur[0], cls: 'running' };
+  const next = Object.entries(m.steps).find(([, s]) => s === 'next');
+  if (next) return { text: `${next[0]} next`, cls: 'next' };
   return { text: 'waiting', cls: 'waiting' };
 };
 const slotsT = b.cohort.filter((m) => /^T\d/.test(m.slot)).map((m) => m.slot);
@@ -79,7 +77,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, `brief:${b.name}`];
 </Base>
 <style>
   .back { padding: 20px 0 8px; font-size: 14px; align-self: flex-start; }
-  .big { margin: 8px 0 8px; font-size: 40px; font-weight: 700; letter-spacing: -1px; line-height: 1.12; max-width: 900px; }
+  .big { margin: 8px 0 8px; font-family: var(--display); font-size: clamp(1.9rem, 3.4vw, 2.75rem); font-weight: 400; letter-spacing: -0.035em; line-height: 1.12; max-width: 900px; }
   .by { font-size: 14px; color: var(--muted); }
   .mono { font-family: var(--mono); }
   .grid { display: flex; flex-wrap: wrap; gap: 0 56px; padding-top: 24px; margin-top: 20px; border-top: 1px solid var(--ink); }

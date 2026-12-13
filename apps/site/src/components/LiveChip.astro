@@ -1,13 +1,22 @@
 ---
-/** The header's live indicator: opens Live. The text ticks on the client; SSR renders a stable form. */
+/**
+ * Header status chip: renders an honest snapshot timestamp on SSR without claiming "LIVE" when live
+ * state has not been polled yet. <live-state> refreshes asynchronously after first paint.
+ */
 import type { Freshness } from '@loop/contract';
-interface Props { fresh: Freshness; asOf: string | null; poll: number }
-const { fresh, asOf, poll } = Astro.props;
-const text = fresh === 'live' ? 'LIVE' : fresh === 'reconnecting' ? 'RECONNECTING…' : fresh === 'paused' ? 'LIVE UPDATES PAUSED' : 'LIVE';
+import { dayMonth, hhmm } from '../lib/format.ts';
+interface Props { fresh: Freshness; asOf: string | null; snapshotAsOf?: string | null; poll: number; deferPoll?: boolean }
+const { fresh, asOf, snapshotAsOf, poll, deferPoll = false } = Astro.props;
+const ref = asOf ?? snapshotAsOf ?? null;
+const dayLabel = ref ? dayMonth(ref) : '';
+const timeLabel = ref ? `, ${hhmm(ref)} UTC` : '';
+const prefix = fresh === 'live' ? 'Live' : fresh === 'reconnecting' ? 'Reconnecting…' : fresh === 'paused' ? 'Paused' : 'Snapshot';
 ---
-<live-state poll={poll} asof={asOf ?? ''} fresh={fresh}>
+<live-state poll={poll} asof={fresh === 'unknown' ? '' : (asOf ?? '')} snapasof={snapshotAsOf ?? ''} fresh={fresh} defer={deferPoll ? 'true' : undefined}>
   <a class="chip-live" href="/live" data-fresh={fresh}>
-    <span class="dot"></span><span data-ago>{text}</span><span class="sr-only">: see what the factory is doing now</span>
+    <span class="dot" aria-hidden="true"></span>
+    <span data-ago>{prefix}{dayLabel && <> · {dayLabel}<span class="wide">{timeLabel}</span></>}</span>
+    <span class="sr-only">: view factory activity</span>
   </a>
 </live-state>
 <script>

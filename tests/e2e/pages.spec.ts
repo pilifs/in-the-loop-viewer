@@ -42,7 +42,7 @@ test('the live chip ticks and the state document answers', async ({ page, reques
   const doc = await state.json();
   expect(doc.v).toBe(1);
   await page.goto('/');
-  await expect(page.locator('.chip-live [data-ago]')).toHaveText(/LIVE|RECONNECTING|UPDATE|PAUSED/);
+  await expect(page.locator('.chip-live [data-ago]')).toHaveText(/live|reconnecting|update|paused|snapshot/i);
 });
 
 test('an unknown issue is a 404 page', async ({ page }) => {

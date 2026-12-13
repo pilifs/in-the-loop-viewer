@@ -1,6 +1,6 @@
 {
-  "snapshot": "s1-d30cc6fec36f9012",
-  "documents": 471,
+  "snapshot": "s1-d580a03ad862a397",
+  "documents": 473,
   "tokensIn": 27178214696,
   "tokensOut": 86697526,
   "commits": 5982,
@@ -10,6 +10,7 @@
   "projects": {
     "all": 103,
     "openSource": 96,
+    "pullRequests": 85,
     "synthetic": 7
   },
   "outcomes": {

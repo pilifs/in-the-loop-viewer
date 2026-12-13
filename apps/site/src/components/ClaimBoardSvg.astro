@@ -1,0 +1,102 @@
+---
+/**
+ * Compact SVG claim waffle matrix (1 square = 1 claim) using a single SVG grid mask and at most
+ * 3 <rect> polygons per outcome group (~10 SVG elements total, never 2,007 DOM nodes).
+ */
+import { int } from '../lib/format.ts';
+
+interface Props {
+  outcomes: Record<string, number>;
+  idPrefix?: string;
+}
+const { outcomes, idPrefix = 'cb' } = Astro.props;
+const order = [
+  { key: 'established', label: 'Established', color: 'var(--est)' },
+  { key: 'observed', label: 'Observed', color: 'var(--obs)' },
+  { key: 'refuted', label: 'Refuted', color: 'var(--ref)' },
+  { key: 'open', label: 'Left open', color: 'var(--open)' },
+] as const;
+
+const counts = order.map((o) => ({ ...o, count: Math.max(0, outcomes[o.key] ?? 0) }));
+const total = counts.reduce((s, o) => s + o.count, 0);
+
+// Pick a clean grid aspect ratio that keeps crisp, substantial squares for both All-time (2,007) and smaller periods.
+const rows = total > 800 ? 24 : total > 240 ? 14 : total > 60 ? 8 : Math.max(1, Math.min(6, total));
+const cols = total > 0 ? Math.ceil(total / rows) : 1;
+const pitch = 10;
+const sq = 7;
+const vbW = cols * pitch - (pitch - sq);
+const vbH = rows * pitch - (pitch - sq);
+
+interface Rect { x: number; y: number; w: number; h: number }
+function spanRects(start: number, count: number): Rect[] {
+  if (count <= 0) return [];
+  const end = start + count;
+  const c0 = Math.floor(start / rows);
+  const r0 = start % rows;
+  const c1 = Math.floor((end - 1) / rows);
+  const r1 = (end - 1) % rows;
+  const rects: Rect[] = [];
+  if (c0 === c1) {
+    rects.push({ x: c0 * pitch, y: r0 * pitch, w: pitch, h: (r1 - r0 + 1) * pitch });
+    return rects;
+  }
+  let midStart = c0;
+  if (r0 > 0) {
+    rects.push({ x: c0 * pitch, y: r0 * pitch, w: pitch, h: (rows - r0) * pitch });
+    midStart = c0 + 1;
+  }
+  const midEnd = r1 < rows - 1 ? c1 : c1 + 1;
+  if (midEnd > midStart) {
+    rects.push({ x: midStart * pitch, y: 0, w: (midEnd - midStart) * pitch, h: rows * pitch });
+  }
+  if (r1 < rows - 1) {
+    rects.push({ x: c1 * pitch, y: 0, w: pitch, h: (r1 + 1) * pitch });
+  }
+  return rects;
+}
+
+let cursor = 0;
+const groups = counts.map((o) => {
+  const rects = spanRects(cursor, o.count);
+  cursor += o.count;
+  return { ...o, rects };
+});
+
+const patId = `${idPrefix}-pat`;
+const maskId = `${idPrefix}-mask`;
+const ariaSummary = total > 0
+  ? `${int(total)} claims grouped by outcome: ${counts.map((c) => `${int(c.count)} ${c.label.toLowerCase()}`).join(', ')}. Each square represents one claim.`
+  : 'No claims examined in this period.';
+---
+{total > 0 && (
+  <svg
+    class="claim-matrix"
+    viewBox={`0 0 ${vbW} ${vbH}`}
+    role="img"
+    aria-label={ariaSummary}
+    data-rows={rows}
+    data-cols={cols}
+    data-counts={counts.map((c) => `${c.key}:${c.count}`).join(',')}
+  >
+    <defs>
+      <pattern id={patId} width={pitch} height={pitch} patternUnits="userSpaceOnUse">
+        <rect width={sq} height={sq} rx="1" fill="#ffffff" />
+      </pattern>
+      <mask id={maskId}>
+        <rect width={vbW} height={vbH} fill={`url(#${patId})`} />
+      </mask>
+    </defs>
+    <g mask={`url(#${maskId})`}>
+      {groups.map((g) => (
+        <g data-mark={g.key} fill={g.color}>
+          {g.rects.map((r) => <rect x={r.x} y={r.y} width={r.w} height={r.h} />)}
+        </g>
+      ))}
+    </g>
+  </svg>
+)}
+<style>
+  .claim-matrix { width: 100%; height: auto; display: block; margin-top: 16px; }
+  .claim-matrix [data-mark] { transition: opacity 140ms var(--ease); }
+</style>

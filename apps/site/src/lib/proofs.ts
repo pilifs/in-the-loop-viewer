@@ -1,16 +1,20 @@
-/** The loader shared by the three Proofs views. */
-import { doc } from './store.ts';
-import { chrome } from './page.ts';
+/** The loader shared by the three Proofs views (snapshot-only, parallel reads). */
+import { doc, snapshot } from './store.ts';
+import { chromeFromSnapshot, measure } from './page.ts';
 import { chips, filterIssues, filterProjects, filterReviews, readFilters, viewCounts, type View } from './filters.ts';
+import type { TimingSpan } from '../env.d.ts';
 
-export async function loadProofs(tenant: string, view: View, url: URL) {
-  const c = await chrome(tenant);
-  const [all, reviews, projects, regressions] = await Promise.all([
-    doc(tenant, 'proofs', 'proofs/all', c.snap),
-    doc(tenant, 'reviews', 'reviews', c.snap),
-    doc(tenant, 'projects', 'projects', c.snap),
-    doc(tenant, 'regressions', 'regressions', c.snap),
-  ]);
+export async function loadProofs(tenant: string, view: View, url: URL, timings?: TimingSpan[]) {
+  const snap = await measure(timings, 'snap', () => snapshot(tenant));
+  const [c, all, reviews, projects, regressions] = await measure(timings, 'docs', () =>
+    Promise.all([
+      chromeFromSnapshot(tenant, snap),
+      doc(tenant, 'proofs', 'proofs/all', snap),
+      doc(tenant, 'reviews', 'reviews', snap),
+      doc(tenant, 'projects', 'projects', snap),
+      doc(tenant, 'regressions', 'regressions', snap),
+    ]),
+  );
   const f = readFilters(url);
   const names = new Map(reviews.projects.map((p) => [p.key, p.name]));
   const projectName = (k: string) => names.get(k) ?? k;
@@ -26,7 +30,7 @@ export async function loadProofs(tenant: string, view: View, url: URL) {
     limit,
     rows: {
       proofs: filterReviews(reviews.rows, f, c.meta),
-      projects: filterProjects(projects.rows, f),
+      projects: filterProjects(projects.rows, f, reviews.rows, c.meta),
       issues: filterIssues(regressions.rows, f, c.meta),
     },
     counts: viewCounts(f, c.meta, reviews.rows, projects.rows, regressions.rows),

@@ -135,3 +135,8 @@ the compiler); only `tools/ad-hoc-pull` mentions the in-the-loop checkout; `hand
 edited from this repository. Its snapshot mode reproduces snapshot 0's `recordsSha256` at the same SHA,
 which is the strategy's first test for it. See its README for where it goes and what in-the-loop still
 owns.
+
+## License
+
+[Apache License 2.0](LICENSE). The snapshot data under `raw/in-the-loop/` comes from
+[in-the-loop](https://github.com/pilifs/in-the-loop), which is under the same license.

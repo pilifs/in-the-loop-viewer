@@ -2,6 +2,7 @@
   "name": "@loop/compiler",
   "version": "1.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "description": "Factory records \u2192 per-view documents. Pure: no I/O. Imports only @loop/contract.",
   "exports": {

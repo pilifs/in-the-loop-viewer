@@ -2,6 +2,7 @@
   "name": "@loop/ingest",
   "version": "1.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "description": "The write side: signed ingest for both lanes, FactoryRecords (ordering), the projection Workflow, and FactoryLive (the live tail).",
   "scripts": {

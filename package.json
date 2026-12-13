@@ -1,6 +1,7 @@
 {
   "name": "viewer-in-the-loop",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "description": "The factory viewer platform. in-the-loop is tenant one.",
   "workspaces": [

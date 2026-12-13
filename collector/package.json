@@ -2,6 +2,7 @@
   "name": "@loop/collector",
   "version": "1.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "description": "Runs beside a factory: sends the publisher's outbox (both lanes) to the ingest API, in order, resuming from the high-water mark.",
   "bin": { "loop-collect": "./collect.ts" },

@@ -25,7 +25,7 @@
   "env": {
     "dev": {
       "name": "viewer-ingest-dev",
-      "routes": [{ "pattern": "loop-dev-ingest.terminalvalue.net", "custom_domain": true }],
+      "workers_dev": true,
       "r2_buckets": [
         { "binding": "STATIC", "bucket_name": "loop-dev-static" },
         { "binding": "RAW", "bucket_name": "loop-dev-raw" }
@@ -41,6 +41,7 @@
     },
     "production": {
       "name": "viewer-ingest",
+      "workers_dev": false,
       "routes": [{ "pattern": "loop-ingest.terminalvalue.net", "custom_domain": true }],
       "r2_buckets": [
         { "binding": "STATIC", "bucket_name": "loop-static" },

@@ -26,16 +26,17 @@
   "env": {
     "dev": {
       "name": "viewer-site-dev",
-      "routes": [{ "pattern": "loop-dev.terminalvalue.net", "custom_domain": true }],
+      "workers_dev": true,
       "cache": { "enabled": true },
       "r2_buckets": [{ "binding": "STATIC", "bucket_name": "loop-dev-static" }],
       "durable_objects": {
         "bindings": [{ "name": "FACTORY_LIVE", "class_name": "FactoryLive", "script_name": "viewer-ingest-dev" }]
       },
-      "vars": { "DEFAULT_TENANT": "in-the-loop", "ENVIRONMENT": "dev", "STATIC_ORIGIN": "https://loop-dev-static.terminalvalue.net", "INDEXABLE": "false" }
+      "vars": { "DEFAULT_TENANT": "in-the-loop", "ENVIRONMENT": "dev", "STATIC_ORIGIN": "https://pub-46967e4e796b42d7bacb5d9271ba980f.r2.dev", "INDEXABLE": "false" }
     },
     "production": {
       "name": "viewer-site",
+      "workers_dev": false,
       "routes": [{ "pattern": "loop.terminalvalue.net", "custom_domain": true }],
       "cache": { "enabled": true },
       "r2_buckets": [{ "binding": "STATIC", "bucket_name": "loop-static" }],

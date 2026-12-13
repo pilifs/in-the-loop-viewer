@@ -30,7 +30,7 @@ jobs:
       - name: Copy is written (a release compile fails on any [bracketed placeholder])
         run: node tools/project-local.ts --strict
       - run: npm run -w @loop/site build
-        env: { STATIC_ORIGIN: https://loop-static.terminalvalue.net, LOOP_DEV_INGEST: '0' }
+        env: { CLOUDFLARE_ENV: production, STATIC_ORIGIN: https://loop-static.terminalvalue.net, LOOP_DEV_INGEST: '0' }
       - name: Browser tests (Chromium, WebKit, Firefox at 390 and 1280 px) with axe
         run: |
           npx playwright install --with-deps chromium webkit firefox
@@ -54,7 +54,7 @@ jobs:
       - run: npx wrangler deploy --env production
         working-directory: apps/ingest
       - run: npm run -w @loop/site build
-        env: { STATIC_ORIGIN: https://loop-static.terminalvalue.net, LOOP_DEV_INGEST: '0' }
+        env: { CLOUDFLARE_ENV: production, STATIC_ORIGIN: https://loop-static.terminalvalue.net, LOOP_DEV_INGEST: '0' }
       - run: |
           cd apps/site/dist/client
           find _astro -type f | while read -r f; do

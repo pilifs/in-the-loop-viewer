@@ -2,10 +2,10 @@
   "ci": {
     "collect": {
       "url": [
-        "https://loop-dev.terminalvalue.net/",
-        "https://loop-dev.terminalvalue.net/proofs",
-        "https://loop-dev.terminalvalue.net/live",
-        "https://loop-dev.terminalvalue.net/issues"
+        "https://viewer-site-dev.filips-4a1.workers.dev/",
+        "https://viewer-site-dev.filips-4a1.workers.dev/proofs",
+        "https://viewer-site-dev.filips-4a1.workers.dev/live",
+        "https://viewer-site-dev.filips-4a1.workers.dev/issues"
       ],
       "numberOfRuns": 3,
       "settings": {

@@ -7,7 +7,7 @@ import { env } from 'cloudflare:workers';
 
 const HOSTS: Record<string, string> = {
   'loop.terminalvalue.net': 'in-the-loop',
-  'loop-dev.terminalvalue.net': 'in-the-loop',
+  'viewer-site-dev.filips-4a1.workers.dev': 'in-the-loop',
 };
 
 export function resolveTenant(url: URL): string {

@@ -4,6 +4,7 @@
  * cached inline log text — <agent-log> streams rows from no-store /live/log/<stream>/<from>-<to>
  * and <live-workspace> updates the roster, idle → first-run transition, and ended selections live.
  */
+import { PENDING_BRIEF, queueAvailability, usageCoverage } from '@client/screens/coverage.ts';
 import Base from '../../layouts/Base.astro';
 import QueueHead from '../../components/queue/QueueHead.astro';
 import { loadLive } from '../../lib/livepage.ts';
@@ -22,7 +23,9 @@ const parent = caseDoc?.parent ?? null;
 const member = parent?.members.find((m) => m.run === caseDoc?.run);
 const doneSteps = (caseDoc?.steps ?? []).filter((s) => s.state === 'done' || s.state === 'skipped').length;
 const totalSteps = caseDoc?.steps.length ?? 0;
-const nextFamily = d.queue.waiting[0] ?? null;
+const health = queueAvailability(c.meta);
+const usage = usageCoverage(c.meta);
+const nextFamily = health.current ? d.queue.waiting[0] ?? null : null;
 const families = (d.queue.active ? 1 : 0) + d.queue.waiting.length;
 const briefs: Record<string, boolean> = {};
 if (d.queue.active && `briefs/${d.queue.active.id}` in c.snap.documents) briefs[d.queue.active.id] = true;
@@ -50,12 +53,13 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
       <span class="label" data-live-status>
         {c.live.asOf ? <>Nothing running · last activity <span data-asof-hhmm>{hhmm(c.live.asOf)}</span> UTC</> : <>Live status unavailable · snapshot <span data-snap-asof-hhmm>{hhmm(c.meta.asOf)}</span> UTC</>}
       </span>
-      <h1 class="title big">The factory is between briefs</h1>
-      <p class="lead">{c.t('live.idle')}</p>
+      <h1 class="title big">{c.live.asOf ? 'The factory is between briefs' : 'Live status unavailable'}</h1>
+      {c.live.asOf && <p class="lead">{c.t('live.idle')}</p>}
+      {health.notice && <p class="note">{health.notice}</p>}
       {nextFamily && (
-        <section class="sec">
+        <section class="sec" data-queue-until={health.until}>
           <div class="sec-h"><h2>Up next</h2><a href="/queue">Queue</a></div>
-          <a class="link-row" href={`briefs/${nextFamily.id}` in c.snap.documents ? `/briefs/${nextFamily.id}` : '/queue'}><span><b>{nextFamily.title?.replace(/^\d+\s·\s/, '') ?? nextFamily.id}</b><span class="label block">Next family · {nextFamily.why}</span></span><span class="ar">›</span></a>
+          <a class="link-row" href={`briefs/${nextFamily.id}` in c.snap.documents ? `/briefs/${nextFamily.id}` : '/queue'}><span><b>{nextFamily.title?.replace(/^\d+\s·\s/, '') ?? nextFamily.id}</b><span class="label block">{nextFamily.briefPending ? PENDING_BRIEF : `Next family · ${nextFamily.why ?? ''}`}</span></span><span class="ar">›</span></a>
           <a class="link-row" href="/queue"><span>{int(d.queue.startable)} briefs queued in {families} families</span><span class="ar">Queue ›</span></a>
         </section>
       )}
@@ -82,10 +86,11 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
         <section class="case" data-live-case>
           <span class="label">{caseDoc?.workflow ?? (idle ? 'Recorded stream' : 'Active run')}{member && parent ? ` · case ${member.slot} of ${parent.members.length}` : ''}</span>
           <span class="case-t" data-case-title>{now.run?.label ?? caseDoc?.title ?? displayRun ?? 'Between briefs'}</span>
-          {parent && <span class="small">In the family {`briefs/${parent.run}` in c.snap.documents ? <a href={`/briefs/${parent.run}`}>{parent.title}</a> : parent.title}</span>}
+          {caseDoc?.briefPending && <span class="small">{PENDING_BRIEF}</span>}
+          {parent && health.current && <span class="small" data-queue-until={health.until}>In the family {`briefs/${parent.run}` in c.snap.documents ? <a href={`/briefs/${parent.run}`}>{parent.title}</a> : parent.title}</span>}
         </section>
-        {totalSteps > 0 && (
-          <section class="steps-s">
+        {totalSteps > 0 && health.current && (
+          <section class="steps-s" data-queue-until={health.until}>
             <div class="row"><span class="label">Steps</span><span class="small"><strong>{doneSteps}</strong> of {totalSteps} done</span></div>
             <div class="bars7" aria-hidden="true">{caseDoc!.steps.map((s) => <span class={s.state}></span>)}</div>
             <span class="label lc">{caseDoc!.steps.map((s) => `${s.name}${s.state === 'done' ? ' ✓' : s.state === 'running' ? ' now' : s.state === 'next' ? ' next' : s.state === 'skipped' ? ' –' : ''}`).join(' · ')}</span>
@@ -110,9 +115,11 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
               {activeStream && <div><dt>Stream</dt><dd class="mono">{activeStream.slice(0, 12)}</dd></div>}
               {session && <div><dt>Session</dt><dd class="mono">{session.slice(0, 8)}</dd></div>}
               {sessionDoc?.started && <div><dt>{sessionDoc.ended ? 'Ran' : 'Since'}</dt><dd class="mono">{dayTime(sessionDoc.started)}{sessionDoc.ended ? `–${hhmm(sessionDoc.ended)}` : ''}</dd></div>}
-              {sessionDoc && <div><dt>Tokens in</dt><dd class="mono">{tokens(sessionDoc.tokensIn)}</dd></div>}
-              {sessionDoc && <div><dt>Tokens out</dt><dd class="mono">{tokens(sessionDoc.tokensOut)}</dd></div>}
-              {sessionDoc?.peakContextTokens && <div><dt>Peak context</dt><dd class="mono">{tokens(sessionDoc.peakContextTokens)} tokens</dd></div>}
+              {sessionDoc && usage.measured && <div><dt>Tokens in</dt><dd class="mono">{tokens(sessionDoc.tokensIn)}</dd></div>}
+              {sessionDoc && usage.measured && <div><dt>Tokens out</dt><dd class="mono">{tokens(sessionDoc.tokensOut)}</dd></div>}
+              {session && usage.notice && <div><dt>Usage</dt><dd class="mono">{usage.notice}</dd></div>}
+              {session && !sessionDoc && !usage.notice && <div><dt>Usage</dt><dd>Metrics pending</dd></div>}
+              {usage.measured && sessionDoc?.peakContextTokens != null && <div><dt>Peak context</dt><dd class="mono">{tokens(sessionDoc.peakContextTokens)} tokens</dd></div>}
               {sessionDoc && sessionDoc.models.length > 0 && <div><dt>Models</dt><dd class="mono">{sessionDoc.models.map(model).join(', ')}</dd></div>}
             </dl>
           </section>
@@ -193,8 +200,8 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
         )}
 
         {tab === 'family' && (
-          parent ? (
-            <div class="family">
+          !health.current ? <p class="note">{health.notice}</p> : parent ? (
+            <div class="family" data-queue-until={health.until}>
               <span class="label">Parent brief · {parent.since ? `active since ${dayTime(parent.since)} UTC` : ''}</span>
               <h2 class="fam-t">{parent.title}</h2>
               {parent.summary && <p class="note">{parent.summary}</p>}
@@ -206,9 +213,9 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
               </div>
             </div>
           ) : (
-            <live-fragment section="queue-head" hash="">
+            <div data-queue-until={health.until}><live-fragment section="queue-head" hash="">
               <QueueHead model={c.live.queueHead} briefs={briefs} />
-            </live-fragment>
+            </live-fragment></div>
           )
         )}
 

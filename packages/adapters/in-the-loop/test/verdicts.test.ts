@@ -153,3 +153,45 @@ describe('v2 adapter semantics', () => {
     expect(recs.changes).toEqual([]);
   });
 });
+
+describe('queue projection', () => {
+  const source = { seq: 1, sha: '1'.repeat(40), at: '2026-12-14T12:00:00Z' };
+  const entry = (name: string) => ({
+    name, state: 'queued', kind: null, done: [], runs: {}, settings: {}, added: null,
+    ended: null, family: null, member: null, brief: 'shared.md', deadLetter: false, flagged: null,
+  });
+  const doc = (name: string) => ({ name, path: 'shared.md', title: 'Title ' + name,
+    byline: null, lead: [], sections: [], cohort: [], words: 0 });
+  it('resolves by key before checking the exact path, preserving pending cases', () => {
+    for (const names of [['a','b'], ['b','a']]) {
+      const raw = new Map<string, Map<string, unknown>>();
+      raw.set('case', new Map([...names, 'missing', 'stale'].map((n) => [n, entry(n)])));
+      raw.set('brief', new Map([...names.map((n) => [n, doc(n)] as const), ['stale', { ...doc('stale'), path: 'old.md' }]]));
+      const data = adapter.toRecords(raw, {tenant, source});
+      expect(data.documents.map((d) => d.id)).toEqual(['a','b']);
+      expect(data.runs.map((r) => r.document)).toEqual(['a', 'b', null, null]);
+      expect(data.runs.map((r) => r.title)).toEqual(['Title a', 'Title b', 'missing', 'stale']);
+      expect(data.runs.filter((r) => r.briefPending)).toHaveLength(2);
+      expect(data.documents[0]!.url).toContain('/blob/' + source.sha + '/shared.md');
+    }
+  });
+
+  it('keeps archived history out of all active steps and actionable counts', () => {
+    const cases = Array.from({length: 14}, (_, i) => [String(i), {
+      ...entry(String(i)), state: 'archived', done: ['domain-start'], flagged: i ? 'earlier stop' : null,
+    }] as const);
+    const data = adapter.toRecords(new Map([['case',new Map(cases)]]), {tenant, source});
+    expect(data.runs).toHaveLength(14);
+    for (const r of data.runs) {
+      expect(r.state).toBe('archived');
+      expect(r.setAside).toBeNull();
+      expect(r.steps.every((s) => ['skipped','done','archived'].includes(s.state))).toBe(true);
+    }
+  });
+
+  it('rejects duplicate slot identities before object conversion loses one', () => {
+    const block = {page:'site', slot:'footer', text:'text', format:'text', origin:'stand-in'};
+    const raw = new Map([['site-copy', new Map([['first',block],['second',block]])]]);
+    expect(() => adapter.toRecords(raw, {tenant,source})).toThrow(/Duplicate copy/);
+  });
+});

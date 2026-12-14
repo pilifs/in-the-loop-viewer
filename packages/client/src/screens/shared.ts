@@ -3,6 +3,7 @@
  * in structure, classes, ARIA attributes, and canonical hrefs.
  */
 import type { BrowseChange, Period, PeriodWindow, QueueDoc, RecentDoc, TrendsDoc } from '@loop/contract';
+import { PENDING_BRIEF } from './coverage.ts';
 import { href } from '@loop/contract/canonical';
 import {
   chart,
@@ -270,15 +271,16 @@ export function renderQueueHead(active: QueueDoc['active'], running: Record<stri
   const short: Record<string, string> = { generate: 'gen', setup: 'setup', domain: 'domain', land: 'land' };
   const word: Record<string, string> = { done: 'done', running: 'running now', next: 'next', waiting: 'waiting', skipped: 'skipped' };
   const stateOf = (m: (typeof active.members)[number], step: (typeof names)[number]) => {
+    if (m.stands === 'archived') return m.steps[step];
     const live = m.run ? running[m.run] : undefined;
-    if (live === step) return 'running';
     if (m.stands === 'set-aside') return 'aside';
+    if (live === step) return 'running';
     return m.steps[step];
   };
   return `<div class="qhead">
     <div class="qh-top">
       <span class="label">${escHtml(active.id)} · ${active.order}</span>
-      ${briefs[active.id] ? `<a class="qh-title" href="/briefs/${escHtml(active.id)}">${escHtml(active.title ?? active.id)}</a>` : `<span class="qh-title">${escHtml(active.title ?? active.id)}</span>`}
+      ${!active.briefPending && briefs[active.id] ? `<a class="qh-title" href="/briefs/${escHtml(active.id)}">${escHtml(active.title ?? active.id)}</a>` : `<span class="qh-title">${escHtml(active.title ?? active.id)}</span>`}
       <span class="small">
         ${active.since ? `Since <time datetime="${escHtml(active.since)}">${dayTime(active.since)}</time>` : ''}
         ${active.members.length > 0 ? ` · ${int(active.members.length)} ${active.members.length === 1 ? 'case' : 'cases'}` : ''}
@@ -292,7 +294,7 @@ export function renderQueueHead(active: QueueDoc['active'], running: Record<stri
       <tbody>${active.members
         .map(
           (m) =>
-            `<tr><td class="slot">${escHtml(m.slot)}</td><th scope="row" class="mname">${m.url ? `<a href="${escHtml(m.url)}">${escHtml(m.label)}</a>` : escHtml(m.label)}</th>${names
+            `<tr><td class="slot">${escHtml(m.slot)}</td><th scope="row" class="mname">${m.url ? `<a href="${escHtml(m.url)}">${escHtml(m.label)}</a>` : escHtml(m.label)}${m.briefPending ? `<span class="small block">${PENDING_BRIEF}</span>` : ''}</th>${names
               .map((n) => {
                 const s = stateOf(m, n);
                 const wText = s === 'aside' ? 'set aside' : (word[s] ?? s);
@@ -306,7 +308,7 @@ export function renderQueueHead(active: QueueDoc['active'], running: Record<stri
       <span><span class="cell done"></span>done</span><span><span class="cell running"></span>running now</span><span><span class="cell waiting"></span>waiting</span><span><span class="cell aside"></span>set aside</span>
     </div>
     <div class="qlinks">
-      ${briefs[active.id] ? `<a href="/briefs/${escHtml(active.id)}">Read the brief</a>` : ''}
+      ${active.briefPending ? `<span>${PENDING_BRIEF}</span>` : briefs[active.id] ? `<a href="/briefs/${escHtml(active.id)}">Read the brief</a>` : ''}
       <a href="/live?tab=family">See the family on Live</a>
     </div>
   </div>`;

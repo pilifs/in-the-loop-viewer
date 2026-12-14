@@ -114,10 +114,16 @@ class LiveWorkspace extends HTMLElement {
     if (statusEl) {
       if (navigator.onLine === false) {
         statusEl.textContent = 'Offline · showing cached snapshot';
-      } else if (s.asOf) {
+      } else if (!s.asOf) {
+        statusEl.textContent = 'Live status unavailable';
+      } else {
         statusEl.innerHTML = `Nothing running · last activity <span data-asof-hhmm>${hhmm(s.asOf)}</span> UTC`;
       }
     }
+    const heading = this.querySelector<HTMLElement>('.idle h1');
+    if (heading) heading.textContent = s.asOf ? 'The factory is between briefs' : 'Live status unavailable';
+    const lead = this.querySelector<HTMLElement>('.idle .lead');
+    if (lead) lead.hidden = !s.asOf;
     const recentHost = this.querySelector<HTMLElement>('[data-recent-streams]');
     if (recentHost && ended.length > 0) {
       const listHtml = ended
@@ -230,11 +236,10 @@ class LiveWorkspace extends HTMLElement {
     this.dataset.selected = '';
     const statusText = s.asOf
       ? `Nothing running · last activity <span data-asof-hhmm>${hhmm(s.asOf)}</span> UTC`
-      : 'Nothing running right now';
+      : 'Live status unavailable';
     this.innerHTML = `<div class="idle">
       <span class="label" data-live-status>${statusText}</span>
-      <h1 class="title big">The factory is between briefs</h1>
-      <p class="lead">The factory picks up the next queued brief automatically.</p>
+      <h1 class="title big">${s.asOf ? 'The factory is between briefs' : 'Live status unavailable'}</h1>
       <section class="sec" data-recent-streams>
         <div class="sec-h"><h2>Most recent logs</h2></div>
         <p class="note">No logs are published yet.</p>

@@ -112,6 +112,12 @@ function stepStates(c: RawCase, settings: Record<string, string>): StepRecord[] 
     domain: done.has('domain-land') || finished ? 'done' : c.state === 'domain' || done.has('domain-start') ? 'running' : 'waiting',
     land: done.has('domain-land') || finished ? 'done' : c.state === 'land' ? 'running' : 'waiting',
   };
+  if (c.state === 'archived') {
+    return STEPS.map((name) => ({
+      name, state: state[name] === 'done' || state[name] === 'skipped' ? state[name] : 'archived',
+      agent: name === 'land' ? null : agents[name],
+    }));
+  }
   // The first waiting step after the last done one is next, when nothing runs.
   if (c.state !== 'done' && c.state !== 'removed' && !STEPS.some((s) => state[s] === 'running')) {
     const nxt = STEPS.find((s) => state[s] === 'waiting');
@@ -122,10 +128,11 @@ function stepStates(c: RawCase, settings: Record<string, string>): StepRecord[] 
 
 function runOf(c: RawCase, q: RawQueue | undefined, briefs: Map<string, RawBrief>): RunRecord {
   const settings = effectiveSettings(c, q);
-  const brief = c.brief ? [...briefs.values()].find((b) => b.path === c.brief) : briefs.get(c.name);
-  const setAside = c.deadLetter ? 'set aside after a failed step' : c.flagged && c.state !== 'done' ? c.flagged : null;
+  const named = briefs.get(c.name);
+  const brief = c.brief && named?.path !== c.brief ? undefined : named;
+  const setAside = c.state === 'archived' ? null : c.deadLetter ? 'set aside after a failed step' : c.flagged && c.state !== 'done' ? c.flagged : null;
   const state: RunRecord['state'] =
-    setAside ? 'set-aside' : c.state === 'done' ? 'done' : c.state === 'removed' ? 'removed' : c.state === 'queued' ? 'queued' : 'running';
+    c.state === 'archived' ? 'archived' : setAside ? 'set-aside' : c.state === 'done' ? 'done' : c.state === 'removed' ? 'removed' : c.state === 'queued' ? 'queued' : 'running';
   return {
     id: c.name,
     kind: c.kind,
@@ -138,6 +145,7 @@ function runOf(c: RawCase, q: RawQueue | undefined, briefs: Map<string, RawBrief
     ended: c.ended,
     member: c.member ? { parent: c.member.parent, position: c.member.position } : null,
     document: brief?.name ?? null,
+    ...(c.brief && !brief ? { briefPending: true } : {}),
     settings,
     setAside,
   };
@@ -153,6 +161,7 @@ function toRecords(
   const links = pinnedLinks(t, ctx.source.sha);
   const copy: Record<string, CopyBlock> = {};
   for (const c of all<RawSiteCopy>(raw, 'site-copy')) {
+    if (Object.hasOwn(copy, `${c.page}.${c.slot}`)) throw new Error('Duplicate copy slot');
     copy[`${c.page}.${c.slot}`] = { format: c.format, text: c.text, origin: c.origin, ...(c.draft ? { draft: true as const } : {}) };
   }
 
@@ -240,8 +249,14 @@ function toRecords(
   }
 
   const q = one<RawQueue>(raw, 'queue');
+  const cases = all<RawCase>(raw, 'case');
   const briefs = new Map(all<RawBrief>(raw, 'brief').map((b) => [b.name, b]));
-  const runs = all<RawCase>(raw, 'case').map((c) => runOf(c, q, briefs));
+  // A previous snapshot's row for the same name may survive an incomplete inventory.
+  // A changed path invalidates it for both direct navigation and derived views.
+  for (const c of cases) {
+    if (c.brief && briefs.get(c.name)?.path !== c.brief) briefs.delete(c.name);
+  }
+  const runs = cases.map((c) => runOf(c, q, briefs));
   const groups: GroupRecord[] = all<RawFamily>(raw, 'family').map((f) => groupOf(f, briefs, runs));
   const queue: QueueRecord = q
     ? {

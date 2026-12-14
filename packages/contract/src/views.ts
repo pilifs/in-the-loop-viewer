@@ -44,6 +44,7 @@ export interface MetaDoc extends Doc {
   drafts: string[];
   /** Per-record-type inventory coverage (v2), so unavailable domains stay visibly unknown. */
   coverage?: CoverageMap;
+  usageSessions?: { included: number; eligible: number | null };
 }
 
 export interface CopyDoc extends Doc {
@@ -206,11 +207,13 @@ export interface MemberRow {
   url: string | null;
   steps: Record<'generate' | 'setup' | 'domain' | 'land', StepState>;
   /** One word for where it stands: done, running now, waiting, set aside. */
-  stands: 'done' | 'running' | 'waiting' | 'set-aside';
+  stands: 'done' | 'running' | 'waiting' | 'set-aside' | 'archived';
+  briefPending?: boolean;
   note: string | null;
 }
 
 export interface QueueFamilyRow {
+  briefPending?: boolean;
   id: string;
   order: number;
   state: 'active' | 'parked' | 'ready' | 'done';
@@ -255,6 +258,7 @@ export interface AgentSettings {
 
 /** cases/<run>: a case's settings and family, for the Live page's tabs. */
 export interface CaseDoc extends Doc {
+  briefPending?: boolean;
   run: string;
   title: string;
   kind: string | null;

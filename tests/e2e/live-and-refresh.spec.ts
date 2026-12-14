@@ -450,3 +450,49 @@ test('open-tab atomic snapshot refresh updates dashboards in place and defers pr
   await expect(page.locator('#main')).toContainText('UPDATED ASSESSMENT CLAIM STATEMENT FOR PROOF PAGE');
   expect(await page.evaluate(() => (window as unknown as { __stayAlive?: boolean }).__stayAlive)).toBe(true);
 });
+
+test('reconnect jumps over a lost response window and a later retention boundary', async ({ page, context }) => {
+  const at = new Date().toISOString();
+  let firstSeq = 1;
+  let lastSeq = 1;
+  const ranges: string[] = [];
+  await page.route('**/live/state.json', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify(baseLiveState({
+      liveSeq: lastSeq, now: { label: 'Active', run: 'r', step: 'domain', agents: 1, idle: false },
+      streams: { [STREAM_A]: {
+        streamId: STREAM_A, session: 'shared', entry: 'r', phase: 'domain', running: true,
+        headless: false, model: null, client: null, effort: null, firstSeq, lastSeq, lastAt: at,
+        since: at, endedAt: null, dropped: 0,
+      } },
+    })),
+  }));
+  await page.route('**/live/log/' + STREAM_A + '/*', async route => {
+    const range = new URL(route.request().url()).pathname.split('/').at(-1)!;
+    ranges.push(range);
+    const [from, to] = range.split('-').map(Number);
+    const rows = [1, 507, 999].filter(n => n >= firstSeq && n <= lastSeq && n >= from! && n <= to!);
+    await route.fulfill({
+      status: 200, contentType: 'text/html',
+      headers: {
+        'x-loop-log-first': String(firstSeq), 'x-loop-log-last': String(lastSeq),
+        'x-loop-log-next': range === '2-251' ? '507' : '0', 'cache-control': 'no-store',
+      },
+      body: makeRowsHtml(rows.map(seq => ({ seq, at, text: 'Row ' + seq }))),
+    });
+  });
+  await page.goto('/live');
+  const log = page.locator('agent-log');
+  await expect(log).toHaveAttribute('last', '1', { timeout: 10000 });
+  await context.setOffline(true);
+  lastSeq = 507;
+  await context.setOffline(false);
+  await expect(log).toHaveAttribute('last', '507', { timeout: 10000 });
+  await expect(log.locator('[data-gap-from="2"]')).toContainText('505 events unavailable');
+  firstSeq = lastSeq = 999;
+  await expect(log).toHaveAttribute('last', '999', { timeout: 10000 });
+  await expect(log.locator('[data-gap-banner]')).toContainText('491 activity events dropped');
+  expect(ranges.filter(r => r === '2-251')).toHaveLength(1);
+  expect(ranges).toContain('507-507');
+  expect(ranges).toContain('999-999');
+  await expect(log.locator('[data-seq="999"]')).toHaveCount(1);
+});

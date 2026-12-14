@@ -96,7 +96,7 @@ describe('projection', () => {
     await expect(projectSnapshot({ state: input.state, tenant, adapter, source: { seq: 1, sha: null, at: input.manifest.source.at }, options: { strict: true } })).rejects.toBeInstanceOf(PlaceholderError);
   });
 
-  it('fails a strict compile on a draft too, until the draft mark is removed', async () => {
+  it('rejects drafts and still requires complete copy when a draft flag is cleared', async () => {
     const copy = new Map<string, unknown>([['cards.kicker', { page: 'cards', slot: 'kicker', format: 'text', text: 'Fine wording', origin: 'stand-in', draft: true }]]);
     const state = new Map([...input.state].filter(([type]) => type !== 'site-copy'));
     state.set('site-copy', copy);
@@ -106,7 +106,7 @@ describe('projection', () => {
     expect((err as PlaceholderError).drafts).toEqual(['cards.kicker']);
     expect((err as PlaceholderError).placeholders).toEqual([]);
     state.set('site-copy', new Map([['cards.kicker', { page: 'cards', slot: 'kicker', format: 'text', text: 'Fine wording', origin: 'stand-in' }]]));
-    await expect(run(state)).resolves.toBeTruthy();
+    await expect(run(state)).rejects.toThrow(/Missing required copy/);
   });
 
   it('matches the golden figures', () => {

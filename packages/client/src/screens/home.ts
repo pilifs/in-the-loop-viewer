@@ -1,3 +1,4 @@
+import { queueAvailability, usageCoverage } from './coverage.ts';
 /**
  * Home screen renderer (/, /?period=day|week|month) from ViewerIndex.
  * Exact parity with apps/site/src/pages/index.astro for all four period windows.
@@ -13,6 +14,9 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
   const { period } = route;
   const doc = idx.doc;
   const meta = doc.meta;
+  const health = queueAvailability(meta);
+  const usage = usageCoverage(meta);
+  const until = health.current && health.until ? ` data-queue-until="${health.until}"` : '';
   const sum = doc.summaries[period];
   const proofs = doc.proofs[period];
   const home = doc.home;
@@ -227,7 +231,8 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
             <b class="f-num">${int(sum.commits)}</b>
             <small>${int(commits7)} in the last week</small>
           </a>
-          <a class="f-tile tile-interactive" href="${escHtml(modelsHref)}" data-peek="true"
+          ${usage.notice ? `<p class="note">${escHtml(usage.notice)}</p>` : ''}
+          ${usage.measured ? `<a class="f-tile tile-interactive" href="${escHtml(modelsHref)}" data-peek="true"
             data-hint-title="${escHtml(`${int(sum.modelCalls)} model calls`)}"
             data-hint-body="Agents use models to build the verifier, plan checks, and interpret evidence."
             data-peek-cta="Explore model usage">
@@ -242,21 +247,21 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
             <span class="m-label">${iconSvg('code', 15)}<span>Input tokens</span></span>
             <b class="f-num">${escHtml(compact(sum.tokensIn))}</b>
             <small>${pct(sum.cacheHitRatio)} cache hits</small>
-          </a>
-          <a class="f-tile tile-interactive" href="/queue" data-peek="true"
+          </a>` : ''}
+          ${health.current ? `<a class="f-tile tile-interactive" href="/queue"${until} data-peek="true"
             data-hint-title="${escHtml(`${int(queue.startable)} briefs queued`)}"
             data-hint-body="${escHtml(`Recorded in snapshot on ${dayMonthYear(queue.asOf)} at ${hhmm(queue.asOf)} UTC.`)}"
             data-peek-cta="Open queue">
             <span class="m-label">${iconSvg('queue', 15)}<span>Queued briefs</span></span>
             <b class="f-num">${int(queue.startable)}</b>
             <small>At snapshot (${escHtml(dayMonth(queue.asOf))})</small>
-          </a>
+          </a>` : `<a class="f-tile" href="/queue">${health.notice}</a>`}
         </div>
 
         <a class="live-strip" href="/live">
           <span class="ls-left">
             <span class="label ls-kicker"><span class="dot" aria-hidden="true"></span><span>Factory activity · ${escHtml(dayMonth(meta.asOf))}, ${hhmm(meta.asOf)} UTC</span></span>
-            <span class="ls-title">${escHtml(queue.active ? (queue.active.title ?? queue.active.id).replace(/^\d+\s·\s/, '') : 'Idle between briefs')}</span>
+            <span class="ls-title"${until}>${escHtml(health.notice || (queue.active ? (queue.active.title ?? queue.active.id).replace(/^\d+\s·\s/, '') : 'Idle between briefs'))}</span>
           </span>
           <span class="ls-go">View live ›</span>
         </a>

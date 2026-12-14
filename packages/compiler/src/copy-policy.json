@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "origins": [
+    "llm-dlc/site/copy.json"
+  ],
+  "required": {
+    "site.tagline": "text",
+    "site.footer": "text",
+    "home.intro": "text",
+    "home.featured": "json",
+    "verdicts.established": "text",
+    "verdicts.refuted": "text",
+    "verdicts.open": "text",
+    "verdicts.observed": "text",
+    "verdicts.established.short": "text",
+    "verdicts.observed.short": "text",
+    "verdicts.refuted.short": "text",
+    "verdicts.open.short": "text",
+    "proofs.intro": "text",
+    "proofs.synthetic-note": "text",
+    "proofs.footnote": "text",
+    "projects.intro": "text",
+    "projects.pick-note": "text",
+    "projects.footnote": "text",
+    "issues.intro": "text",
+    "factory.intro": "text",
+    "factory.analyze": "text",
+    "factory.settings-intro": "text",
+    "trends.intro": "text",
+    "queue.intro": "text",
+    "live.idle": "text",
+    "about.title": "text",
+    "about.summary": "text",
+    "about.byline": "text",
+    "about.date": "text",
+    "about.body": "markdown",
+    "prompts.list": "json",
+    "factory.rules.families": "text",
+    "factory.rules.dispatcher": "text",
+    "cards.kicker": "text",
+    "cards.home-title": "text",
+    "cards.home-sub": "text",
+    "cards.proofs-sub": "text",
+    "cards.factory-sub": "text"
+  },
+  "optional": {
+    "issues.RC-06f827b619.title": "text",
+    "issues.RC-06f827b619.before": "text",
+    "issues.RC-06f827b619.after": "text",
+    "issues.RC-06f827b619.note": "text",
+    "issues.RC-f422f19834.title": "text",
+    "issues.RC-f422f19834.before": "text",
+    "issues.RC-f422f19834.after": "text",
+    "issues.RC-f422f19834.note": "text"
+  },
+  "derived": [
+    "prs",
+    "projects",
+    "models"
+  ],
+  "featuredFields": [
+    "changeId",
+    "headline",
+    "question",
+    "summary",
+    "scopeTitle",
+    "scopeBody"
+  ],
+  "stepFields": [
+    "phase",
+    "title",
+    "detail",
+    "body"
+  ],
+  "promptFields": [
+    "title",
+    "text"
+  ]
+}

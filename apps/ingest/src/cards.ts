@@ -41,8 +41,16 @@ export async function renderMissingCards(bucket: R2Bucket, cards: Array<{ hash: 
     const key = `og/${hash}.png`;
     if (await bucket.head(key)) continue;
     const png = await renderCard(card, await renderer());
-    await bucket.put(key, png, { httpMetadata: { contentType: 'image/png', cacheControl: 'public, max-age=31536000, immutable' } });
-    written += 1;
+    const result = await bucket.put(key, png, {
+      onlyIf: { etagDoesNotMatch: '*' },
+      httpMetadata: { contentType: 'image/png', cacheControl: 'public, max-age=31536000, immutable' },
+    });
+    if (result === null) {
+      const existing = await bucket.get(key);
+      if (!existing) throw new Error('concurrent card disappeared');
+      const other = new Uint8Array(await existing.arrayBuffer());
+      if (other.length !== png.length || !png.every((b, i) => b === other[i])) throw new Error('immutable card conflict');
+    } else written += 1;
   }
   return written;
 }

@@ -25,6 +25,8 @@ interface ParsedRange {
   resumeCutoff: string | null;
   serverFirst: number;
   serverLast: number;
+  nextSeq: number;
+  previousSeq: number;
   dropped: number;
   html: string;
 }
@@ -46,6 +48,7 @@ class AgentLog extends HTMLElement {
   private pendingTarget = 0;
   private resumeCutoff: string | null = null;
   private paused = false;
+  private epoch: string | null | undefined;
 
   private get streamKey(): string {
     return this.getAttribute('stream') || this.getAttribute('session') || '';
@@ -114,6 +117,7 @@ class AgentLog extends HTMLElement {
 
   private resolveStream(s: LiveStateDoc, key: string): LiveStreamSummary | null {
     if (s.streams?.[key]) return s.streams[key]!;
+    if (s.epoch) return null;
     if (s.streams) {
       for (const info of Object.values(s.streams)) {
         if (info.streamId === key || info.streamId.startsWith(key) || info.session === key) return info;
@@ -147,12 +151,17 @@ class AgentLog extends HTMLElement {
     const key = this.streamKey;
     if (!key) return;
 
+    if (this.epoch !== undefined && this.epoch !== s.epoch) {
+      this.enterPausedState(); // never combine display positions across epochs
+    }
+    this.epoch = s.epoch;
     const info = this.resolveStream(s, key);
     this.updateTail(Boolean(info?.running), info?.lastAt ?? s.asOf, navigator.onLine === false);
 
     // Enforce resume cutoff before processing any rows.
     const nextCutoff = s.resumeCutoff ?? null;
     if (nextCutoff && (!this.resumeCutoff || nextCutoff > this.resumeCutoff)) {
+      this.cancelInflight();
       this.resumeCutoff = nextCutoff;
       this.setAttribute('resume-cutoff', nextCutoff);
       this.prunePreCutoffRows(nextCutoff);
@@ -171,7 +180,12 @@ class AgentLog extends HTMLElement {
     }
 
     if (!info) return;
-    if (info.firstSeq > 0) this.setAttribute('min', String(info.firstSeq));
+    if (info.firstSeq > 0) {
+      this.setAttribute('min', String(info.firstSeq));
+      if (this.num('last') && this.num('last') + 1 < info.firstSeq) {
+        this.updateGapBanner(Math.max(info.dropped, info.firstSeq - this.num('last') - 1));
+      }
+    }
     if (info.dropped > 0) {
       this.setAttribute('dropped', String(info.dropped));
       this.updateGapBanner(info.dropped);
@@ -287,13 +301,17 @@ class AgentLog extends HTMLElement {
         headers: { accept: 'text/html' },
       });
       if (!r.ok) return null;
+      const epoch = r.headers.get('x-loop-log-epoch');
+      if (epoch && this.epoch && epoch !== this.epoch) return null;
+      const nextSeq = Number(r.headers.get('x-loop-log-next'));
+      const previousSeq = Number(r.headers.get('x-loop-log-previous'));
       const paused = r.headers.get('x-loop-log-paused') === '1';
       const resumeCutoff = r.headers.get('x-loop-resume-cutoff') || null;
       const serverFirst = Number(r.headers.get('x-loop-log-first') || '0') || 0;
       const serverLast = Number(r.headers.get('x-loop-log-last') || '0') || 0;
       const dropped = Number(r.headers.get('x-loop-log-dropped') || '0') || 0;
       const html = await r.text();
-      return { paused, resumeCutoff, serverFirst, serverLast, dropped, html };
+      return { paused, resumeCutoff, serverFirst, serverLast, dropped, html, nextSeq, previousSeq };
     } catch {
       return null;
     }
@@ -417,7 +435,7 @@ class AgentLog extends HTMLElement {
 
     try {
       const currentLast = this.num('last');
-      let from = currentLast === 0 ? Math.max(minSeq || 1, newLast - INITIAL_WINDOW + 1) : currentLast + 1;
+      let from = Math.max(minSeq || 1, currentLast === 0 ? newLast - INITIAL_WINDOW + 1 : currentLast + 1);
       let target = newLast;
 
       while (from <= target) {
@@ -434,6 +452,10 @@ class AgentLog extends HTMLElement {
         if (this.resumeCutoff && (!res.resumeCutoff || res.resumeCutoff < this.resumeCutoff)) {
           break;
         }
+        if (res.resumeCutoff && res.resumeCutoff !== this.resumeCutoff) {
+          this.resumeCutoff = res.resumeCutoff;
+          this.prunePreCutoffRows(res.resumeCutoff);
+        }
         if (res.serverFirst > 0) this.setAttribute('min', String(res.serverFirst));
         if (res.dropped > 0) {
           this.setAttribute('dropped', String(res.dropped));
@@ -442,12 +464,20 @@ class AgentLog extends HTMLElement {
 
         const prevLast = this.num('last');
         const parsed = this.sanitizeRangeHtml(res.html, {
-          minExclusive: prevLast > 0 ? prevLast : undefined,
+          minExclusive: Math.max(from - 1, prevLast),
+          maxExclusive: to + 1,
           cutoff: this.resumeCutoff,
         });
 
         // CRITICAL: Never advance `last` past an empty response!
         if (parsed.count === 0) {
+          // Jump across a fully missing range only when the server supplies
+          // a strictly later retained position. Keep last at the rendered row.
+          const next = res.nextSeq || res.serverFirst;
+          if (Number.isSafeInteger(next) && next > to && next <= target) {
+            from = next;
+            continue;
+          }
           break;
         }
 
@@ -507,8 +537,8 @@ class AgentLog extends HTMLElement {
     const first = this.num('first');
     const min = this.num('min');
     if (first <= min || first <= 1) return button.remove();
-    const from = Math.max(min || 1, first - 200);
-    const to = first - 1;
+    const to = Math.min(first - 1, Number(button.dataset.previous) || first - 1);
+    const from = Math.max(min || 1, to - 199);
     const gen = ++this.fetchGen;
     this.abort?.abort();
     const ac = new AbortController();
@@ -523,14 +553,23 @@ class AgentLog extends HTMLElement {
     }
     if (this.resumeCutoff && (!res.resumeCutoff || res.resumeCutoff < this.resumeCutoff)) return;
 
-    const parsed = this.sanitizeRangeHtml(res.html, { maxExclusive: first, cutoff: this.resumeCutoff });
+    if (res.resumeCutoff && res.resumeCutoff !== this.resumeCutoff) {
+      this.prunePreCutoffRows(res.resumeCutoff);
+      this.resumeCutoff = res.resumeCutoff;
+    }
+    const parsed = this.sanitizeRangeHtml(res.html, { maxExclusive: to + 1, minExclusive: from - 1, cutoff: this.resumeCutoff });
     if (parsed.count === 0) {
-      if (from <= (res.serverFirst || min)) button.remove();
+      if (res.previousSeq > 0 && res.previousSeq < from) {
+        button.dataset.previous = String(res.previousSeq);
+        button.textContent = 'Gap in retained log. Load earlier events';
+      } else if (from <= (res.serverFirst || min)) button.remove();
       return;
     }
     const rows = this.ensureRowsContainer();
     const s = this.scroller;
     if (!rows || !s) return;
+    delete button.dataset.previous;
+    button.textContent = 'Load earlier events';
     const before = s.scrollHeight;
     rows.prepend(parsed.fragment);
     s.scrollTop += s.scrollHeight - before;

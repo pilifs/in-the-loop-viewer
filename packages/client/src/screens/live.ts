@@ -9,6 +9,7 @@ import { dayTime, escHtml, hhmm, int } from '@loop/contract/format';
 import type { LiveStreamSummary } from '@loop/contract/live';
 import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
 import { store } from '../store.ts';
+import { PENDING_BRIEF, queueAvailability, usageCoverage } from './coverage.ts';
 import { renderQueueHead } from './shared.ts';
 import type { ScreenResult } from './types.ts';
 
@@ -32,7 +33,10 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
   if (tab !== 'log') params.tab = tab;
   if (ioOnly) params.show = 'io';
 
-  const nextFamily = queue.waiting[0] ?? null;
+  const health = queueAvailability(doc.meta);
+  const usage = usageCoverage(doc.meta);
+  const until = health.current && health.until ? ` data-queue-until="${health.until}"` : '';
+  const nextFamily = health.current ? queue.waiting[0] ?? null : null;
   const families = (queue.active ? 1 : 0) + queue.waiting.length;
   const briefs: Record<string, boolean> = {};
   if (queue.active && idx.briefsByName.has(queue.active.id)) briefs[queue.active.id] = true;
@@ -51,14 +55,14 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
     selectedStream =
       streamList.find((s) => s.streamId === want || s.streamId.startsWith(want)) ??
       streamList.find((s) => s.phase === want && s.running) ??
-      streamList.find((s) => s.session && s.session.startsWith(want)) ??
+      streamList.find((s) => !liveState?.epoch && s.session && s.session.startsWith(want)) ??
       null;
   }
   if (!selectedStream && !want) {
     selectedStream = runningStreams.find((s) => !s.headless) ?? runningStreams[0] ?? null;
   }
 
-  const fallbackSession =
+  const fallbackSession = liveState?.epoch ? null :
     !selectedStream && want
       ? (recentSessions.find((s) => s.id.startsWith(want))?.id ?? want)
       : (!selectedStream ? recentSessions[0]?.id ?? null : null);
@@ -121,14 +125,15 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
     ? `<live-workspace class="pg-live" data-tab="${tab}" data-show="${ioOnly ? 'io' : 'all'}" data-selected="" data-explicit="0" data-mode="idle">
         <div class="idle">
           <span class="label" data-live-status>${statusLine}</span>
-          <h1 class="title big">The factory is between briefs</h1>
-          <p class="lead">${escHtml(idx.t('live.idle'))}</p>
+          <h1 class="title big">${asOf ? 'The factory is between briefs' : 'Live status unavailable'}</h1>
+          ${asOf ? `<p class="lead">${escHtml(idx.t('live.idle'))}</p>` : ''}
+          ${health.notice ? `<p class="note">${health.notice}</p>` : ''}
           ${
             nextFamily
-              ? `<section class="sec">
+              ? `<section class="sec"${until}>
                   <div class="sec-h"><h2>Up next</h2><a href="/queue">Queue</a></div>
                   <a class="link-row" href="${idx.briefsByName.has(nextFamily.id) ? `/briefs/${escHtml(nextFamily.id)}` : '/queue'}">
-                    <span><b>${escHtml(nextFamily.title?.replace(/^\d+\s·\s/, '') ?? nextFamily.id)}</b><span class="label block">Next family · ${escHtml(nextFamily.why ?? '')}</span></span>
+                    <span><b>${escHtml(nextFamily.title?.replace(/^\d+\s·\s/, '') ?? nextFamily.id)}</b><span class="label block">${nextFamily.briefPending ? PENDING_BRIEF : `Next family · ${escHtml(nextFamily.why ?? '')}`}</span></span>
                     <span class="ar">›</span>
                   </a>
                   <a class="link-row" href="/queue"><span>${int(queue.startable)} briefs queued in ${families} families</span><span class="ar">Queue ›</span></a>
@@ -166,7 +171,8 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
             <section class="case" data-live-case>
               <span class="label">${idle ? 'Recorded stream' : 'Active run'}</span>
               <span class="case-t" data-case-title>${escHtml(liveState?.now.label ?? activeRun ?? queue.active?.title?.replace(/^\d+\s·\s/, '') ?? 'Between briefs')}</span>
-              ${queue.active && briefs[queue.active.id] ? `<span class="small">In the family <a href="/briefs/${escHtml(queue.active.id)}">${escHtml(queue.active.title ?? queue.active.id)}</a></span>` : ''}
+              ${health.current && queue.active?.briefPending ? `<span class="small"${until}>${PENDING_BRIEF}</span>` : ''}
+              ${health.current && queue.active && briefs[queue.active.id] ? `<span class="small"${until}>In the family <a href="/briefs/${escHtml(queue.active.id)}">${escHtml(queue.active.title ?? queue.active.id)}</a></span>` : ''}
             </section>
             <section data-agents-section>
               <div class="row"><span class="label">Agents</span></div>
@@ -188,6 +194,7 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
                     <dl class="facts small-facts">
                       ${activeRun ? `<div><dt>Case</dt><dd class="mono">${escHtml(activeRun)}</dd></div>` : ''}
                       ${activeStreamId ? `<div><dt>Stream</dt><dd class="mono">${escHtml(activeStreamId.slice(0, 12))}</dd></div>` : ''}
+                      ${activeSessionId && usage.notice ? `<div><dt>Usage</dt><dd class="mono">${escHtml(usage.notice)}</dd></div>` : ''}
                       ${activeSessionId ? `<div><dt>Session</dt><dd class="mono">${escHtml(activeSessionId.slice(0, 8))}</dd></div>` : ''}
                     </dl>
                   </section>`
@@ -287,7 +294,7 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
 
             ${
               tab === 'family'
-                ? `<live-fragment section="queue-head" hash="">${renderQueueHead(queue.active, {}, briefs)}</live-fragment>`
+                ? health.current ? `<div${until}><live-fragment section="queue-head" hash="">${renderQueueHead(queue.active, {}, briefs)}</live-fragment></div>` : `<p class="note">${health.notice}</p>`
                 : ''
             }
 

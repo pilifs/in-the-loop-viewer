@@ -243,7 +243,7 @@
   .qlegend .cell { width: 14px; height: 10px; margin-right: 6px; }
   .cell.done { background: var(--ink); border-color: var(--ink); }
   .cell.running { background: var(--accent); border-color: var(--accent); }
-  .cell.skipped { background: var(--wash); border-color: var(--wash); }
+  .cell.archived, .cell.skipped { background: var(--wash); border-color: var(--wash); }
   .cell.aside { background: repeating-linear-gradient(135deg, var(--paper) 0 3px, var(--rule-2) 3px 4px); }
   .qlegend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 8px; }
   .qlegend > span { display: flex; align-items: center; }

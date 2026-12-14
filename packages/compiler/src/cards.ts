@@ -167,7 +167,9 @@ export function buildCards(docs: Docs): Map<string, Card> {
     alt: `${issues.length} confirmed findings in open-source pull requests, in ${projects.join(', ')}.`,
   });
 
-  out.set('factory', {
+  const usageComplete = !meta.coverage || (meta.coverage.session === 'complete' && meta.coverage['usage-day'] === 'complete');
+  const queueComplete = !meta.coverage || (meta.coverage.queue === 'complete' && meta.coverage.family === 'complete' && meta.coverage.case === 'complete');
+  out.set('factory', usageComplete ? {
     kicker: `THE FACTORY · SINCE ${longDay(meta.started).toUpperCase()}`,
     title: `${int(sum.jobs)} jobs, ${compact(sum.modelCalls)} model calls, ${int(sum.commits)} commits`,
     sub: t.factorySub ? fill(t.factorySub, vars) : undefined,
@@ -181,9 +183,14 @@ export function buildCards(docs: Docs): Map<string, Card> {
     tagline,
     cta: 'inside the factory',
     alt: `${brand} since ${longDay(meta.started)}: ${int(sum.jobs)} jobs, ${compact(sum.modelCalls)} model calls, ${int(sum.commits)} commits.`,
+  } : {
+    kicker: `FACTORY · SNAPSHOT ${snapshotDay.toUpperCase()}`,
+    title: 'Inside the proof factory',
+    sub: 'Model usage is incomplete for this snapshot.',
+    brand, tagline, cta: 'inside the factory', alt: 'Factory snapshot with incomplete model usage.',
   });
 
-  const a = queue?.active ?? null;
+  const a = queueComplete ? queue?.active ?? null : null;
   const asOfDay = longDay((queue?.asOf ?? meta.asOf).slice(0, 10)).toUpperCase();
   const asOfTime = (queue?.asOf ?? meta.asOf).slice(11, 16);
   const member = a?.members.find((m) => m.stands === 'running') ?? a?.members[0];
@@ -192,7 +199,7 @@ export function buildCards(docs: Docs): Map<string, Card> {
   const unordered = (title: string) => title.replace(/^\d+ · /, '');
   const agents = a?.entries.running ?? 0;
   const family = a ? (a.title ?? a.id) : '';
-  out.set('live', {
+  out.set('live', queueComplete ? {
     kicker: `FACTORY ACTIVITY · SNAPSHOT ${asOfDay}, ${asOfTime} UTC`,
     title: a ? (running ? `Snapshot: the ${running} step on ${unordered(member?.label ?? family)}` : `Snapshot: ${unordered(family)}`) : 'Idle between briefs',
     sub: a ? [family !== member?.label ? unordered(family) : null, a.agent, `${agents} ${agents === 1 ? 'agent' : 'agents'} recorded`].filter(Boolean).join(' · ') : undefined,
@@ -205,6 +212,10 @@ export function buildCards(docs: Docs): Map<string, Card> {
     tagline,
     cta: 'view activity',
     alt: a ? `Factory activity as of ${asOfTime} UTC: ${unordered(family)}.` : `${brand} was idle between briefs at ${asOfTime} UTC.`,
+  } : {
+    kicker: `FACTORY ACTIVITY · SNAPSHOT ${asOfDay}, ${asOfTime} UTC`,
+    title: 'Queue information is incomplete',
+    brand, tagline, cta: 'view activity', alt: 'Factory snapshot with incomplete queue information.',
   });
 
   for (const row of issues) {

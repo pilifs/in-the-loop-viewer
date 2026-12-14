@@ -1,5 +1,6 @@
 ---
 /** Trends: daily series since the factory started, with running totals. */
+import { usageCoverage } from '@client/screens/coverage.ts';
 import Base from '../layouts/Base.astro';
 import TrendCharts from '../components/TrendCharts.astro';
 import { chrome, isPlaceholder } from '../lib/page.ts';
@@ -8,7 +9,9 @@ import { compact, dayMonth, dayMonthYear, int } from '../lib/format.ts';
 import { POLICIES } from '../lib/cache.ts';
 
 const c = await chrome(Astro.locals.tenant, Astro.locals.timings);
-const trends = await doc(c.tenant, 'trends', 'trends', c.snap);
+const original = await doc(c.tenant, 'trends', 'trends', c.snap);
+const usage = usageCoverage(c.meta);
+const trends = usage.notice ? { ...original, series: original.series.filter((s) => s.key === 'commits') } : original;
 const intro = c.t('trends.intro');
 const days = trends.series[0]?.daily.map((_, i) => new Date(Date.parse(`${trends.from}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10)) ?? [];
 Astro.locals.cache = POLICIES.page;
@@ -18,6 +21,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:trends'];
   <div class="pg-trends">
   <h1 class="title page-h">Trends</h1>
   <p class:list={['lead', { placeholder: isPlaceholder(intro) }]}>{intro}</p>
+  {usage.notice && <p class="note">{usage.notice}. Daily usage charts are hidden until coverage recovers.</p>}
   <span class="label">Daily since {dayMonthYear(trends.from)} · line = running total · bars = per day</span>
   <TrendCharts trends={trends} large />
   <details class="daily">

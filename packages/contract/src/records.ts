@@ -136,7 +136,7 @@ export interface FindingRecord {
   links: { review: string | null; evidence: string | null; change: string | null; session: string | null };
 }
 
-export type StepState = 'done' | 'running' | 'next' | 'waiting' | 'skipped';
+export type StepState = 'done' | 'running' | 'next' | 'waiting' | 'skipped' | 'archived';
 
 export interface StepRecord {
   name: string;
@@ -151,7 +151,7 @@ export interface RunRecord {
   kind: string | null;
   title: string;
   group: string | null;
-  state: 'queued' | 'running' | 'done' | 'removed' | 'set-aside';
+  state: 'queued' | 'running' | 'done' | 'removed' | 'set-aside' | 'archived';
   steps: StepRecord[];
   /** Fine-grained progress, e.g. "setup-land", in the order they happened. */
   progress: string[];
@@ -159,6 +159,7 @@ export interface RunRecord {
   ended: Iso | null;
   member: { parent: string; position: string } | null;
   document: string | null;
+  briefPending?: boolean;
   /** Settings, flattened ("domain.model" → "claude-fable-5-2"). */
   settings: Record<string, string>;
   setAside: string | null;

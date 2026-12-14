@@ -48,6 +48,7 @@ import { doName, type Env, type ProjectionParams } from '../../apps/ingest/src/e
 import { drainReadyLane, PermanentLaneError, runReadyCollector, type ReadyCollectorOptions } from '../../collector/src/ready.ts';
 import { IngestClient } from '../../collector/client.ts';
 import { sign } from '../../apps/ingest/src/auth.ts';
+import editorial from '../../packages/compiler/src/copy-policy.json' with { type: 'json' };
 
 // ---- Test harness: real node:sqlite SqlStorage + conditional R2 + DO namespace ---------------------
 
@@ -56,6 +57,17 @@ const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).
 function createSqlStorage() {
   const db = new DatabaseSync(':memory:');
   return {
+    transactionSync<T>(fn: () => T) {
+      db.exec('BEGIN');
+      try {
+        const value = fn();
+        db.exec('COMMIT');
+        return value;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
     exec<T = Record<string, unknown>>(query: string, ...bindings: unknown[]) {
       const trimmed = query.trim();
       if (/^SELECT\b/i.test(trimmed)) {
@@ -168,6 +180,7 @@ function createCluster(opts: {
       ctx: {
         storage: {
           sql,
+          transactionSync: sql.transactionSync,
           getAlarm: async () => alarm,
           setAlarm: async (t: number) => {
             alarm = t;
@@ -594,6 +607,35 @@ function build13TypeSnapshotSegments(sha: string, at: string, opts: { withDevOnl
   }));
 }
 
+function strictSegments(sha: string, at: string) {
+  const segments = build13TypeSnapshotSegments(sha, at, { withDevOnly: true });
+  const copy = segments.find(segment => segment.type === 'site-copy')!;
+  const brief = segments[0]!.lines[0]!;
+  brief.key = 'demo-case';
+  brief.data.name = 'demo-case';
+  copy.lines = Object.entries(editorial.required).sort(([a], [b]) => a < b ? -1 : 1).map(([key, format], index) => {
+    const [page, ...slot] = key.split('.');
+    const text = key === 'home.featured'
+      ? JSON.stringify({ ...Object.fromEntries(editorial.featuredFields.map(f => [f, 'Demo'])), changeId: 'pr:github.com/acme/demo#1' })
+      : key === 'prompts.list' ? JSON.stringify([{ title: 'Demo', text: 'A demo prompt' }]) : 'Demo';
+    return { ...copy.lines[0]!, key, seq: copy.from + index, data: {
+      page, slot: slot.join('.'), text, format, origin: 'llm-dlc/site/copy.json',
+    } };
+  });
+  copy.to += copy.lines.length - 1;
+  for (const segment of segments.filter(s => s.from > copy.from)) {
+    segment.from = segment.to = segment.lines[0]!.seq += copy.lines.length - 1;
+  }
+  return segments;
+}
+
+async function activate(cluster: TestCluster, epoch: string, release?: unknown) {
+  const res = await cluster.admin('/admin/in-the-loop/epoch', {
+    method: 'POST', body: JSON.stringify({ action: 'activate', epoch, release }),
+  });
+  expect(res.status, await res.text()).toBe(200);
+}
+
 function liveStateLine(
   seq: number,
   at: string,
@@ -698,10 +740,10 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
     const at = '2026-12-09T13:27:31.237Z';
     const streamId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
-    // Register & activate epoch 1
+    // Register inactive epoch 1
     const regRes = await cluster.admin('/admin/in-the-loop/epoch', {
       method: 'POST',
-      body: JSON.stringify({ action: 'activate', epoch }),
+      body: JSON.stringify({ action: 'register', epoch }),
     });
     expect(regRes.status).toBe(200);
 
@@ -758,6 +800,8 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
     const proj1 = await cluster.runPendingProjection();
     expect(proj1).not.toBeNull();
     expect(proj1!.upTo).toBe(13);
+    expect(await cluster.staticBucket.head('data/in-the-loop/latest.json')).toBeNull();
+    await activate(cluster, epoch);
     const ptr1 = await (await cluster.staticBucket.get('data/in-the-loop/latest.json'))!.json<Pointer>();
     expect(ptr1.seq).toBe(13);
     expect(ptr1.epoch).toBe(epoch);
@@ -871,6 +915,7 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
       upTo: 15,
       schema: 'in-the-loop@2',
       generation: 99,
+      activation: ptr1.generation,
       runId: 'cold-parity-check',
     }, { markPublished: async () => ({ accepted: true }) });
     expect(cold.reusedFromCheckpointSeq).toBe(0);
@@ -891,8 +936,8 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
     const unkHeaders = await sign('test-ingest-secret', 'in-the-loop', 'GET', unkPath, '', new Date(), { 'x-loop-destination': 'dev' });
     expect((await cluster.fetch(`https://ingest.local${unkPath}`, { method: 'GET', headers: unkHeaders })).status).toBe(403);
 
-    // Register & activate epoch
-    await cluster.admin('/admin/in-the-loop/epoch', { method: 'POST', body: JSON.stringify({ action: 'activate', epoch }) });
+    // Register inactive epoch
+    await cluster.admin('/admin/in-the-loop/epoch', { method: 'POST', body: JSON.stringify({ action: 'register', epoch }) });
 
     // 2. Destination mismatch -> 403
     const hwPath = `/ingest/v2/${epoch}/records/high-water`;
@@ -929,6 +974,7 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
     await recDo.alarm(); // schedules fresh workflow without any new events arriving
     const retried = await cluster.runPendingProjection();
     expect(retried).not.toBeNull();
+    await activate(cluster, epoch);
     const ptr = await (await cluster.staticBucket.get('data/in-the-loop/latest.json'))!.json<Pointer>();
     expect(ptr.snapshot).toBe(retried!.snapshot);
 
@@ -1030,8 +1076,8 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
     const sha = '3333333333333333333333333333333333333333';
     const at = '2026-12-11T12:00:00.000Z';
 
-    await prodCluster.admin('/admin/in-the-loop/epoch', { method: 'POST', body: JSON.stringify({ action: 'activate', epoch }) });
-    await devCluster.admin('/admin/in-the-loop/epoch', { method: 'POST', body: JSON.stringify({ action: 'activate', epoch }) });
+    await prodCluster.admin('/admin/in-the-loop/epoch', { method: 'POST', body: JSON.stringify({ action: 'register', epoch }) });
+    await devCluster.admin('/admin/in-the-loop/epoch', { method: 'POST', body: JSON.stringify({ action: 'register', epoch }) });
 
     const b1 = writeReadyBatch(outbox, {
       epoch,
@@ -1041,7 +1087,7 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
       sha,
       at,
       coverage: ALL_COMPLETE,
-      segments: build13TypeSnapshotSegments(sha, at, { withDevOnly: true }),
+      segments: strictSegments(sha, at),
     });
 
     await drainReadyLane(makeCollectorOpts(outbox, epoch, 'production', prodCluster.fetch), 'records');
@@ -1068,6 +1114,15 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
     const prodProj = await prodCluster.runPendingProjection();
     const devProj = await devCluster.runPendingProjection();
     expect(prodProj!.snapshot).toBe(devProj!.snapshot);
+    const release = { epoch, sourceSha: sha, through: b1.manifest.to, batchId: b1.batchId, snapshot: prodProj!.snapshot };
+    for (const evidence of [undefined, { ...release, through: 1 }, { ...release, batchId: 'e'.repeat(64) }]) {
+      const rejected = await prodCluster.admin('/admin/in-the-loop/epoch', {
+        method: 'POST', body: JSON.stringify({ action: 'activate', epoch, release: evidence }),
+      });
+      expect(rejected.status).toBe(409);
+      expect(await prodCluster.staticBucket.head('data/in-the-loop/latest.json')).toBeNull();
+    }
+    await activate(prodCluster, epoch, release);
   });
 
   it('handles live terminal: simultaneous same-phase agents, session reuse, pause/cutoff/purge, 24h retention, and rollback preserving prior withdrawals', async () => {
@@ -1082,7 +1137,7 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
     const at2 = '2026-12-13T08:00:00.000Z';
 
     // Publish Epoch 1 (with verified available trace URL for sess-1)
-    await cluster.admin('/admin/in-the-loop/epoch', { method: 'POST', body: JSON.stringify({ action: 'activate', epoch: epoch1 }) });
+    await cluster.admin('/admin/in-the-loop/epoch', { method: 'POST', body: JSON.stringify({ action: 'register', epoch: epoch1 }) });
     writeReadyBatch(outbox1, {
       epoch: epoch1,
       lane: 'records',
@@ -1096,6 +1151,7 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
     await drainReadyLane(makeCollectorOpts(outbox1, epoch1, 'local', cluster.fetch), 'records');
     await cluster.recordsDos.get(doName('in-the-loop', epoch1))!.instance.alarm();
     const projE1 = await cluster.runPendingProjection();
+    await activate(cluster, epoch1);
     const firstPtr = await (await cluster.staticBucket.get('data/in-the-loop/latest.json'))!.json<Pointer>();
     expect(firstPtr.epoch).toBe(epoch1);
     expect(firstPtr.snapshot).toBe(projE1!.snapshot);
@@ -1195,8 +1251,8 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
     expect(afterResume.paused).toBe(false);
     expect(afterResume.events.map((e) => e.text)).toEqual(['fresh post-cutoff']);
 
-    // Activate & publish Epoch 2!
-    await cluster.admin('/admin/in-the-loop/epoch', { method: 'POST', body: JSON.stringify({ action: 'activate', epoch: epoch2 }) });
+    // Publish then activate Epoch 2
+    await cluster.admin('/admin/in-the-loop/epoch', { method: 'POST', body: JSON.stringify({ action: 'register', epoch: epoch2 }) });
     writeReadyBatch(outbox2, {
       epoch: epoch2,
       lane: 'records',
@@ -1210,6 +1266,7 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
     await drainReadyLane(makeCollectorOpts(outbox2, epoch2, 'local', cluster.fetch), 'records');
     await cluster.recordsDos.get(doName('in-the-loop', epoch2))!.instance.alarm();
     const projE2 = await cluster.runPendingProjection();
+    await activate(cluster, epoch2);
     expect(projE2!.snapshot).not.toBe(projE1!.snapshot);
 
     // Record a trace withdrawal AND pause live logs while on Epoch 2!
@@ -1255,7 +1312,7 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
     const at = '2026-12-14T06:00:00.000Z';
     const streamId = 'dddddddddddddddddddddddddddddddd';
 
-    await cluster.admin('/admin/in-the-loop/epoch', { method: 'POST', body: JSON.stringify({ action: 'activate', epoch }) });
+    await cluster.admin('/admin/in-the-loop/epoch', { method: 'POST', body: JSON.stringify({ action: 'register', epoch }) });
     const collectorOpts = makeCollectorOpts(outbox, epoch, 'local', cluster.fetch);
 
     // 1. First activity after idle
@@ -1324,6 +1381,7 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
     await drainReadyLane(collectorOpts, 'records');
     await cluster.recordsDos.get(doName('in-the-loop', epoch))!.instance.alarm();
     const proj = await cluster.runPendingProjection();
+    await activate(cluster, epoch);
     const activePtr = await (await cluster.staticBucket.get('data/in-the-loop/latest.json'))!.json<Pointer>();
     const checkpointToDashboardMs = performance.now() - tCkpt0;
     expect(activePtr.snapshot).toBe(proj!.snapshot);
@@ -1332,5 +1390,335 @@ describe('v2 ingestion, projection, live terminal, and rollback pipeline', () =>
     console.log(
       `[latency] first_activity_after_idle=${firstActivityMs.toFixed(1)}ms (<10000ms) | watched_live_p95=${p95LiveMs.toFixed(1)}ms (<8000ms) | checkpoint_to_dashboard=${checkpointToDashboardMs.toFixed(1)}ms (<30000ms) | pointer=${activePtr.snapshot}`,
     );
+  });
+});
+
+describe('live ingest recovery boundaries', () => {
+  const tenant = 'in-the-loop';
+  const epoch = '7'.repeat(32);
+  const prior = '8'.repeat(32);
+  const streamId = 'a'.repeat(32);
+  const session = 'shared-session';
+  const instance = (c: TestCluster, id: string) =>
+    c.env.FACTORY_LIVE.get(c.env.FACTORY_LIVE.idFromName(doName(tenant, id))) as unknown as FactoryLive;
+  function batch(outbox: string, id: string, at: string, first = 1) {
+    return writeReadyBatch(outbox, {
+      epoch: id, lane: 'live', kind: 'live', previous: null, sha: null, at, coverage: null,
+      segments: [
+        { type: 'live-state', from: first, to: first, lines: [
+          liveStateLine(first, at, [{ streamId, entry: 'live-fixture', phase: 'domain', session }]),
+        ] },
+        { type: 'log-event', from: first + 1, to: first + 2, lines: [
+          logEventLine({ seq: first + 1, streamId, session, displaySeq: 1, at, kind: 'reply', text: 'one' }),
+          logEventLine({ seq: first + 2, streamId, session, displaySeq: 507, at, kind: 'reply', text: 'two' }),
+        ] },
+      ],
+    });
+  }
+  async function stage(live: FactoryLive, b: ReturnType<typeof batch>) {
+    for (const seg of b.manifest.segments) {
+      const res = await live.stageSegmentV2({
+        tenant, epoch: b.manifest.epoch, batchId: b.batchId, from: seg.from, to: seg.to,
+        rawBytes: readFileSync(join(b.batchDir, seg.path)), expectedSha256: seg.sha256,
+      });
+      expect(res.status, JSON.stringify(res.reply.problems)).toBe(200);
+    }
+  }
+
+  it('preflights the second object, rolls back an interrupted receipt and recovers cleanup on restart', async () => {
+    const cluster = createCluster();
+    cluster.env.ALLOWED_EPOCHS = epoch;
+    const live = instance(cluster, epoch);
+    const b = batch(makeOutbox(), epoch, new Date().toISOString());
+    const commit = { tenant, epoch, batchId: b.batchId, manifestBytes: b.manifestBytes };
+    await stage(live, b);
+    const second = [...cluster.raw.objects.keys()].find(k => k.endsWith('000000002-000000003.ndjson'))!;
+    const saved = cluster.raw.objects.get(second)!;
+    expect(saved).toBeDefined();
+    const assertInvisible = async () => {
+      expect(live.highWaterV2(tenant, epoch, b.batchId)).toMatchObject({ complete: 0, receipt: null, liveSeq: 0 });
+      expect(await live.view()).toMatchObject({ sessions: {}, state: null });
+      expect((await live.logRange(streamId, 1, 507)).events).toHaveLength(0);
+    };
+    cluster.raw.objects.delete(second);
+    expect((await live.commitBatchV2(commit)).status).toBe(409);
+    await assertInvisible();
+    expect(live.highWaterV2(tenant, epoch).acceptedRanges).toHaveLength(1);
+    await stage(live, b);
+    cluster.raw.objects.set(second, { ...saved, bytes: Uint8Array.from(saved.bytes, x => x ^ 1) });
+    expect((await live.commitBatchV2(commit)).status).toBe(409);
+    await assertInvisible();
+    await stage(live, b);
+    const ctx = (live as unknown as { ctx: DurableObjectState }).ctx;
+    ctx.storage.sql.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON live_batches BEGIN SELECT RAISE(ABORT,'simulated failure'); END");
+    await expect(live.commitBatchV2(commit)).rejects.toThrow('simulated failure');
+    await assertInvisible();
+    ctx.storage.sql.exec('DROP TRIGGER fail_receipt');
+    vi.spyOn(cluster.raw, 'delete').mockRejectedValueOnce(new Error('temporary delete failure'));
+    const { reply } = await live.commitBatchV2(commit);
+    expect(reply.receipt?.through).toBe(3);
+    expect(cluster.raw.objects.has(second)).toBe(true);
+    const restarted = new FactoryLive(ctx, cluster.env);
+    expect((await restarted.commitBatchV2(commit)).reply).toMatchObject({ duplicate: true, receipt: reply.receipt });
+    expect(restarted.highWaterV2(tenant, epoch).liveSeq).toBe(1);
+    await restarted.alarm();
+    expect(cluster.raw.objects.has(second)).toBe(false);
+    expect((await restarted.logRange(streamId, 1, 507)).events.map(e => e.seq)).toEqual([1, 507]);
+    expect((await restarted.logRange(session, 1, 507)).events).toHaveLength(0);
+    expect(await restarted.logRange(streamId, 2, 251)).toMatchObject({
+      events: [], firstSeq: 1, lastSeq: 507, nextSeq: 507, previousSeq: 1, dropped: 505,
+    });
+  });
+
+  it('purges staged, interrupted and sealed objects on all epochs, and fails closed on deletion failure', async () => {
+    const cluster = createCluster();
+    cluster.env.ALLOWED_EPOCHS = [prior, epoch].join(',');
+    const administer = (action: string) => cluster.admin('/admin/in-the-loop/logs?epoch=' + epoch, {
+      method: 'POST', body: JSON.stringify({ action }),
+    });
+    const old = instance(cluster, prior);
+    const at = new Date(Date.now() - 1000).toISOString();
+    const outbox = makeOutbox();
+    batch(outbox, prior, at);
+    await drainReadyLane(makeCollectorOpts(outbox, prior, 'local', cluster.fetch), 'live');
+    await old.alarm();
+    await stage(old, batch(outbox, prior, at, 4));
+    const orphan = 'raw/' + tenant + '/epochs/' + prior + '/staged/live/abandoned';
+    await cluster.raw.put(orphan, 'orphan');
+    const active = instance(cluster, epoch);
+    const b = batch(outbox, epoch, at);
+    const started = Promise.withResolvers<void>();
+    const unblock = Promise.withResolvers<void>();
+    const put = cluster.raw.put.bind(cluster.raw);
+    vi.spyOn(cluster.raw, 'put').mockImplementation(async (key, value, opts) => {
+      if (key.includes('/staged/live/') && key.endsWith('000000002-000000003.ndjson')) {
+        started.resolve();
+        await unblock.promise;
+      }
+      return put(key, value, opts);
+    });
+    const inflight = stage(active, b);
+    await started.promise;
+    vi.spyOn(cluster.raw, 'delete').mockRejectedValueOnce(new Error('delete failed'));
+    const purge = administer('purge');
+    unblock.resolve();
+    await inflight;
+    expect((await purge).status).toBe(409);
+    expect((await old.view()).logsPaused).toBe(true);
+    expect((await administer('resume')).status).toBe(409);
+    expect((await administer('purge')).status).toBe(200);
+    expect([...cluster.raw.objects.keys()].filter(k => k.includes('/staged/live/') || k.startsWith('live/'))).toEqual([]);
+    expect(active.highWaterV2(tenant, epoch).acceptedRanges).toEqual([]);
+    expect((await administer('resume')).status).toBe(200);
+    // A delayed retry can acknowledge the transport without restoring historical text.
+    await stage(active, b);
+    expect((await active.commitBatchV2({ tenant, epoch, batchId: b.batchId, manifestBytes: b.manifestBytes })).status).toBe(200);
+    for (const worker of [active, old]) {
+      expect((await worker.logRange(streamId, 1, 507)).events).toEqual([]);
+      expect((await worker.view()).sessions[streamId]?.lastSeq).toBe(0);
+    }
+  });
+
+  it.each(['live', 'records'] as const)('halts a restored %s destination behind a local receipt even after reclamation', async lane => {
+    const c = createCluster();
+    c.env.ALLOWED_EPOCHS = epoch;
+    const outbox = makeOutbox();
+    const at = new Date().toISOString();
+    const sha = '9'.repeat(40);
+    const b = lane === 'live' ? batch(outbox, epoch, at) : writeReadyBatch(outbox, {
+      epoch, lane, kind: 'snapshot', coverage: ALL_COMPLETE, previous: null, sha, at,
+      segments: build13TypeSnapshotSegments(sha, at),
+    });
+    await drainReadyLane(makeCollectorOpts(outbox, epoch, 'local', c.fetch), lane);
+    const receipt = readReceipt(outbox, epoch, 'local', lane, b.batchId);
+    expect(receipt).toBeTruthy();
+    const restored = createCluster();
+    restored.env.ALLOWED_EPOCHS = epoch;
+    for (const gc of [false, true]) {
+      if (gc) rmSync(b.batchDir, { recursive: true });
+      await expect(drainReadyLane(makeCollectorOpts(outbox, epoch, 'local', restored.fetch), lane))
+        .rejects.toThrow(/destination behind/);
+      expect(readReceipt(outbox, epoch, 'local', lane, b.batchId)).toEqual(receipt);
+      expect(restored.raw.objects.size).toBe(0);
+    }
+  });
+});
+
+describe('verified publication boundaries', () => {
+  const tenant = 'in-the-loop';
+  const a = 'a'.repeat(32), b = 'b'.repeat(32);
+  const at = '2026-12-09T13:27:31.237Z', sha = '8'.repeat(40);
+  const link = 'https://example.test/permitted';
+  const latest = 'data/in-the-loop/latest.json';
+  const marker = 'data/in-the-loop/active-epoch.json';
+  const registry = 'raw/in-the-loop/epochs.json';
+  const select = (cluster: TestCluster, epoch: string, action: object) =>
+    cluster.admin('/admin/in-the-loop/epoch', { method: 'POST', body: JSON.stringify({ epoch, ...action }) });
+  async function ptr(cluster: TestCluster) {
+    return (await cluster.staticBucket.get(latest))!.json<Pointer>();
+  }
+
+  async function stage(cluster: TestCluster, epoch: string, coverage = ALL_COMPLETE) {
+    const outbox = makeOutbox();
+    expect((await select(cluster, epoch, { action: 'register' })).status).toBe(200);
+    const batch = writeReadyBatch(outbox, {
+      epoch, lane: 'records', kind: 'snapshot', previous: null, sha, at, coverage,
+      segments: build13TypeSnapshotSegments(sha, at, { sessionUrl: link }),
+    });
+    const opts = makeCollectorOpts(outbox, epoch, 'local', cluster.fetch);
+    await drainReadyLane(opts, 'records');
+    const records = cluster.recordsDos.get(doName(tenant, epoch))!.instance;
+    await records.alarm();
+    return { records, opts, outbox, batch };
+  }
+
+  it('refuses empty, corrupt, mismatched and incomplete selections without updating any mirrors', async () => {
+    const cluster = createCluster();
+    const { staticBucket: bucket, raw } = cluster;
+    const controls = [{ action: 'activate' }, { action: 'register', activate: true }, { action: 'rollback' }];
+    for (const command of controls) {
+      expect((await select(cluster, a, command)).status).toBe(409);
+      expect(await raw.head(registry)).toBeNull();
+      expect(await bucket.head(marker)).toBeNull();
+      expect(await bucket.head(latest)).toBeNull();
+    }
+    await stage(cluster, a);
+    const built = (await cluster.runPendingProjection())!;
+    const descriptor = 'data/in-the-loop/snapshots/' + built.snapshot + '.json';
+    const docs = (await (await bucket.get(descriptor))!.json<{ documents: Record<string, string> }>()).documents;
+    const doc = 'data/in-the-loop/docs/' + docs.meta + '.json';
+    const card = 'og/' + built.cards[0]!.hash + '.png';
+    const epochKey = 'data/in-the-loop/epochs/' + a + '/latest.json';
+    const before = await raw.head(registry);
+    const pointer = await (await bucket.get(epochKey))!.json<Pointer>();
+    for (const [key, value] of [
+      [doc, '{}'], [card, null], [descriptor, '{}'], [epochKey, JSON.stringify({ ...pointer, epoch: b })],
+      [epochKey, JSON.stringify({ ...pointer, tenant: 'other' })],
+    ] as const) {
+      const original = bucket.objects.get(key)!;
+      if (value === null) await bucket.delete(key);
+      else await bucket.put(key, value);
+      for (const command of controls) {
+        expect((await select(cluster, a, command)).status).toBe(409);
+        expect(await raw.head(registry)).toEqual(before);
+        expect(await bucket.head(marker)).toBeNull();
+        expect(await bucket.head(latest)).toBeNull();
+      }
+      bucket.objects.set(key, original);
+    }
+    await activate(cluster, a);
+    const prior = await ptr(cluster);
+    await stage(cluster, b, { ...ALL_COMPLETE, queue: 'partial' });
+    await expect(cluster.runPendingProjection()).rejects.toThrow(/coverage/);
+    expect((await select(cluster, b, { action: 'activate' })).status).toBe(409);
+    expect(await ptr(cluster)).toEqual(prior);
+  });
+
+  it('holds identical descriptor bytes through rebuilds, orders active generations and fences obsolete work', async () => {
+    const cluster = createCluster();
+    const { staticBucket: bucket } = cluster;
+    const first = await stage(cluster, a);
+    const one = (await cluster.runPendingProjection())!;
+    await activate(cluster, a);
+    const before = await ptr(cluster);
+    const descriptor = 'data/in-the-loop/snapshots/' + one.snapshot + '.json';
+    const saved = (await bucket.get(descriptor))!;
+    const second = await stage(cluster, b);
+    const two = (await cluster.runPendingProjection())!;
+    expect(two.snapshot).not.toBe(one.snapshot);
+    await first.records.reproject();
+    // Finish the first workflow only after the second has taken the turn.
+    await activate(cluster, b);
+    const secondSelection = await ptr(cluster);
+    await expect(cluster.runPendingProjection()).rejects.toThrow(/superseded by a new activation/);
+    const inactive = await bucket.get('data/in-the-loop/epochs/' + a + '/latest.json');
+    expect(await inactive!.json()).toMatchObject({ snapshot: one.snapshot, generation: 1 });
+    expect(await ptr(cluster)).toEqual(secondSelection);
+    expect((await bucket.head(descriptor))!.etag).toBe(saved.etag);
+    expect(await (await bucket.get(descriptor))!.text()).toBe(await saved.text());
+
+    const row = buildSharedRecords(at).find(r => r.type === 'job')!;
+    writeReadyBatch(second.outbox, { epoch: b, lane: 'records', kind: 'changes',
+      previous: second.batch.batchId, sha, at, coverage: ALL_COMPLETE, segments: [{
+        type: 'job', from: 14, to: 14, lines: [{ v: 1, stream: tenant, seq: 14, at, source: { sha },
+          type: row.type, key: row.key, data: { ...row.data, status: 'passed' } }],
+      }],
+    });
+    await drainReadyLane(second.opts, 'records');
+    await second.records.alarm();
+    await cluster.runPendingProjection();
+    const updated = await ptr(cluster);
+    await second.records.reproject();
+    const pending = cluster.createdWorkflows.at(-1)!.params;
+    await cluster.runPendingProjection();
+    const rebuilt = await ptr(cluster);
+    expect(rebuilt.snapshot).toBe(updated.snapshot);
+    expect((await select(cluster, a, { action: 'rollback' })).status).toBe(200);
+    const rollback = await ptr(cluster);
+    expect(rollback.snapshot).toBe(one.snapshot);
+    expect([before, secondSelection, updated, rebuilt, rollback].map(p => p.generation)).toEqual([1, 2, 3, 4, 5]);
+    expect(await (await bucket.get(marker))!.json()).toMatchObject({ epoch: a, generation: 5 });
+    expect(await (await cluster.raw.get(registry))!.json()).toMatchObject({ active: a });
+
+    await activate(cluster, b);
+    const current = await ptr(cluster);
+    await expect(runProjectionPipeline(cluster.env, pending)).rejects.toThrow(/superseded/);
+    expect(await ptr(cluster)).toEqual(current);
+    await bucket.put(descriptor, '{}');
+    await first.records.reproject();
+    await expect(cluster.runPendingProjection()).rejects.toThrow(/immutable object conflict/);
+    expect(await (await bucket.get(descriptor))!.text()).toBe('{}');
+    expect(await ptr(cluster)).toEqual(current);
+  });
+
+  it('repairs interrupted mirrors from the pointer and keeps trace resolution on the selected snapshot', async () => {
+    const cluster = createCluster();
+    const { staticBucket: bucket } = cluster;
+    const first = await stage(cluster, a);
+    await cluster.runPendingProjection();
+    const actualPut = bucket.put.bind(bucket);
+    const makeFailure = (failedKey: string) => vi.spyOn(bucket, 'put').mockImplementation(async (key, value, opts) => {
+      if (key === failedKey) throw new Error('interruption');
+      return actualPut(key, value, opts);
+    });
+    const interrupted = makeFailure(marker);
+    expect((await select(cluster, a, { action: 'activate' })).status).toBe(409);
+    interrupted.mockRestore();
+    const active = await ptr(cluster);
+    expect(await bucket.head(marker)).toBeNull();
+    await cluster.admin('/admin/in-the-loop/epoch');
+    expect(await (await bucket.get(marker))!.json()).toMatchObject({ epoch: a });
+    expect(await (await cluster.raw.get(registry))!.json()).toMatchObject({ active: a });
+    const live = cluster.env.FACTORY_LIVE.get(cluster.env.FACTORY_LIVE.idFromName(doName(tenant, a)));
+    const trace = () => live.resolveTrace(tenant, a, 'sess-1');
+    expect((await trace()).publicUrl).toBe(link);
+    const nextUrl = link + '-next';
+    const row = buildSharedRecords(at, { sessionUrl: nextUrl }).find(r => r.type === 'session')!;
+    const batch = writeReadyBatch(first.outbox, {
+      epoch: a, lane: 'records', kind: 'changes', previous: first.batch.batchId, sha, at, coverage: ALL_COMPLETE,
+      segments: [{ type: 'session', from: 14, to: 14, lines: [
+        { v: 1, stream: tenant, seq: 14, at, source: { sha }, ...row },
+      ] }],
+    });
+    await drainReadyLane(first.opts, 'records');
+    await first.records.alarm();
+    const denied = makeFailure(latest);
+    await expect(cluster.runPendingProjection()).rejects.toThrow(/interruption/);
+    denied.mockRestore();
+    expect(await ptr(cluster)).toEqual(active);
+    expect((await trace()).publicUrl).toBe(link);
+    await first.records.alarm();
+    await cluster.runPendingProjection();
+    expect((await trace()).publicUrl).toBe(nextUrl);
+
+    // The next restriction must take effect even while projection is still waiting.
+    writeReadyBatch(first.outbox, {
+      epoch: a, lane: 'records', kind: 'changes', previous: batch.batchId, sha, at, coverage: ALL_COMPLETE,
+      segments: [{ type: 'session', from: 15, to: 15, lines: [
+        { v: 1, stream: tenant, seq: 15, at, source: { sha }, type: row.type, key: row.key, deleted: true },
+      ] }],
+    });
+    await drainReadyLane(first.opts, 'records');
+    expect((await trace()).publicUrl).toBeNull();
   });
 });

@@ -1,75 +1,21 @@
 ---
-/** Queue: the family with the turn (live) and the families waiting, in order. */
 import Base from '../layouts/Base.astro';
-import QueueHead from '../components/queue/QueueHead.astro';
+import { renderQueueContents } from '@client/screens/queue-brief.ts';
 import { liveChrome } from '../lib/page.ts';
 import { doc } from '../lib/store.ts';
 import { sectionHashes } from '../lib/live.ts';
-import { hhmm, int } from '../lib/format.ts';
 import { POLICIES } from '../lib/cache.ts';
 
 const c = await liveChrome(Astro.locals.tenant, Astro.locals.timings);
-const [queue, recent] = await Promise.all([doc(c.tenant, 'queue', 'queue', c.snap), doc(c.tenant, 'recent', 'recent', c.snap)]);
+const queue = await doc(c.tenant, 'queue', 'queue', c.snap);
 const hashes = await sectionHashes(c.live);
-const briefs: Record<string, boolean> = {};
-for (const f of [queue.active, ...queue.waiting]) if (f && `briefs/${f.id}` in c.snap.documents) briefs[f.id] = true;
-const families = (queue.active ? 1 : 0) + queue.waiting.length;
-const entries = (e: { startable: number; landing: number; running: number; total: number }) =>
-  [e.running && `${e.running} running`, e.landing && `${e.landing} landing`, e.startable && `${e.startable} startable`].filter(Boolean).join(' · ') || `${e.total} in all`;
-const last = recent.sessions[0];
+const html = renderQueueContents(queue, c.meta, c.t('queue.intro'),
+  (id) => `briefs/${id}` in c.snap.documents, c.live.queueHead.running, hashes['queue-head']);
 Astro.locals.cache = POLICIES.queue;
 Astro.locals.tags = [`s:${c.snap.id}`, 'p:queue'];
 ---
 <Base c={c} section="queue" title="Queue" description={c.t('queue.intro')}>
-  <div class="pg-queue">
-  <h1 class="title page-h">Queue</h1>
-  <p class="lead">{c.t('queue.intro')}</p>
-  <span class="label">Updated <time datetime={queue.asOf}>{hhmm(queue.asOf)}</time> UTC · {families} {families === 1 ? 'family' : 'families'} · {int(queue.startable)} {queue.startable === 1 ? 'brief' : 'briefs'} startable</span>
-  {queue.hold && <div class="banner"><b>The queue is on hold</b><span class="note">Since {hhmm(queue.hold.since)} UTC: {queue.hold.reason}</span></div>}
-  {families === 0 ? (
-    <div class="empty">
-      <h2>The queue is empty</h2>
-      <p class="note">Nothing is waiting for a turn. New briefs appear here as soon as they are queued.</p>
-      {last && <a class="link-row wide" href={last.run && `briefs/${last.run}` in c.snap.documents ? `/briefs/${last.run}` : '/live'}><span>Last landed: {last.label}</span><span class="ar">›</span></a>}
-      <a class="link-row wide" href="/trends"><span>How the factory has grown</span><span class="ar">›</span></a>
-    </div>
-  ) : (
-    <div class="qgrid">
-      <section class="qsec live-part" aria-labelledby="h-turn">
-        <h2 id="h-turn">Has the turn</h2>
-        <live-fragment section="queue-head" hash={hashes['queue-head']}>
-          <QueueHead model={c.live.queueHead} briefs={briefs} />
-        </live-fragment>
-      </section>
-      <section class="qsec" aria-labelledby="h-wait">
-        <div class="sec-h"><h2 id="h-wait">Waiting their turn</h2><span class="small">in order</span></div>
-        {queue.waiting.length === 0 ? <p class="note">No other family is waiting.</p> : (
-          <ol class="waiting">
-            <li class="wh" aria-hidden="true"><span>#</span><span>Family</span><span>Entries</span><span>Why it waits</span><span></span></li>
-            {queue.waiting.map((f) => {
-              const inner = (
-                <>
-                  <span class="o">{f.order}</span>
-                  <span class="fam"><span class="id">{f.id}</span>{f.title && <span class="ft">{f.title.replace(/^\d+\s·\s/, '')}</span>}</span>
-                  <span class="en">{entries(f.entries)}</span>
-                  <span class="why">{f.why}</span>
-                  <span class="ar" aria-hidden="true">{briefs[f.id] ? '›' : ''}</span>
-                </>
-              );
-              return <li>{briefs[f.id] ? <a class="wrow" href={`/briefs/${f.id}`}>{inner}</a> : <div class="wrow">{inner}</div>}</li>;
-            })}
-          </ol>
-        )}
-      </section>
-    </div>
-  )}
-  {queue.kinds.length > 0 && (
-    <section class="kinds" aria-labelledby="h-kinds">
-      <h2 id="h-kinds">Kinds of work</h2>
-      <dl>{queue.kinds.map((k) => <div><dt>{k.id}</dt><dd>{k.about}</dd></div>)}</dl>
-    </section>
-  )}
-  </div>
+  <Fragment set:html={html} />
 </Base>
 <script>
   import '@client/live-fragment.ts';

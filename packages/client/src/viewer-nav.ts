@@ -242,6 +242,12 @@ class ViewerNavigationController {
         } else {
           this.drawer.closeSilent();
         }
+      } else if (curRoute.kind === 'brief' && !routeExistsInIndex(curRoute, nextIndex)) {
+        // A removed or rebound document must not survive via the DOM or a previous URL.
+        const main = document.querySelector('main');
+        if (main) main.textContent = nextIndex.doc.meta.coverage?.brief === 'partial'
+          ? 'Brief pending publication' : 'Brief unavailable';
+        document.title = `Brief unavailable · ${nextIndex.doc.meta.tenant.name}`;
       } else if (routeExistsInIndex(curRoute, nextIndex)) {
         this.commitMainScreen(nextIndex, curRoute, true);
         window.scrollTo(0, prevScroll);

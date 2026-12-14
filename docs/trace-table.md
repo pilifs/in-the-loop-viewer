@@ -591,6 +591,7 @@ The same, one layer down: fields of the factory records (`packages/contract/src/
 | Field | Reaches a view |
 |---|---|
 | `runs[].added` | read |
+| `runs[].briefPending` | read |
 | `runs[].document` | read |
 | `runs[].ended` | — |
 | `runs[].group` | read |
@@ -702,9 +703,9 @@ Every document one projection of snapshot 0 writes, by kind, with its top-level 
 
 | Document | Count | Fields |
 |---|---|---|
-| `briefs/…` | 216 | v, name, title, byline, lead, sections, words, url, status, family, cohort |
+| `briefs/…` | 181 | v, name, title, byline, lead, sections, words, url, status, family, cohort |
 | `browse` | 1 | v, tenant, asOf, started, sourceSha, repository, periods, summaries, proofs, trends, queue, featured, changes |
-| `cases/…` | 200 | v, run, title, kind, workflow, family, slot, position, roundSize, steps, progress, agents, settings, factory, parent |
+| `cases/…` | 200 | v, run, title, kind, workflow, family, slot, position, roundSize, steps, progress, agents, settings, factory, parent, briefPending |
 | `copy` | 1 | v, blocks |
 | `highlights` | 1 | v, slides |
 | `home` | 1 | v, featured, recent |

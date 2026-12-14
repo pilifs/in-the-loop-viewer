@@ -145,18 +145,6 @@ export function writeReceiptAtomic(receiptsDir: string, receipt: BatchReceipt): 
     assertNotSymlink(target, target);
     const existingBytes = readFileSync(target);
     if (Buffer.compare(existingBytes, payload) === 0) return target;
-    // Allow identical logical receipt if acceptedAt matched, otherwise reject conflict.
-    const existing = JSON.parse(existingBytes.toString('utf8')) as Partial<BatchReceipt>;
-    if (
-      existing.batchId === receipt.batchId &&
-      existing.epoch === receipt.epoch &&
-      existing.destination === receipt.destination &&
-      existing.lane === receipt.lane &&
-      existing.through === receipt.through &&
-      existing.status === receipt.status
-    ) {
-      return target;
-    }
     throw new Error(`conflicting local receipt already exists at ${target}`);
   }
 
@@ -264,6 +252,40 @@ export async function scanReadyLane(params: {
   return batches.sort((a, b) => a.manifest.from - b.manifest.from || a.batchId.localeCompare(b.batchId));
 }
 
+// Receipts survive reclamation of ready batches. On restart, recover the highest
+// acknowledgement from disk, then advance it only after our own durable writes.
+const frontiers = new WeakMap<ReadyCollectorOptions, Map<string, BatchReceipt | null>>();
+
+function localFrontier(opts: ReadyCollectorOptions, lane: Lane, dir: string): BatchReceipt | null {
+  let known = frontiers.get(opts);
+  if (!known) frontiers.set(opts, (known = new Map()));
+  if (known.has(dir)) return known.get(dir)!;
+  let latest: BatchReceipt | null = null;
+  if (existsSync(dir)) {
+    assertSafeDir(dir);
+    for (const file of readdirSync(dir)) {
+      if (file.startsWith('.') || !file.endsWith('.json')) continue;
+      const id = file.slice(0, -5);
+      const path = join(dir, file);
+      assertNotSymlink(path);
+      let value: unknown;
+      try {
+        value = JSON.parse(readFileSync(path, 'utf8'));
+      } catch {
+        throw new PermanentLaneError(lane, 'unreadable local receipt, verify destination before recovery');
+      }
+      const check = validateBatchReceipt(value, {
+        expectedStream: opts.tenant, expectedEpoch: opts.epoch, expectedDestination: opts.destination,
+        expectedLane: lane, expectedBatchId: id,
+      });
+      if (!check.ok) throw new PermanentLaneError(lane, 'invalid local receipt, verify destination before recovery');
+      if (!latest || check.receipt.through > latest.through) latest = check.receipt;
+    }
+  }
+  known.set(dir, latest);
+  return latest;
+}
+
 /** Drain all eligible ready batches for one lane before returning. */
 export async function drainReadyLane(opts: ReadyCollectorOptions, lane: Lane): Promise<DrainLaneResult> {
   const schema = opts.schema ?? WIRE_SCHEMA_V2;
@@ -274,7 +296,8 @@ export async function drainReadyLane(opts: ReadyCollectorOptions, lane: Lane): P
   const receiptsDir = join(epochRoot, 'receipts', opts.destination, lane);
   const log = opts.log ?? (() => {});
 
-  const hwResp = await opts.client.v2HighWater(opts.epoch, lane, opts.destination, undefined, opts.signal);
+  let frontier = localFrontier(opts, lane, receiptsDir);
+  const hwResp = await opts.client.v2HighWater(opts.epoch, lane, opts.destination, frontier?.batchId, opts.signal);
   if (hwResp.status === 403 || hwResp.status === 401 || hwResp.status === 400 || hwResp.status === 404) {
     throw new PermanentLaneError(lane, `high-water refused (HTTP ${hwResp.status}): ${hwResp.data.error ?? ''}`, hwResp.status);
   }
@@ -282,8 +305,24 @@ export async function drainReadyLane(opts: ReadyCollectorOptions, lane: Lane): P
     throw new TransientError(`high-water HTTP ${hwResp.status}`, hwResp.status);
   }
   let hw: V2HighWater = hwResp.data;
-  if (hw.epoch !== opts.epoch || hw.destination !== opts.destination || hw.lane !== lane) {
+  if (hw.tenant !== opts.tenant || hw.schema !== schema || hw.epoch !== opts.epoch || hw.destination !== opts.destination || hw.lane !== lane) {
     throw new PermanentLaneError(lane, `high-water identity mismatch (got ${hw.epoch}/${hw.destination}/${hw.lane})`);
+  }
+
+  const regressed = () => new PermanentLaneError(lane,
+    'destination behind or inconsistent with local receipt, stop GC and verify the restored destination before explicit recovery', 409);
+  if (frontier && (hw.complete < frontier.through || !hw.receipt ||
+      Buffer.compare(canonicalBytes(frontier), canonicalBytes(hw.receipt)) !== 0 ||
+      (lane === 'records' && hw.complete === frontier.through && hw.lastBatchId !== frontier.batchId))) {
+    throw regressed();
+  }
+  function save(receipt: BatchReceipt): void {
+    if (hw.complete < receipt.through) throw regressed();
+    writeReceiptAtomic(receiptsDir, receipt);
+    if (!frontier || receipt.through > frontier.through) {
+      frontier = receipt;
+      frontiers.get(opts)!.set(receiptsDir, receipt);
+    }
   }
 
   let committed = 0;
@@ -308,6 +347,8 @@ export async function drainReadyLane(opts: ReadyCollectorOptions, lane: Lane): P
         through: batch.manifest.to,
       });
       if (existingReceipt) {
+        if (existingReceipt.through > hw.complete ||
+            (lane === 'records' && existingReceipt.through === hw.complete && hw.lastBatchId !== batch.batchId)) throw regressed();
         skippedAlreadyReceipted += 1;
         continue;
       }
@@ -331,7 +372,7 @@ export async function drainReadyLane(opts: ReadyCollectorOptions, lane: Lane): P
           if (!v.ok) {
             throw new PermanentLaneError(lane, `server returned invalid prior receipt: ${v.problems.join('; ')}`);
           }
-          writeReceiptAtomic(receiptsDir, v.receipt);
+          save(v.receipt);
           recoveredReceipts += 1;
           progressed = true;
           log(`${lane} ${batch.manifest.from}-${batch.manifest.to} (${batch.batchId.slice(0, 12)}) recovered prior receipt`);
@@ -437,6 +478,11 @@ export async function drainReadyLane(opts: ReadyCollectorOptions, lane: Lane): P
       });
       if (commitResp.status !== 200 || !commitResp.data.ok || !commitResp.data.receipt) {
         const detail = commitResp.data.problems?.join('; ') || commitResp.data.error || `HTTP ${commitResp.status}`;
+        if (lane === 'live' && commitResp.status === 409 && !commitResp.data.conflict) {
+          // A purge or a missing staged object invalidated accepted ranges.
+          // Re-read high water before resending the retained transport bytes.
+          throw new TransientError('live staging must be refreshed: ' + detail, 409);
+        }
         throw new PermanentLaneError(
           lane,
           `commit ${batch.batchId.slice(0, 12)} rejected: ${detail}`,
@@ -454,8 +500,8 @@ export async function drainReadyLane(opts: ReadyCollectorOptions, lane: Lane): P
       if (!checkedReceipt.ok) {
         throw new PermanentLaneError(lane, `server commit returned invalid receipt: ${checkedReceipt.problems.join('; ')}`);
       }
-      writeReceiptAtomic(receiptsDir, checkedReceipt.receipt);
       hw = commitResp.data.highWater;
+      save(checkedReceipt.receipt);
       committed += 1;
       progressed = true;
       log(

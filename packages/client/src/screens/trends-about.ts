@@ -1,3 +1,4 @@
+import { usageCoverage } from './coverage.ts';
 /**
  * Trends (/trends) and About (/about) SPA screens rendered synchronously from ViewerIndex.
  */
@@ -7,7 +8,10 @@ import { renderTrendCharts } from './shared.ts';
 import type { ScreenResult } from './types.ts';
 
 export function renderTrendsScreen(route: Extract<ViewerRoute, { kind: 'trends' }>, idx: ViewerIndex): ScreenResult {
-  const trends = idx.doc.trends;
+  const usage = usageCoverage(idx.doc.meta);
+  const trends = usage.notice
+    ? { ...idx.doc.trends, series: idx.doc.trends.series.filter((s) => s.key === 'commits') }
+    : idx.doc.trends;
   const intro = idx.t('trends.intro');
   const days =
     trends.series[0]?.daily.map((_, i) => new Date(Date.parse(`${trends.from}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10)) ?? [];
@@ -15,6 +19,7 @@ export function renderTrendsScreen(route: Extract<ViewerRoute, { kind: 'trends' 
   const html = `<div class="pg-trends">
     <h1 class="title page-h">Trends</h1>
     <p class="lead${isPlaceholder(intro) ? ' placeholder' : ''}">${escHtml(intro)}</p>
+    ${usage.notice ? `<p class="note">${escHtml(usage.notice)}. Daily usage charts are hidden until coverage recovers.</p>` : ''}
     <span class="label">Daily since ${escHtml(dayMonthYear(trends.from))} · line = running total · bars = per day</span>
     ${renderTrendCharts(trends, ['commits', 'modelCalls', 'tokensIn', 'tokensOut'], true)}
     <details class="daily">

@@ -19,24 +19,19 @@ import {
   applyEvents,
   canonicalJson,
   parseNdjson,
-  serialize,
   sha256Hex,
   utf8ByteCompare,
   type Envelope,
-  type Pointer,
   type RawState,
-  type SnapshotDoc,
 } from '@loop/contract';
 import type { Card } from '@loop/compiler/cards';
 import { projectSnapshot } from '@loop/compiler/project';
 import { renderMissingCards } from './cards.ts';
-import { recordsStub, type Env, type ProjectionParams } from './env.ts';
-import { epochPointerKey, publicTraceIndexKey, readEpochRegistry } from './epochs.ts';
+import { recordsStub, publicationStub, type Env, type ProjectionParams } from './env.ts';
+import { forEachBounded, jsonBytes, putImmutable, storeCandidate } from './candidate.ts';
+import type { Publication } from './selection.ts';
 import type { CheckpointMeta, ProjectionBoundary } from './records.ts';
-import { tenant as tenantEntryV1, tenantForSchema } from './tenants.ts';
-
-const JSON_META = { httpMetadata: { contentType: 'application/json; charset=utf-8' } };
-const POINTER_META = { httpMetadata: { contentType: 'application/json; charset=utf-8', cacheControl: 'public, max-age=5' } };
+import { tenantForSchema } from './tenants.ts';
 
 export interface FoldedCheckpoint {
   v: 1;
@@ -160,7 +155,10 @@ export async function executeProjectionBuild(
     : await recordsStub(env, tenant, epoch).projectionBoundary(upTo);
 
   const schemaId = params.schema ?? boundary.schema ?? (epoch ? 'in-the-loop@2' : 'in-the-loop@1');
-  const t = tenantForSchema(tenant, schemaId) ?? tenantEntryV1(tenant);
+  if (tenant !== boundary.tenant || epoch !== boundary.epoch || schemaId !== boundary.schema || boundary.upTo !== upTo) {
+    throw new Error('workflow is not at the requested tenant, epoch, schema and complete boundary');
+  }
+  const t = tenantForSchema(tenant, schemaId);
   if (!t) throw new Error(`unknown tenant ${tenant} for schema ${schemaId}`);
 
   const effectiveUpTo = boundary.upTo;
@@ -180,14 +178,22 @@ export async function executeProjectionBuild(
   const startAfterSeq = loadedCp ? loadedCp.seq : 0;
 
   let last: Envelope | null = null;
+  let cursor = startAfterSeq;
   for (const s of boundary.segments) {
     if (s.to <= startAfterSeq) continue;
     const obj = await env.RAW.get(s.key);
     if (!obj) throw new Error(`segment ${s.key} is missing`);
-    const events = (parseNdjson(await obj.text()) as Envelope[]).filter((e) => e.seq > startAfterSeq && e.seq <= effectiveUpTo);
+    const raw = await obj.text();
+    if (await sha256Hex(raw) !== s.sha256) throw new Error('stored records segment digest mismatch');
+    const events = parseNdjson(raw) as Envelope[];
+    if (s.from !== cursor + 1 || s.to > effectiveUpTo || events.length !== s.to - cursor
+      || events.some((event, i) => event.seq !== s.from + i)) throw new Error('noncontiguous projection input');
+    cursor = s.to;
     applyEvents(state, events);
     if (events.length) last = events[events.length - 1]!;
   }
+
+  if (cursor !== effectiveUpTo) throw new Error('incomplete projection input');
 
   // Always prefer frozen manifest SHA and observation time; never fall back to Date.now() if manifest/event time exists!
   const sourceSha = boundary.source.sha ?? last?.source.sha ?? null;
@@ -205,37 +211,12 @@ export async function executeProjectionBuild(
     options: { strict: env.STRICT_COPY === 'true' },
   });
 
-  // Avoid unbounded STATIC.list(): seed known document hashes from prior snapshot + targeted HEAD checks.
-  const known = new Set<string>();
-  if (boundary.previousSnapshot) {
-    const prevObj = await env.STATIC.get(`data/${tenant}/snapshots/${boundary.previousSnapshot}.json`);
-    if (prevObj) {
-      try {
-        const prevSnap = (await prevObj.json()) as SnapshotDoc;
-        for (const h of Object.values(prevSnap.documents ?? {})) known.add(h);
-      } catch {
-        // Ignore malformed prior snapshot; HEAD check handles misses cleanly.
-      }
-    }
-  }
-
-  const prefix = `data/${tenant}/docs/`;
+  // Compare bytes even for reused objects: a surviving name or HEAD is insufficient.
   let written = 0;
-  for (const [hash, doc] of result.blobs) {
-    if (known.has(hash)) continue;
-    const docKey = `${prefix}${hash}.json`;
-    if (await env.STATIC.head(docKey)) continue;
-    await env.STATIC.put(docKey, serialize(doc), JSON_META);
-    written += 1;
-  }
-
-  // Write immutable snapshot descriptor BEFORE pointer switch.
-  await env.STATIC.put(`data/${tenant}/snapshots/${result.snapshot.id}.json`, serialize(result.snapshot), JSON_META);
-
-  // Store private on-demand trace URL index in private RAW (never in immutable public documents).
-  if (result.records.traceIndex) {
-    await env.RAW.put(publicTraceIndexKey(tenant, epoch), `${canonicalJson(result.records.traceIndex)}\n`, JSON_META);
-  }
+  await forEachBounded([...result.blobs], async ([hash, doc]) => {
+    if (await putImmutable(env.STATIC, 'data/' + tenant + '/docs/' + hash + '.json', jsonBytes(doc))) written++;
+  });
+  await storeCandidate(env, result.snapshot, result.records.traceIndex, boundary.segments.at(-1)?.batchId);
 
   // Persist verified folded checkpoint at this complete boundary.
   if (effectiveUpTo > startAfterSeq) {
@@ -248,7 +229,7 @@ export async function executeProjectionBuild(
       state,
     });
     const cpKey = checkpointKey(tenant, epoch, effectiveUpTo);
-    await env.RAW.put(cpKey, cp.text, { ...JSON_META, sha256: cp.sha256 });
+    await env.RAW.put(cpKey, cp.text, { httpMetadata: { contentType: 'application/json' }, sha256: cp.sha256 });
     if (!(await env.RAW.head(cpKey))) {
       throw new Error(`checkpoint write verification failed for ${cpKey}`);
     }
@@ -291,89 +272,9 @@ export async function verifyAndRenderCards(
   return { rendered };
 }
 
-async function conditionalPointerSwitch(
-  bucket: R2Bucket,
-  key: string,
-  next: Pointer,
-  opts: { allowEpochChange?: boolean } = {},
-): Promise<{ moved: boolean; readback: Pointer }> {
-  const cur = await bucket.get(key);
-  const prev = cur ? ((await cur.json()) as Pointer) : null;
-
-  if (prev) {
-    const sameEpoch = (prev.epoch ?? null) === (next.epoch ?? null);
-    if (sameEpoch) {
-      const prevGen = prev.generation ?? 0;
-      const nextGen = next.generation ?? 0;
-      if (prev.seq > next.seq) return { moved: false, readback: prev };
-      if (prev.seq === next.seq && prevGen > nextGen) return { moved: false, readback: prev };
-      if (prev.seq === next.seq && prevGen === nextGen && prev.snapshot === next.snapshot) {
-        return { moved: false, readback: prev };
-      }
-    } else if (!opts.allowEpochChange) {
-      return { moved: false, readback: prev };
-    }
-  }
-
-  const put = await bucket.put(key, serialize(next), {
-    ...POINTER_META,
-    onlyIf: cur ? { etagMatches: cur.etag } : { etagDoesNotMatch: '*' },
-  });
-  if (put === null) {
-    throw new Error(`conditional pointer put failed on ${key} (concurrent update); retrying`);
-  }
-
-  // Read back the resulting pointer to verify durability before advancing `published`!
-  const verifyObj = await bucket.get(key);
-  if (!verifyObj) throw new Error(`pointer readback failed: ${key} missing after put`);
-  const readback = (await verifyObj.json()) as Pointer;
-  if (readback.snapshot !== next.snapshot || readback.seq < next.seq || (readback.generation ?? 0) < (next.generation ?? 0)) {
-    throw new Error(`pointer readback mismatch on ${key}: expected ${next.snapshot}@${next.seq}/g${next.generation ?? 0}, got ${readback.snapshot}@${readback.seq}/g${readback.generation ?? 0}`);
-  }
-  return { moved: true, readback };
-}
-
-export async function switchPointersWithReadback(
-  env: Env,
-  params: { tenant: string; epoch: string | null; upTo: number; generation: number; snapshot: string; sourceAt: string },
-): Promise<{ moved: boolean; activeMoved: boolean; pointer: Pointer }> {
-  const { tenant, epoch, upTo, generation, snapshot, sourceAt } = params;
-  // Verify snapshot exists in STATIC before switching any pointer.
-  if (!(await env.STATIC.head(`data/${tenant}/snapshots/${snapshot}.json`))) {
-    throw new Error(`snapshot data/${tenant}/snapshots/${snapshot}.json missing; refusing pointer switch`);
-  }
-
-  const nextPointer: Pointer = {
-    v: 1,
-    tenant,
-    ...(epoch ? { epoch } : {}),
-    generation,
-    snapshot,
-    seq: upTo,
-    at: sourceAt,
-  };
-
-  let epochMoved = false;
-  let verifiedPtr = nextPointer;
-  if (epoch) {
-    const res = await conditionalPointerSwitch(env.STATIC, epochPointerKey(tenant, epoch), nextPointer);
-    epochMoved = res.moved;
-    verifiedPtr = res.readback;
-  }
-
-  // Only update top-level data/<tenant>/latest.json if this epoch is explicitly active (or legacy v1 when no active epoch is configured).
-  const reg = await readEpochRegistry(env, tenant);
-  const shouldUpdateActive = epoch ? reg.active === epoch : reg.active === null;
-  let activeMoved = false;
-  if (shouldUpdateActive) {
-    const res = await conditionalPointerSwitch(env.STATIC, `data/${tenant}/latest.json`, nextPointer, {
-      allowEpochChange: Boolean(epoch && reg.active === epoch),
-    });
-    activeMoved = res.moved;
-    verifiedPtr = res.readback;
-  }
-
-  return { moved: epochMoved || activeMoved, activeMoved, pointer: verifiedPtr };
+export async function switchPointersWithReadback(env: Env, params: Publication) {
+  const { moved, activeMoved, pointer } = await publicationStub(env, params.tenant).publish(params);
+  return { moved, activeMoved, pointer };
 }
 
 /** Run the full projection pipeline outside a Cloudflare Workflow (used directly by integration tests). */
@@ -391,6 +292,7 @@ export async function runProjectionPipeline(env: Env, params: ProjectionParams, 
       generation,
       snapshot: built.snapshot,
       sourceAt: built.sourceAt,
+      activation: params.activation,
     });
     const cb = hooks.markPublished
       ? await hooks.markPublished(tenant, epoch, built.upTo, built.snapshot, {
@@ -440,6 +342,7 @@ export class ProjectionWorkflow extends WorkflowEntrypoint<Env, ProjectionParams
           generation,
           snapshot: built.snapshot,
           sourceAt: built.sourceAt,
+          activation: params.activation,
         }),
       );
 

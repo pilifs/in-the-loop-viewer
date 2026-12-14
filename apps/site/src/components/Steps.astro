@@ -3,7 +3,7 @@
 import type { StepState } from '@loop/contract';
 interface Props { steps: Array<{ name: string; state: StepState }>; label?: string }
 const { steps, label = 'Steps' } = Astro.props;
-const word: Record<StepState, string> = { done: 'done', running: 'running now', next: 'next', waiting: 'waiting', skipped: 'skipped' };
+const word: Record<StepState, string> = { done: 'done', running: 'running now', next: 'next', archived: 'archived', waiting: 'waiting', skipped: 'skipped' };
 ---
 <ol class="steps" aria-label={label}>
   {steps.map((s, i) => (

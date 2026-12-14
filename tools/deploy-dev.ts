@@ -1,8 +1,8 @@
 /**
- * Build, deploy to Cloudflare dev (ingest Worker, R2 static assets + projected snapshot, site
+ * Build, deploy to Cloudflare dev (ingest Worker, R2 assets, optional isolated fixtures, site
  * Worker), and commit & push to git main in one repeatable command.
  *
- *   npm run deploy:dev [-- -m "Commit message"] [--project] [--recopy] [--site-only] [--no-data] [--no-push] [--force-upload]
+ *   npm run deploy:dev [-- -m "Commit message"] [--project] [--recopy] [--site-only] [--no-data|--upload-fixtures] [--no-push] [--force-upload]
  *
  * Immutable hashed objects (_astro/*, data/<tenant>/docs/*, og/*, snapshots/*) are checked via HEAD
  * against STATIC_ORIGIN (including Content-Type verification) so unchanged files are skipped.
@@ -32,7 +32,10 @@ const commitMessage = argValue('--message', '-m');
 const doRecopy = has('--recopy');
 const doProject = has('--project') || doRecopy;
 const siteOnly = has('--site-only');
-const noData = has('--no-data');
+const fixtures = has('--upload-fixtures');
+if (fixtures && has('--no-data')) throw new Error('choose one of --upload-fixtures and --no-data');
+if (!/^[a-z0-9-]+$/.test(tenant)) throw new Error('invalid tenant');
+const fixtureRoot = `fixtures/${tenant}`;
 const noPush = has('--no-push');
 const forceUpload = has('--force-upload');
 
@@ -131,13 +134,13 @@ async function uploadImmutableFiles(
   return { uploaded, skipped };
 }
 
-// 1. Project snapshot if requested or missing
+// 1. Project only on explicit request. Code deployments never touch the selected data.
 const dataDir = join(root, '.data', tenant);
 if (doRecopy) {
   console.log('→ Recopying stand-in copy into raw stream…');
   run('npm', ['run', 'recopy']);
 }
-if (doProject || (!noData && !existsSync(join(dataDir, 'latest.json')))) {
+if (doProject || (fixtures && !existsSync(join(dataDir, 'latest.json')))) {
   console.log('→ Projecting local snapshot…');
   run('npm', ['run', 'project']);
 }
@@ -170,7 +173,7 @@ console.log(`  _astro/*: ${astroStats.uploaded} uploaded, ${astroStats.skipped} 
 
 // 5. Upload projected snapshot docs, OG cards, snapshot manifest, and latest.json
 let snapshotId: string | null = null;
-if (!noData) {
+if (fixtures) {
   const latestPath = join(dataDir, 'latest.json');
   const latest = JSON.parse(readFileSync(latestPath, 'utf8')) as { snapshot: string };
   snapshotId = latest.snapshot;
@@ -180,7 +183,7 @@ if (!noData) {
   console.log(`→ Syncing snapshot ${snapshotId} to loop-dev-static…`);
   const uniqueHashes = [...new Set(Object.values(snap.documents))];
   const docEntries = uniqueHashes.map((h) => ({
-    key: `data/${tenant}/docs/${h}.json`,
+    key: `${fixtureRoot}/docs/${h}.json`,
     file: join(dataDir, 'docs', `${h}.json`),
     ct: 'application/json; charset=utf-8',
   }));
@@ -191,13 +194,13 @@ if (!noData) {
   if (existsSync(ogDir)) {
     const ogEntries = readdirSync(ogDir)
       .filter((f) => f.endsWith('.png'))
-      .map((f) => ({ key: `og/${f}`, file: join(ogDir, f), ct: 'image/png' }));
+      .map((f) => ({ key: `${fixtureRoot}/og/${f}`, file: join(ogDir, f), ct: 'image/png' }));
     const ogStats = await uploadImmutableFiles(ogEntries);
     console.log(`  og cards: ${ogStats.uploaded} uploaded, ${ogStats.skipped} unchanged`);
   }
 
   const snapStats = await uploadImmutableFiles([
-    { key: `data/${tenant}/snapshots/${snapshotId}.json`, file: snapPath, ct: 'application/json; charset=utf-8' },
+    { key: `${fixtureRoot}/snapshots/${snapshotId}.json`, file: snapPath, ct: 'application/json; charset=utf-8' },
   ]);
   if (snapStats.uploaded) console.log(`  snapshot manifest uploaded`);
 
@@ -205,14 +208,14 @@ if (!noData) {
   let remoteSnap: string | null = null;
   if (!forceUpload) {
     try {
-      const r = await fetch(`${STATIC_ORIGIN}/data/${tenant}/latest.json`);
+      const r = await fetch(`${STATIC_ORIGIN}/${fixtureRoot}/latest.json`);
       if (r.ok) remoteSnap = ((await r.json()) as { snapshot?: string }).snapshot ?? null;
     } catch {
       remoteSnap = null;
     }
   }
   if (forceUpload || remoteSnap !== snapshotId) {
-    putR2(`data/${tenant}/latest.json`, latestPath, 'application/json; charset=utf-8', 'public, max-age=15');
+    putR2(`${fixtureRoot}/latest.json`, latestPath, 'application/json; charset=utf-8', 'public, max-age=15');
     console.log(`  pointer updated → ${snapshotId}`);
   } else {
     console.log(`  pointer already at ${snapshotId}`);

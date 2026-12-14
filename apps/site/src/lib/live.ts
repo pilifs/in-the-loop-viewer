@@ -216,14 +216,14 @@ export async function stateDoc(tenant: string, m: LiveModels): Promise<LiveState
 
   for (const a of m.now.agents) {
     if (a.streamId) runningByStream.set(a.streamId, a);
-    if (a.session) runningBySession.set(a.session, a);
+    if (!a.streamId && a.session) runningBySession.set(a.session, a);
   }
 
   for (const [id, s] of Object.entries(m.view?.sessions ?? {})) {
     const key = s.streamId || id;
-    const match = runningByStream.get(key) ?? (s.session ? runningBySession.get(s.session) : undefined);
+    const match = runningByStream.get(key) ?? (!s.streamId && s.session ? runningBySession.get(s.session) : undefined);
     sessions[key] = s.lastSeq;
-    if (s.session && s.session !== key && !(s.session in sessions)) {
+    if (!s.streamId && s.session && s.session !== key && !(s.session in sessions)) {
       sessions[s.session] = s.lastSeq;
     }
     streams[key] = {
@@ -237,7 +237,7 @@ export async function stateDoc(tenant: string, m: LiveModels): Promise<LiveState
       since: s.since ?? match?.since ?? null,
       endedAt: s.endedAt ?? null,
       dropped: s.dropped ?? 0,
-      running: Boolean(match ?? s.running),
+      running: m.view?.state ? Boolean(match) : Boolean(s.running && !s.endedAt),
       headless: match?.headless ?? s.headless ?? false,
       model: match?.model ?? s.model ?? null,
       effort: match?.effort ?? s.effort ?? null,
@@ -299,7 +299,7 @@ export async function stateDoc(tenant: string, m: LiveModels): Promise<LiveState
             ids: m.jobs.jobs.map((j) => j.id),
           }
         : null,
-    logsPaused: m.view?.logsPaused ?? false,
+    logsPaused: m.view?.logsPaused ?? true,
     resumeCutoff: m.view?.resumeCutoff ?? null,
   };
 }

@@ -5,7 +5,7 @@
  * freshness: html[data-fresh] restyles it on the client as the live state ages.
  */
 import Steps from '../Steps.astro';
-import { hhmm, int, model, plural } from '../../lib/format.ts';
+import { hhmm, model, plural } from '../../lib/format.ts';
 import type { NowModel } from '../../lib/live.ts';
 interface Props { now: NowModel; hasBrief: boolean; lastSession: { label: string; run: string | null; ended: string | null; brief: boolean } | null; idleCopy: string }
 const { now, hasBrief, lastSession, idleCopy } = Astro.props;
@@ -19,7 +19,7 @@ const briefHref = now.run && hasBrief ? `/briefs/${now.run.brief}` : '/live';
     <b class="now-title">The factory is between briefs</b>
     <p class="note">
       {lastSession ? (
-        <>The last one, {lastSession.brief ? <a href={`/briefs/${lastSession.run}`}>{lastSession.label}</a> : lastSession.label}, finished at <time datetime={lastSession.ended ?? ''}>{hhmm(lastSession.ended)}</time> UTC. </>
+        <>The last recorded session, {lastSession.brief ? <a href={`/briefs/${lastSession.run}`}>{lastSession.label}</a> : lastSession.label}, finished at <time datetime={lastSession.ended ?? ''}>{hhmm(lastSession.ended)}</time> UTC. </>
       ) : null}
       {idleCopy}
     </p>
@@ -42,7 +42,7 @@ const briefHref = now.run && hasBrief ? `/briefs/${now.run.brief}` : '/live';
   </div>
 )}
 <div class="now-links small">
-  {now.queued > 0 ? <a href="/queue">{int(now.queued)} {now.queued === 1 ? 'brief' : 'briefs'} queued</a> : <a href="/queue">Queue is empty</a>}
+  <a href="/queue">View queue</a>
   {now.lastLanding?.at && <span>Landed <time datetime={now.lastLanding.at}>{hhmm(now.lastLanding.at)}</time> · {now.lastLanding.run}</span>}
 </div>
 {now.hold && <p class="note">On hold since <time datetime={now.hold.since}>{hhmm(now.hold.since)}</time> UTC: {now.hold.reason}</p>}

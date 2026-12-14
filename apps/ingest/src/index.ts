@@ -20,14 +20,13 @@
  */
 import { isHex32, isHex64, type HighWater, type IngestReply, type Lane } from '@loop/contract';
 import { SCHEMA_HEADER, SEGMENT_SHA256_HEADER, SEGMENT_TYPE_HEADER, verify } from './auth.ts';
-import { liveStub, recordsStub, type Env } from './env.ts';
+import type { ReleaseBoundary } from './candidate.ts';
+import { liveStub, recordsStub, publicationStub, type Env } from './env.ts';
 import {
   isEpochAllowed,
   readEpochRegistry,
   readWithdrawals,
-  recordLivePausePolicy,
   recordTraceWithdrawal,
-  registerEpoch,
 } from './epochs.ts';
 
 export { FactoryRecords } from './records.ts';
@@ -64,7 +63,7 @@ async function admin(request: Request, env: Env, tenant: string, action: string)
   const queryEpoch = url.searchParams.get('epoch');
 
   if (action === 'epoch' && request.method === 'GET') {
-    const registry = await readEpochRegistry(env, tenant);
+    const registry = await publicationStub(env, tenant).reconcileSelection(tenant);
     return json({ ok: true, registry });
   }
   if (action === 'epoch' && request.method === 'POST') {
@@ -73,17 +72,18 @@ async function admin(request: Request, env: Env, tenant: string, action: string)
       epoch?: string;
       allow?: boolean;
       activate?: boolean;
+      release?: ReleaseBoundary;
     };
     if (!body.epoch || !isHex32(body.epoch)) {
       return json({ ok: false, error: 'send {"epoch": "<32hex>", "action"?: "register"|"activate"|"rollback", "allow"?: true, "activate"?: bool}' }, 400);
     }
     const wantActivate = body.action === 'activate' || body.action === 'rollback' || Boolean(body.activate);
-    const requireVerifiedPointer = body.action === 'rollback';
     try {
-      const res = await registerEpoch(env, tenant, body.epoch, {
+      const res = await publicationStub(env, tenant).registerEpoch({
+        tenant, epoch: body.epoch,
         allow: body.allow ?? true,
         activate: wantActivate,
-        requireVerifiedPointer,
+        release: body.release,
       });
       return json({ ok: true, ...res });
     } catch (err) {
@@ -116,9 +116,13 @@ async function admin(request: Request, env: Env, tenant: string, action: string)
     }
     const reg = await readEpochRegistry(env, tenant);
     const targetEpoch = body.epoch ?? queryEpoch ?? reg.active;
-    const res = await liveStub(env, tenant, targetEpoch).setLogsPaused(paused, purge);
-    await recordLivePausePolicy(env, tenant, paused, res.resumeCutoff);
-    return json({ ok: true, epoch: targetEpoch, ...res });
+    if (targetEpoch !== null && !isHex32(targetEpoch)) return json({ ok: false, error: 'invalid live epoch' }, 400);
+    try {
+      const res = await liveStub(env, tenant).controlLogs(tenant, targetEpoch, paused, purge);
+      return json({ ok: true, epoch: targetEpoch, ...res });
+    } catch (error) {
+      return json({ ok: false, error: (error as Error).message }, 409);
+    }
   }
   if (action === 'reproject' && request.method === 'POST') {
     const body = (await request.json().catch(() => ({}))) as { epoch?: string };

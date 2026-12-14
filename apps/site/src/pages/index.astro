@@ -5,6 +5,7 @@
  * Snapshot-only SSR: never awaits FactoryLive RPC; reads meta, copy, og, summary, proofs, home,
  * trends and queue in parallel right after pinning one snapshot.
  */
+import { queueAvailability, usageCoverage } from '@client/screens/coverage.ts';
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import ClaimBoardSvg from '../components/ClaimBoardSvg.astro';
@@ -102,6 +103,9 @@ const projectsHref = href('/proofs/projects', baseQuery, { source: 'pull-request
 const jobsHref = period === 'all' ? '/factory#jobs' : `/factory?period=${period}#jobs`;
 const modelsHref = period === 'all' ? '/factory#models' : `/factory?period=${period}#models`;
 
+const health = queueAvailability(c.meta);
+const usage = usageCoverage(c.meta);
+const until = health.current ? health.until : undefined;
 Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
 ---
@@ -328,6 +332,8 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
             <small>{int(commits7)} in the last week</small>
           </a>
 
+          {usage.notice && <p class="note">{usage.notice}</p>}
+          {usage.measured && <>
           <a
             class="f-tile tile-interactive"
             href={modelsHref}
@@ -354,9 +360,10 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
             <small>{pct(sum.cacheHitRatio)} cache hits</small>
           </a>
 
-          <a
+          </>}
+          {health.current ? <a
             class="f-tile tile-interactive"
-            href="/queue"
+            href="/queue" data-queue-until={until}
             data-peek="true"
             data-hint-title={`${int(queue.startable)} briefs queued`}
             data-hint-body={`Recorded in snapshot on ${dayMonthYear(queue.asOf)} at ${hhmm(queue.asOf)} UTC.`}
@@ -365,7 +372,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
             <span class="m-label"><Icon name="queue" size={15} /><span>Queued briefs</span></span>
             <b class="f-num">{int(queue.startable)}</b>
             <small>At snapshot ({dayMonth(queue.asOf)})</small>
-          </a>
+          </a> : <a class="f-tile" href="/queue">{health.notice}</a>}
         </div>
 
         <a class="live-strip" href="/live">
@@ -374,8 +381,8 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
               <span class="dot" aria-hidden="true"></span>
               <span>Factory activity · {dayMonth(c.meta.asOf)}, {hhmm(c.meta.asOf)} UTC</span>
             </span>
-            <span class="ls-title">
-              {queue.active ? (queue.active.title ?? queue.active.id).replace(/^\d+\s·\s/, '') : 'Idle between briefs'}
+            <span class="ls-title" data-queue-until={until}>
+              {health.notice || (queue.active ? (queue.active.title ?? queue.active.id).replace(/^\d+\s·\s/, '') : 'Idle between briefs')}
             </span>
           </span>
           <span class="ls-go">View live ›</span>

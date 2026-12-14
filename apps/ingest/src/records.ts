@@ -31,6 +31,8 @@ import {
   type V2RecordsHighWater,
   type V2SegmentReply,
 } from '@loop/contract';
+import { restrictTraceLinks } from './epochs.ts';
+import { activationGeneration, publish, reconcileSelection, registerEpoch, type Publication, type EpochRequest } from './selection.ts';
 import { destinationOf, type Env } from './env.ts';
 import { tenant as tenantEntryV1, tenantV2 } from './tenants.ts';
 
@@ -72,6 +74,27 @@ export interface ProjectionBoundary {
 
 export class FactoryRecords extends DurableObject<Env> {
   private sql: SqlStorage;
+
+  // Only the tenant publication instance handles these calls. R2 awaits otherwise
+  // permit interleaving. A restart recovers the selection from latest.json.
+  private publicationTail = Promise.resolve();
+  private ordered<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.publicationTail.then(work);
+    this.publicationTail = result.then(() => {}, () => {});
+    return result;
+  }
+
+  async registerEpoch(req: EpochRequest) {
+    return this.ordered(() => registerEpoch(this.env, req));
+  }
+
+  async reconcileSelection(tenant: string) {
+    return this.ordered(() => reconcileSelection(this.env, tenant));
+  }
+
+  async publish(req: Publication) {
+    return this.ordered(() => publish(this.env, req));
+  }
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -545,6 +568,22 @@ export class FactoryRecords extends DurableObject<Env> {
       prevRow = { type: st.elem_type, key: st.last_key };
     }
 
+    // Deny superseded URLs across epochs before acknowledging the restriction. Failure
+    // after this point leaves a conservative denial in force until idempotent retry.
+    const unavailable: string[] = [], withdrawn: string[] = [];
+    for (const row of stagedRows) {
+      if (row.elem_type !== 'session') continue;
+      const bytes = await (await this.env.RAW.get(row.key))?.text();
+      if (!bytes || (await sha256Hex(bytes)) !== row.stored_sha256) {
+        return { status: 409, reply: { ok: false, problems: ['missing or corrupt staged session data'], highWater: hw() } };
+      }
+      for (const entry of parseNdjson(bytes) as Envelope<{ archiveState: string; publicUrl: string | null }>[]) {
+        if (entry.data?.archiveState === 'withheld') withdrawn.push(entry.key);
+        else if (entry.deleted || entry.data?.archiveState !== 'available' || !entry.data.publicUrl) unavailable.push(entry.key);
+      }
+    }
+    await restrictTraceLinks(this.env, tenant, epoch, manifest.to, manifest.source.at, unavailable, withdrawn);
+
     // 5. Persist immutable original manifest bytes to RAW before committing metadata atomically.
     const manifestKey = `raw/${tenant}/epochs/${epoch}/manifests/records/${batchId}.json`;
     await this.env.RAW.put(manifestKey, manifestBytes, {
@@ -734,7 +773,7 @@ export class FactoryRecords extends DurableObject<Env> {
     opts: { generation?: number; runId?: string; verifiedPointer?: boolean } = {},
   ): Promise<{ accepted: boolean; reason?: string }> {
     const activeRun = this.get('projecting_run_id') ?? this.get('projecting');
-    if (opts.runId && activeRun && opts.runId !== activeRun) {
+    if (opts.runId && opts.runId !== activeRun) {
       return { accepted: false, reason: `superseded workflow callback (${opts.runId} != ${activeRun})` };
     }
     const gen = opts.generation ?? Number(this.get('projecting_generation') ?? 0);
@@ -768,12 +807,13 @@ export class FactoryRecords extends DurableObject<Env> {
   /** Called by the Workflow when it fails; schedules a retry alarm even with no new input. */
   async markFailed(error: string, opts: { runId?: string; generation?: number } = {}): Promise<{ accepted: boolean }> {
     const activeRun = this.get('projecting_run_id') ?? this.get('projecting');
-    if (opts.runId && activeRun && opts.runId !== activeRun) {
+    if (opts.runId && opts.runId !== activeRun) {
       return { accepted: false };
     }
     this.set('projecting', null);
     this.set('projecting_run_id', null);
     this.set('projecting_at', null);
+    if (this.complete === this.published) this.set('reproject_requested', '1');
     this.set('last_error', error.slice(0, 1500));
     const retries = Number(this.get('retry_count') ?? 0) + 1;
     this.set('retry_count', retries);
@@ -817,7 +857,8 @@ export class FactoryRecords extends DurableObject<Env> {
     try {
       await this.env.PROJECTION.create({
         id,
-        params: { tenant, epoch, upTo, generation: nextGen, runId: id, schema },
+        params: { tenant, epoch, upTo, generation: nextGen, runId: id, schema,
+          activation: await activationGeneration(this.env, tenant) },
       });
       this.set('projecting', id);
       this.set('projecting_run_id', id);

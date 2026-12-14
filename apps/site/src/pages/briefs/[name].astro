@@ -1,5 +1,6 @@
 ---
 /** One brief: its status, lead, sections, and the cohort of cases with where each stands. */
+import { queueAvailability } from '@client/screens/coverage.ts';
 import Base from '../../layouts/Base.astro';
 import { chrome } from '../../lib/page.ts';
 import { maybeDoc } from '../../lib/store.ts';
@@ -13,9 +14,12 @@ if (!b) {
   Astro.locals.cache = POLICIES.page;
   return new Response(null, { status: 404 });
 }
+const availability = queueAvailability(c.meta);
 const running = b.status.label === 'Running' || b.status.label === 'Has the turn';
 const caseDoc = `cases/${b.name}` in c.snap.documents;
 const stepOf = (m: (typeof b.cohort)[number]) => {
+  if (m.stands === 'archived') return { text: 'archived', cls: 'archived' };
+  if (!availability.current) return { text: 'unknown', cls: 'waiting' };
   if (m.stands === 'done') return { text: 'done', cls: 'done' };
   if (m.stands === 'set-aside') return { text: 'set aside', cls: 'aside' };
   const cur = Object.entries(m.steps).find(([, s]) => s === 'running');
@@ -37,12 +41,12 @@ Astro.locals.tags = [`s:${c.snap.id}`, `brief:${b.name}`];
   {b.byline && <p class="by">{b.byline}</p>}
   <div class="grid">
     <div class="main">
-      <dl class="facts status">
+      {availability.current || b.status.label === 'Archived' ? <dl class="facts status" data-queue-until={b.status.label === 'Archived' ? undefined : availability.until}>
         <div><dt>Status</dt><dd>{running ? 'Running now' : b.status.label}</dd></div>
         {b.status.since && <div><dt>Since</dt><dd><time datetime={b.status.since}>{dayTime(b.status.since)}</time></dd></div>}
         {b.status.total > 0 && <div><dt>Cases started</dt><dd>{b.status.started} of {b.status.total}</dd></div>}
         {b.status.agent && <div><dt>Domain agent</dt><dd class="mono">{b.status.agent}</dd></div>}
-      </dl>
+      </dl> : <p class="note">{availability.notice}</p>}
       {b.lead.map((p) => <p class="body">{p}</p>)}
       {b.sections.length > 0 && (
         <section>
@@ -66,7 +70,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, `brief:${b.name}`];
               <li>
                 <span class="slot">{m.slot}</span>
                 <span class="who">{m.url ? <a href={m.url}>{m.label}</a> : m.label}{m.title && <span class="small">{m.title}</span>}</span>
-                <span class:list={['st', st.cls]}>{st.text}</span>
+                <span class:list={['st', st.cls]} data-queue-until={availability.current && m.stands !== 'archived' ? availability.until : undefined}>{st.text}</span>
               </li>
             );
           })}

@@ -55,7 +55,7 @@ export async function loadLive(tenant: string, url: URL) {
   const sessionMap = view?.sessions ?? {};
   const findInfo = (streamId?: string | null, session?: string | null): LiveSessionInfo | null => {
     if (streamId && sessionMap[streamId]) return sessionMap[streamId]!;
-    if (session && sessionMap[session]) return sessionMap[session]!;
+    if (!streamId && session && !sessionMap[session]?.streamId) return sessionMap[session] ?? null;
     if (streamId) {
       for (const s of Object.values(sessionMap)) if (s.streamId === streamId) return s;
     }
@@ -170,7 +170,7 @@ export async function loadLive(tenant: string, url: URL) {
       agents.find((a) => a.key === want) ??
       agents.find((a) => a.streamId && a.streamId.startsWith(want)) ??
       agents.find((a) => a.step === want) ??
-      agents.find((a) => a.session && a.session.startsWith(want)) ??
+      agents.find((a) => !view?.epoch && a.session && a.session.startsWith(want)) ??
       null;
     if (selected) {
       streamId = selected.streamId;
@@ -179,7 +179,7 @@ export async function loadLive(tenant: string, url: URL) {
     } else {
       const logHit =
         logs.find((l) => l.key === want || l.streamId.startsWith(want)) ??
-        logs.find((l) => l.session && l.session.startsWith(want)) ??
+        logs.find((l) => !view?.epoch && l.session && l.session.startsWith(want)) ??
         null;
       if (logHit) {
         streamId = logHit.streamId;
@@ -205,7 +205,7 @@ export async function loadLive(tenant: string, url: URL) {
     }
   }
 
-  if (!selected && !streamId) {
+  if (!selected && !streamId && !want) {
     selected = agents.find((a) => a.running && !a.headless) ?? agents[0] ?? null;
     streamId = selected?.streamId ?? null;
     session = selected?.session ?? null;

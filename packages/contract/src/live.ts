@@ -187,6 +187,9 @@ export interface LiveLogRangeResult {
   events: LogEventRecord[];
   firstSeq: number | null;
   lastSeq: number | null;
+  /** Authoritative retained neighbors when the entire requested window is missing. */
+  nextSeq?: number | null;
+  previousSeq?: number | null;
   paused: boolean;
   resumeCutoff: string | null;
   dropped: number;

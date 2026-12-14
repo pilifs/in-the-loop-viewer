@@ -1,3 +1,4 @@
+import { queueAvailability, usageCoverage } from './coverage.ts';
 /**
  * Factory screen renderer (/factory, /factory?period=day|week|month, #jobs, #models)
  * rendered synchronously from ViewerIndex with exact SSR parity.
@@ -98,6 +99,9 @@ export function renderFactoryScreen(
   const { period } = route;
   const doc = idx.doc;
   const meta = doc.meta;
+  const health = queueAvailability(meta);
+  const usage = usageCoverage(meta);
+  const until = health.current && health.until ? ` data-queue-until="${health.until}"` : '';
   const sum = doc.summaries[period];
   const proofsAll = doc.proofs.all;
   const trends = doc.trends;
@@ -106,7 +110,7 @@ export function renderFactoryScreen(
   const t = idx.t;
 
   const maxIn = Math.max(1, ...sum.byModel.map((m) => m.tokensIn));
-  const calls = trends.series.find((s) => s.key === 'modelCalls');
+  const calls = usage.notice ? undefined : trends.series.find((s) => s.key === 'modelCalls');
   const families = (queue.active ? 1 : 0) + queue.waiting.length;
   const enc = encodeURIComponent;
   const rules = [
@@ -127,18 +131,19 @@ export function renderFactoryScreen(
     ${doc.home.featured ? renderFactoryStations(doc.home.featured) : ''}
     <div class="period-wrap">${renderPeriodTabs('/factory', period, sum.window, meta.started)}</div>
 
+    ${usage.notice ? `<p class="note">${escHtml(usage.notice)} · ${escHtml(meta.asOf)}</p>` : ''}
     <div class="tiles six">
       <div class="tile"><span class="k">Jobs</span><span class="v">${int(sum.jobs)}</span></div>
-      <div class="tile"><span class="k">Model calls</span><span class="v">${escHtml(compact(sum.modelCalls))}</span></div>
+      <div class="tile"><span class="k">Model calls</span><span class="v">${usage.measured ? escHtml(compact(sum.modelCalls)) : '—'}</span></div>
       <div class="tile"><span class="k">Commits</span><span class="v">${int(sum.commits)}</span><span class="s">${int(sum.tracedCommits)} traced to a session</span></div>
-      <div class="tile"><span class="k">Tokens in</span><span class="v">${escHtml(compact(sum.tokensIn))}</span><span class="s">${pct(sum.cacheHitRatio)} cache hits</span></div>
-      <div class="tile"><span class="k">Tokens out</span><span class="v">${escHtml(compact(sum.tokensOut))}</span></div>
+      <div class="tile"><span class="k">Tokens in</span><span class="v">${usage.measured ? escHtml(compact(sum.tokensIn)) : '—'}</span>${usage.measured ? `<span class="s">${pct(sum.cacheHitRatio)} cache hits</span>` : ''}</div>
+      <div class="tile"><span class="k">Tokens out</span><span class="v">${usage.measured ? escHtml(compact(sum.tokensOut)) : '—'}</span></div>
       <div class="tile"><span class="k">Trace log size</span><span class="v">${escHtml(bytes(sum.traceLogBytes))}</span><span class="s">zipped</span></div>
     </div>
 
     <div class="cols">
       <section class="sec" id="models" aria-labelledby="h-models">
-        <div class="sec-h"><h2 id="h-models">Tokens by model</h2><span class="small">all ${sum.byModel.length} models · in · out</span></div>
+        ${usage.measured ? `<div class="sec-h"><h2 id="h-models">Tokens by model</h2><span class="small">${sum.byModel.length} models · in · out</span></div>
         <table class="models">
           <caption class="sr-only">Tokens in and out by model</caption>
           <thead class="sr-only"><tr><th>Model</th><th>Share of tokens in</th><th>Tokens in</th><th>Tokens out</th></tr></thead>
@@ -153,14 +158,14 @@ export function renderFactoryScreen(
             )
             .join('')}</tbody>
         </table>
-        ${sum.apportionedTokensIn > 0 && sum.tokensIn > 0 ? `<p class="small muted est">Estimated in part: a session that ran more than one model reports one total, so ${pct(sum.apportionedTokensIn / sum.tokensIn)} of tokens in are split between models by their share of model calls.</p>` : ''}
+        ${sum.apportionedTokensIn > 0 && sum.tokensIn > 0 ? `<p class="small muted est">Estimated in part: a session that ran more than one model reports one total, so ${pct(sum.apportionedTokensIn / sum.tokensIn)} of tokens in are split between models by their share of model calls.</p>` : ''}` : '<h2 id="h-models">Metrics pending</h2>'}
       </section>
 
       <section class="sec" aria-labelledby="h-around">
         <div class="sec-h"><h2 id="h-around">Around the factory</h2></div>
         <ul>
-          <li><a class="link-row" href="/live"><span><b>Live activity</b> <span class="muted">${escHtml(queue.active ? (queue.active.title ?? queue.active.id).replace(/^\d+\s·\s/, '') : 'View live status')}</span></span><span class="ar">›</span></a></li>
-          <li><a class="link-row" href="/queue"><span><b>Queue</b> <span class="muted">${int(queue.startable)} briefs queued · ${families} families</span></span><span class="ar">›</span></a></li>
+          <li><a class="link-row" href="/live"><span><b>Live activity</b> <span class="muted"${until}>${escHtml(health.notice || (queue.active ? (queue.active.title ?? queue.active.id).replace(/^\d+\s·\s/, '') : 'View live status'))}</span></span><span class="ar">›</span></a></li>
+          <li><a class="link-row" href="/queue"><span><b>Queue</b> <span class="muted"${until}>${health.notice || `${int(queue.startable)} briefs queued · ${families} families`}</span></span><span class="ar">›</span></a></li>
           ${calls ? `<li><a class="link-row" href="/trends#modelCalls"><span><b>Trends</b> <span class="muted">Peak ${int(calls.peak.value)} model calls on ${escHtml(dayMonth(calls.peak.day))}</span></span><span class="ar">›</span></a></li>` : ''}
           <li><a class="link-row" href="/proofs?source=pull-requests"><span><b>Proofs</b> <span class="muted">${int(prCount)} pull requests checked</span></span><span class="ar">›</span></a></li>
         </ul>
@@ -192,7 +197,7 @@ export function renderFactoryScreen(
       <section class="sec" aria-labelledby="h-data">
         <div class="sec-h"><h2 id="h-data">Data and logs</h2></div>
         <ul>
-          <li><a class="link-row" href="${escHtml(meta.tenant.links.traces)}"><span><b>Trace logs</b> <span class="muted">every session, redacted · ${escHtml(bytes(sum.traceLogBytes))} zipped · on GitHub</span></span><span class="ar">GitHub ›</span></a></li>
+          <li><a class="link-row" href="${escHtml(meta.tenant.links.traces)}"><span><b>Trace logs</b> <span class="muted">redacted archive · ${escHtml(bytes(sum.traceLogBytes))} zipped · on GitHub</span></span><span class="ar">GitHub ›</span></a></li>
           ${figureHref ? `<li><a class="link-row" href="${escHtml(figureHref)}"><span><b>Factory figures</b> <span class="muted">the summary and trend documents this page reads</span></span><span class="ar">JSON ›</span></a></li>` : ''}
         </ul>
       </section>

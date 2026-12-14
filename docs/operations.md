@@ -12,17 +12,34 @@ The viewer repository owns the published v2 schema bundle and byte test vectors:
 - 222-byte interop vector (`vectors/commit-day-interop.ndjson`):
   - SHA-256: `5506dd795ff5d592b0c5eb0236399be8a8f3fae476a95fd2fc43c72b87640874`
 
-Verify the bundle and strict production policy locally before any deployment:
+Use the synthetic fixture for a local smoke test. It cannot authorize activation.
 
 ```sh
-node tools/verify-release-v2.ts --strict --strip
+node tools/verify-release-v2.ts --smoke
 ```
 
-To gate against a real production ready directory:
+On the private release runner freeze the entire records directory before collection. Choose the expected
+epoch, source commit, final sequence and terminal manifest digest independently from the exporter state.
+The directory must contain one snapshot beginning at 1 and every subsequent batch in that epoch.
+Store evidence outside the repository, away from collection and public CI.
 
 ```sh
-node tools/verify-release-v2.ts --strict --strip --ready-dir /path/to/<outbox>/<epoch>/ready/records
+node tools/verify-release-v2.ts --strict --strip --ready-dir "$records_dir" \
+  --epoch "$epoch" --through "$through" --batch-id "$batchId" --source-sha "$sourceSha" \
+  --evidence "$private_release_file"
 ```
+
+The production gate needs a trusted self-hosted runner labelled `viewer-release`. Configure
+`RELEASE_V2_READY_DIR`, `RELEASE_V2_EPOCH`, `RELEASE_V2_THROUGH`, `RELEASE_V2_BATCH_ID` and
+`RELEASE_V2_SOURCE_SHA` for the selected input. It fails closed without a confirmed boundary.
+Keep the resulting release object, input digest, coverage, compiler identity and document hashes with the
+generation. Pass only its release object to activation. Repeat for rollback after checking current
+withdrawals. Do not promote a demonstration dataset to the public site.
+
+The compiler owns the slot list in `packages/compiler/src/copy-policy.json`. Before changing it, update
+the pinned copy in the factory and test both projections. The required slots and their references must
+be valid on every publication. Partial public publication remains disabled. Queue claims expire after
+the observation window even if the client receives no new records.
 
 ## 2. Environment Configuration & Secrets
 
@@ -51,7 +68,7 @@ npm run typecheck
 npm test
 npm run deps:check
 node tools/trace-table.ts --check
-node tools/verify-release-v2.ts --strict --strip
+node tools/verify-release-v2.ts --smoke
 
 # 2. Deploy ingest Worker (dev or production)
 cd apps/ingest && npx wrangler deploy --env <dev|production>
@@ -62,6 +79,9 @@ cd apps/site && npx wrangler deploy --env <dev|production>
 ```
 
 Data publication itself requires **no application rebuild** once deployed.
+`npm run deploy:dev -- --no-data --no-push` deploys the Workers and application assets alone.
+Data-free deployment is the default. Only `--upload-fixtures` copies a local fixture to R2, under
+`fixtures/<tenant>/`, outside the selected data and preview cards. Use an isolated development bucket.
 
 ## 4. Registering & Activating a Stream Epoch
 
@@ -97,6 +117,14 @@ The collector supervises `records` and `live` loops independently, watches `R/re
 R/receipts/<destination>/<lane>/<batchId>.json
 ```
 
+On startup each lane loads the newest local receipt even if its ready directory has been
+reclaimed. Every drain checks that the destination still confirms the same receipt and covers
+its sequence. A regressed receipt stops only that lane. Stop exporter garbage collection,
+retain the original receipts and frozen batch chain, and reconcile the destination before
+restarting. Never delete acknowledgements to force a replay after a restore. For a destination
+that cannot recover the accepted chain, use a freshly verified epoch. During rehearsal keep a
+nonzero retention interval and use a one-shot collector audit before authorizing reclamation.
+
 3. Inspect ingest progress (separate `received`, `complete`, `published`, and `generation`):
 
 ```sh
@@ -105,17 +133,28 @@ curl -fsS \
   "${INGEST_URL}/admin/in-the-loop/status?epoch=<32-hex-epoch>"
 ```
 
-4. Activate the epoch explicitly once its initial verified snapshot is published:
+4. Activate explicitly only when the chosen epoch's `published` equals its current `complete` boundary. The
+   published sequence in this status refers to the epoch pointer. Confirm the public selection separately.
+   Production requires the matching release evidence from the strict, stripped replay, including on
+   rollback. Use its `epoch`, `sourceSha`, `through`, `batchId` and `snapshot` in the `release` object.
+   For isolated dev with `STRICT_COPY=false`, this object is optional.
 
 ```sh
 curl -fsS -X POST \
   -H "authorization: Bearer ${ADMIN_TOKEN}" \
   -H "content-type: application/json" \
-  -d '{"action":"activate","epoch":"<32-hex-epoch>"}' \
+  -d '{"action":"activate","epoch":"<32-hex-epoch>","release":{"epoch":"<32-hex-epoch>","sourceSha":"<40-hex>","through":123,"batchId":"<64-hex>","snapshot":"s1-<16-hex>"}}' \
   "${INGEST_URL}/admin/in-the-loop/epoch"
 ```
 
-Activation switches `data/in-the-loop/active-epoch.json` and conditionally updates `data/in-the-loop/latest.json` with an incremented `generation` and verified pointer readback. Open browser tabs adopt the new version atomically via `/live/state.json` without reload.
+Registration alone permits ingestion. An empty, incomplete or mismatched activation returns HTTP 409.
+The tenant publication writer checks the descriptor, all document hashes, coverage, trace index and
+preview cards. `data/in-the-loop/latest.json` is authoritative. The writer updates it conditionally with a
+strictly increasing public generation and verifies readback before updating the registry and
+`data/in-the-loop/active-epoch.json`. After interruption, `GET /admin/in-the-loop/epoch` repairs these
+mirrors using the selected pointer. Check the public pointer and `/live/state.json` against the evidence.
+A generation belongs on the pointer. Rebuilding identical data in one epoch keeps the descriptor bytes
+and snapshot ID unchanged. A different epoch has its own ID.
 
 ## 5. Reprojecting After Compiler or Adapter Changes
 
@@ -140,10 +179,17 @@ curl -fsS -X POST \
 ```
 
 - Enforced at both ingestion and read time (`FactoryLive` drops incoming `log-event` text while paused and returns empty `no-store` responses with `x-loop-log-paused: 1`).
-- Persisted tenant-wide in private `RAW` (`private/in-the-loop/withdrawals.json`) so switching or rolling back epochs never re-exposes paused logs.
+- Persisted tenant-wide in private `RAW` (`raw/in-the-loop/withdrawals.json`) so switching or rolling back epochs never re-exposes paused logs.
 - Connected `<agent-log>` elements immediately abort in-flight fetches and clear visible rows.
 
-### Purge all retained live log rows (sealed R2 ranges and short SQLite tails)
+### Purge all retained live log rows
+
+Purge is tenant-wide. It pauses logging first and includes every registered epoch and the
+legacy store, even with an epoch in the request URL. It removes staged uploads, sealed blocks
+and SQLite tails while retaining transport receipts. A failed delete leaves publication paused.
+Retry the purge and check its success before issuing a separate resume. The collector may need
+to restage interrupted batches from the original ready directory. Before resuming, verify
+that historical streams return no text. Keep live text enrollment off throughout rehearsal.
 
 ```sh
 curl -fsS -X POST \
@@ -177,7 +223,9 @@ curl -fsS -X POST \
 ```
 
 - Trace URLs are never embedded in immutable public documents; `/live/trace/<session>` resolves on demand with `Cache-Control: no-store`.
-- Withdrawn sessions immediately return `410` (`archiveState: "withheld", publicUrl: null`) across all epochs and historical snapshots.
+- Withdrawn sessions immediately return `410` (`archiveState: "withheld", publicUrl: null`) across all epochs and historical snapshots. The private link
+  index belongs to the selected snapshot. A pending, missing or retired trace supersedes older links
+  until a later permitted representation appears. A withdrawal takes precedence over every representation.
 
 ## 7. Rollback Procedure (Verified Prior Epoch)
 
@@ -190,7 +238,7 @@ To roll back to a previously published verified epoch without losing withdrawals
 curl -fsS -X POST \
   -H "authorization: Bearer ${ADMIN_TOKEN}" \
   -H "content-type: application/json" \
-  -d '{"action":"rollback","epoch":"<prior-32-hex-epoch>"}' \
+  -d '{"action":"rollback","epoch":"<prior-32-hex-epoch>","release":{"epoch":"<prior-32-hex-epoch>","sourceSha":"<40-hex>","through":123,"batchId":"<64-hex>","snapshot":"s1-<16-hex>"}}' \
   "${INGEST_URL}/admin/in-the-loop/epoch"
 ```
 

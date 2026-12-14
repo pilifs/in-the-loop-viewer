@@ -13,6 +13,9 @@ import {
   type SnapshotDoc, type StepState, type SummaryDoc, type TenantManifest, type TrendsDoc, type ViewerBriefDoc, type ViewerDocV1,
 } from '@loop/contract';
 
+import { assertReleaseReady, placeholdersIn } from './editorial.ts';
+export { placeholdersIn } from './editorial.ts';
+
 export const COMPILER = { version: '1.1.0' } as const;
 
 function pinnedLinks(tenant: TenantManifest, sha: string | null): TenantManifest['links'] {
@@ -90,15 +93,6 @@ export function changeKeys(changes: ChangeRecord[]): Map<string, string> {
   return out;
 }
 
-export function placeholdersIn(copy: FactoryRecords['copy']): string[] {
-  const out: string[] = [];
-  for (const [key, block] of Object.entries(copy).sort(([a], [b]) => a.localeCompare(b))) {
-    if (block.format === 'json') continue;
-    for (const m of block.text.matchAll(/\[[^\]\n]{2,}\](?!\()/g)) out.push(`${key}: ${m[0].slice(0, 60)}`);
-  }
-  return out;
-}
-
 /** Copy slots still marked draft. */
 export function draftsIn(copy: FactoryRecords['copy']): string[] {
   return Object.entries(copy).filter(([, b]) => b.draft).map(([key]) => key).sort();
@@ -109,6 +103,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
   const placeholders = placeholdersIn(r.copy);
   const drafts = draftsIn(r.copy);
   if (opts.strict && (placeholders.length || drafts.length)) throw new PlaceholderError(placeholders, drafts);
+  if (opts.strict) assertReleaseReady(r);
 
   const text = (key: string, fallback = '') => r.copy[key]?.text ?? fallback;
   const keys = projectKeys(r.changes);
@@ -162,7 +157,14 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     },
     placeholders,
     drafts,
-    ...(r.coverage ? { coverage: r.coverage } : {}),
+    ...(r.coverage ? {
+      coverage: r.coverage,
+      usageSessions: {
+        included: r.sessions.length,
+        eligible: r.coverage['trace-archive'] === 'complete' && r.archive.sessions >= r.sessions.length
+          ? r.archive.sessions : null,
+      },
+    } : {}),
   };
   docs.set('meta', meta);
   docs.set('copy', { v, blocks: sortedCopy } satisfies CopyDoc);
@@ -412,7 +414,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       .map((run, i) => memberRow(String(i + 1), run, run.title, null, null));
   };
   const docFor = (runOrGroup: string) =>
-    docById.get(runById.get(runOrGroup)?.document ?? '') ?? docById.get(runOrGroup) ?? docById.get(`${runOrGroup}-brief`);
+    runById.get(runOrGroup)?.briefPending ? undefined : docById.get(runById.get(runOrGroup)?.document ?? '') ?? docById.get(runOrGroup) ?? docById.get(`${runOrGroup}-brief`);
 
   const familyRow = (g: GroupRecord): QueueFamilyRow => {
     const runs = g.runs.map((id) => runById.get(id)).filter((x): x is RunRecord => !!x);
@@ -421,6 +423,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       order: g.order,
       state: g.state,
       title: docFor(g.id)?.title ?? null,
+      ...(runById.get(g.id)?.briefPending ? { briefPending: true } : {}),
       entries: {
         startable: runs.filter((x) => x.state === 'queued').length,
         landing: runs.filter((x) => x.steps.some((s) => s.name === 'land' && s.state === 'running')).length,
@@ -475,7 +478,8 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
         })
       : [];
     const status =
-      group && group.id === r.queue.turn.group ? 'Has the turn'
+      run?.state === 'archived' ? 'Archived'
+      : group && group.id === r.queue.turn.group ? 'Has the turn'
       : run?.state === 'done' ? 'Done'
       : run?.state === 'running' ? 'Running'
       : run?.state === 'queued' ? 'Waiting its turn'
@@ -517,6 +521,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     const caseDoc: CaseDoc = {
       v,
       run: run.id,
+      ...(run.briefPending ? { briefPending: true } : {}),
       title: run.title,
       kind: run.kind,
       workflow: run.member ? 'Proof Workflow, for one merged pull request' : run.kind === 'pull-requests' ? 'Proof Workflow' : 'Brief Workflow',
@@ -758,11 +763,12 @@ function memberRow(slot: string, run: RunRecord | undefined, label: string, titl
   const st = (name: string): StepState => run?.steps.find((s) => s.name === name)?.state ?? 'waiting';
   const steps = { generate: st('generate'), setup: st('setup'), domain: st('domain'), land: st('land') };
   const stands: MemberRow['stands'] =
-    run?.state === 'set-aside' ? 'set-aside'
+    run?.state === 'archived' ? 'archived'
+    : run?.state === 'set-aside' ? 'set-aside'
     : run?.state === 'done' ? 'done'
     : Object.values(steps).some((s) => s === 'running') ? 'running'
     : 'waiting';
-  return { slot, run: run?.id ?? null, label, title, url, steps, stands, note: run?.setAside ?? null };
+  return { slot, run: run?.id ?? null, label, title, url, steps, stands, ...(run?.briefPending ? { briefPending: true } : {}), note: run?.setAside ?? null };
 }
 
 function shortPr(label: string): string {
@@ -841,6 +847,8 @@ export async function buildSnapshot(
     tenant: ctx.tenant.id,
     streamSeq: ctx.source.seq,
     sourceSha: ctx.source.sha,
+    epoch: ctx.epoch,
+    sourceAt: ctx.source.at,
     adapter: ctx.adapter,
     compiler: COMPILER,
     tenantConfigSha256: ctx.tenantConfigSha256,
@@ -852,7 +860,6 @@ export async function buildSnapshot(
       id,
       tenant: ctx.tenant.id,
       ...(ctx.epoch ? { epoch: ctx.epoch } : {}),
-      ...(ctx.generation !== undefined ? { generation: ctx.generation } : {}),
       createdFrom: ctx.source,
       adapter: ctx.adapter,
       compiler: { ...COMPILER },

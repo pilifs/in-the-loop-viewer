@@ -52,6 +52,8 @@ export interface SnapshotIdentityInput {
   streamSeq: number;
   /** The tenant's source revision at that position. */
   sourceSha: string | null;
+  epoch?: string | null;
+  sourceAt?: string;
   adapter: { name: string; version: string };
   compiler: { version: string };
   tenantConfigSha256: string;
@@ -64,6 +66,9 @@ export async function snapshotId(input: SnapshotIdentityInput): Promise<string> 
   const contentSha256 = await contentHash(input.documents);
   const identity = canonicalJson({
     tenant: input.tenant,
+    // Preserve the original fixture identity. A v2 descriptor binds the complete
+    // frozen source and epoch. Publication generations belong only on pointers.
+    ...(input.epoch ? { identityVersion: 2, epoch: input.epoch, sourceAt: input.sourceAt } : {}),
     streamSeq: input.streamSeq,
     sourceSha: input.sourceSha,
     adapter: input.adapter,

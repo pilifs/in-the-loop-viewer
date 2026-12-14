@@ -1,18 +1,6 @@
-/**
- * Release gate verification for the v2 contract, strict copy policy, and production stripping:
- *   1. Verifies the published v2 schema bundle digests and exact 222-byte interop vector SHA-256.
- *   2. Verifies snapshot 0 (raw/in-the-loop) stays reproducible as a historical fixture and that
- *      strict mode still catches its 9 placeholders and 4 draft slots.
- *   3. Exercises approved copy + real v2 production inputs (all 13 record types, or an explicit
- *      --ready-dir <R/ready/records> directory of production v2 ready batches) through
- *      DEV_FIELDS=strip, post-strip strict validation, and --strict compilation with zero
- *      placeholders, zero drafts, and insertion-order / cold-replay parity.
- *
- * Usage:
- *   node tools/verify-release-v2.ts [--strict] [--strip] [--ready-dir <dir>]
- */
+import { loadChain } from './release-chain.ts';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -21,8 +9,6 @@ import {
   RECORD_TYPES,
   STREAM_SCHEMAS,
   StreamValidator,
-  validateBatchManifest,
-  type BatchManifest,
   type CoverageMap,
   type Envelope,
   type RawState,
@@ -40,9 +26,19 @@ const arg = (name: string): string | null => {
 
 const sha256 = (buf: Buffer | Uint8Array | string) => createHash('sha256').update(buf).digest('hex');
 
-const strict = process.argv.includes('--strict') || true;
-const strip = process.argv.includes('--strip') || true;
+const strict = true;
+const strip = true;
+const smoke = process.argv.includes('--smoke');
+const selected = {
+  epoch: arg('epoch') ?? process.env.RELEASE_V2_EPOCH ?? '',
+  through: Number(arg('through') ?? process.env.RELEASE_V2_THROUGH),
+  batchId: arg('batch-id') ?? process.env.RELEASE_V2_BATCH_ID ?? '',
+  sourceSha: arg('source-sha') ?? process.env.RELEASE_V2_SOURCE_SHA ?? '',
+};
 const readyDirArg = arg('ready-dir') ?? (process.env.RELEASE_V2_READY_DIR || null);
+
+if (!smoke && !readyDirArg) throw new Error('Release requires an explicit frozen records directory');
+if (smoke && readyDirArg) throw new Error('Smoke fixture cannot replace a real release input');
 
 // 1. Verify published v2 schema bundle digests & 222-byte interop vector.
 const v2Dir = join(root, 'packages/contract/schemas/streams/in-the-loop/v2');
@@ -59,6 +55,9 @@ for (const [rel, expected] of Object.entries(digests.files)) {
     throw new Error(`v2 bundle digest mismatch for ${rel}: ${actual} (${buf.length}B) !== ${expected.sha256} (${expected.bytes}B)`);
   }
 }
+const listing = Object.keys(digests.files).sort().map(k => digests.files[k]!.sha256 + '  ' + k + '\n').join('');
+if (sha256(listing) !== digests.bundleSha256 || digests.bundleSha256 !==
+    'de4fa49767aadfd7c97570052edbafcbfa2a2366c86f3248b1c8264708478e26') throw new Error('Unpinned schema bundle');
 const vectorBytes = readFileSync(join(v2Dir, 'vectors/commit-day-interop.ndjson'));
 const vectorSha = sha256(vectorBytes);
 const EXPECTED_VECTOR_SHA = '5506dd795ff5d592b0c5eb0236399be8a8f3fae476a95fd2fc43c72b87640874';
@@ -96,71 +95,14 @@ console.log('snapshot 0 historical fixture strict guard OK (placeholders/drafts 
 // 3. Build or load v2 production inputs with approved copy, strip dev-only fields, validate, and strict compile.
 const v2Validator = new StreamValidator(STREAM_SCHEMAS['in-the-loop@2']!);
 
-async function loadReadyDirBatches(dir: string): Promise<{
-  state: RawState;
-  seq: number;
-  sha: string;
-  at: string;
-  coverage: CoverageMap;
-  batches: number;
-}> {
-  const abs = resolve(root, dir);
-  if (!existsSync(abs)) throw new Error(`ready dir not found: ${abs}`);
-  const manifests: Array<{ batchId: string; dir: string; manifest: BatchManifest }> = [];
-  for (const name of readdirSync(abs)) {
-    const bdir = join(abs, name);
-    if (!statSync(bdir).isDirectory()) continue;
-    const mBytes = readFileSync(join(bdir, 'manifest.json'));
-    const actualId = sha256(mBytes);
-    if (actualId !== name) throw new Error(`batchId mismatch in ${bdir}: expected ${actualId}, got ${name}`);
-    const parsed = validateBatchManifest(JSON.parse(mBytes.toString('utf8')));
-    if (!parsed.ok) throw new Error(`invalid manifest in ${bdir}: ${parsed.problems.join('; ')}`);
-    if (parsed.manifest.lane !== 'records') continue;
-    manifests.push({ batchId: name, dir: bdir, manifest: parsed.manifest });
-  }
-  manifests.sort((a, b) => a.manifest.from - b.manifest.from);
-  if (manifests.length === 0) throw new Error(`no records batches found in ${abs}`);
-
-  const state: RawState = new Map();
-  let lastSeq = 0;
-  let lastSha = '0'.repeat(40);
-  let lastAt = new Date(0).toISOString();
-  let coverage = manifests[0]!.manifest.coverage!;
-
-  for (const item of manifests) {
-    const m = item.manifest;
-    for (const seg of m.segments) {
-      const segBytes = readFileSync(join(item.dir, seg.path));
-      const actualSha = sha256(segBytes);
-      if (actualSha !== seg.sha256 || segBytes.length !== seg.bytes) {
-        throw new Error(`segment mismatch in ${seg.path}`);
-      }
-      const checked = await v2Validator.prepareForStorage(segBytes, {
-        expectedLane: 'records',
-        expectedFrom: seg.from,
-        expectedTo: seg.to,
-        expectedType: seg.path.split('/')[2],
-        stripDevOnly: strip,
-      });
-      if (!checked.ok) throw new Error(`v2 validation failed on ${seg.path}: ${checked.problems.join('; ')}`);
-      applyEvents(state, parseNdjson(checked.storedNdjson) as Envelope[]);
-    }
-    lastSeq = m.to;
-    lastSha = m.source.sha ?? lastSha;
-    lastAt = m.source.at;
-    if (m.coverage) coverage = m.coverage;
-  }
-  return { state, seq: lastSeq, sha: lastSha, at: lastAt, coverage, batches: manifests.length };
-}
-
-async function buildApprovedProductionV2State(): Promise<{
+async function buildSmokeFixture(): Promise<{
   state: RawState;
   seq: number;
   sha: string;
   at: string;
   coverage: CoverageMap;
 }> {
-  // Clone snapshot 0 records, upgrade to v2 required fields, and replace placeholder/draft copy with approved copy.
+  // The historical fixture is never used for a release decision.
   const sha = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
   const at = '2026-12-14T06:00:00.000Z';
   const state: RawState = new Map();
@@ -169,34 +111,24 @@ async function buildApprovedProductionV2State(): Promise<{
   const standIn = JSON.parse(readFileSync(join(root, 'tools/ad-hoc-pull/stand-in-copy.json'), 'utf8')) as {
     copy: Array<{ page: string; slot: string; format: 'text' | 'markdown' | 'json'; text: string; draft?: boolean }>;
   };
-  const approvedCopy: Array<{ key: string; data: Record<string, unknown> }> = standIn.copy.map((c) => {
-    const cleanText = /^\[[^\]]+\]$/.test(c.text.trim())
-      ? `Approved production copy for ${c.page}.${c.slot}.`
-      : c.text.replace(/\[[^\]]+\]/g, 'approved production text');
-    return {
-      key: `${c.page}.${c.slot}`,
-      data: {
-        page: c.page,
-        slot: c.slot,
-        format: c.format,
-        text: cleanText,
-        origin: 'approved',
-        draft: false,
-      },
-    };
-  });
+  const sampleCopy = standIn.copy.filter(c => !c.slot.startsWith('RC-')).map((c) => ({
+    key: c.page + '.' + c.slot,
+    data: { page: c.page, slot: c.slot, format: c.format,
+      text: c.draft || (c.format !== 'json' && c.text.includes('[')) ? 'Synthetic smoke test' : c.text,
+      origin: 'llm-dlc/site/copy.json' },
+  }));
 
   // Build valid v2 envelopes covering all 13 record types (real snapshot 0 changes/issues/sessions/jobs upgraded to v2 + approved copy).
   const byType = new Map<string, Array<{ key: string; data: unknown }>>();
   for (const t of RECORD_TYPES) byType.set(t, []);
 
   // Copy approved site-copy slots
-  for (const c of approvedCopy) byType.get('site-copy')!.push(c);
+  for (const c of sampleCopy) byType.get('site-copy')!.push(c);
 
   // Sample realistic v2 records from snapshot 0 (upgraded with mandatory v2 fields)
   for (const [key, val] of (snap0State.get('change') ?? new Map()).entries()) {
-    byType.get('change')!.push({ key, data: val });
-    if (byType.get('change')!.length >= 25) break;
+    if (byType.get('change')!.length < 25 || key === 'pr:github.com/fasterxml/jackson-core#1825')
+      byType.get('change')!.push({ key, data: val });
   }
   for (const [key, val] of (snap0State.get('issue') ?? new Map()).entries()) {
     const v = val as Record<string, unknown>;
@@ -237,7 +169,7 @@ async function buildApprovedProductionV2State(): Promise<{
   }
   for (const passthrough of ['brief', 'family', 'case', 'commit-day', 'usage-day', 'landing', 'trace-archive', 'queue'] as const) {
     for (const [key, val] of (snap0State.get(passthrough) ?? new Map()).entries()) {
-      byType.get(passthrough)!.push({ key, data: val });
+      byType.get(passthrough)!.push({ key, data: passthrough === 'case' ? { ...(val as object), brief: null } : val });
       if (byType.get(passthrough)!.length >= 15) break;
     }
   }
@@ -281,14 +213,15 @@ async function buildApprovedProductionV2State(): Promise<{
   return { state, seq, sha, at, coverage };
 }
 
-const prod = readyDirArg ? await loadReadyDirBatches(readyDirArg) : await buildApprovedProductionV2State();
+const candidate = readyDirArg ? await loadChain(readyDirArg, selected) : null;
+const prod = candidate ?? await buildSmokeFixture();
 const res = await projectSnapshot({
   state: prod.state,
   tenant,
   adapter,
   source: { seq: prod.seq, sha: prod.sha, at: prod.at },
   coverage: prod.coverage,
-  generation: 1,
+  epoch: candidate?.epoch,
   options: { strict },
 });
 
@@ -303,7 +236,7 @@ const resRev = await projectSnapshot({
   adapter,
   source: { seq: prod.seq, sha: prod.sha, at: prod.at },
   coverage: prod.coverage,
-  generation: 1,
+  epoch: candidate?.epoch,
   options: { strict },
 });
 if (res.snapshot.id !== resRev.snapshot.id) {
@@ -322,6 +255,14 @@ if (!meta.tenant.links.blobBase.includes(prod.sha)) {
   throw new Error(`expected SHA-pinned blobBase (${prod.sha}), got ${meta.tenant.links.blobBase}`);
 }
 
+if (candidate) {
+  const release = { ...selected, snapshot: res.snapshot.id };
+  const evidence = { release, schema: digests.schema, bundle: digests.bundleSha256, tenant: tenant.id,
+    coverage: prod.coverage, inputDigest: candidate.inputDigest, compiler: res.snapshot.compiler,
+    documents: res.snapshot.documents };
+  if (arg('evidence')) writeFileSync(arg('evidence')!, JSON.stringify(evidence) + '\n', {flag:'wx',mode:0o600});
+  console.log(JSON.stringify(release));
+}
 console.log(
-  `v2 strict production gate OK: snapshot=${res.snapshot.id}, docs=${Object.keys(res.snapshot.documents).length}, seq=${prod.seq}, strip=${strip}, placeholders=0, drafts=0, deterministic=true`,
+  `v2 ${smoke ? 'synthetic smoke test' : 'strict release gate'} OK: snapshot=${res.snapshot.id}, docs=${Object.keys(res.snapshot.documents).length}, seq=${prod.seq}, strip=${strip}, placeholders=0, drafts=0, deterministic=true`,
 );

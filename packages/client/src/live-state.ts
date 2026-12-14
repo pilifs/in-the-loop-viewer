@@ -14,6 +14,7 @@
 import { POLL_FAST_MS, POLL_SLOW_MS, freshness, type Freshness, type LiveStateDoc } from '@loop/contract/live';
 import { fetchViewerForVersion } from './browse-store.ts';
 import { sameSnapshotVersion, store, versionKey, type PendingSnapshotUpdate, type SnapshotVersion } from './store.ts';
+import { expireQueueClaims } from './screens/coverage.ts';
 import { viewerNav } from './viewer-nav.ts';
 
 const MAX_BACKOFF = 120_000;
@@ -135,6 +136,7 @@ class LiveState extends HTMLElement {
 
   private onShow = (e: PageTransitionEvent) => {
     if (!e.persisted) return;
+    this.tick();
     if (!this.ticker) this.ticker = window.setInterval(this.tick, 1000);
     if (!document.hidden && isOnline()) this.schedule(150);
   };
@@ -281,6 +283,7 @@ class LiveState extends HTMLElement {
 
   /** Update the chip text and freshness attribute; clearly distinguish snapshot time, live activity, and disconnection. */
   private tick = () => {
+    expireQueueClaims(document);
     const offline = !isOnline();
     const disconnected = offline || this.failures > 0;
     const f: Freshness = disconnected

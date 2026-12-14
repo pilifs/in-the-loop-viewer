@@ -24,6 +24,7 @@ if (!/^[A-Za-z0-9_-]{8,64}$/.test(stream)) {
   return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
 }
 const epoch = await activeEpoch(tenant);
+if (epoch) Astro.response.headers.set('x-loop-log-epoch', epoch);
 const stub = liveStub(tenant, epoch);
 if (!stub) {
   return new Response('Live data unavailable', { status: 503, headers: { 'cache-control': 'no-store' } });
@@ -75,6 +76,8 @@ let resumeCutoff: string | null = null;
 
 if (typeof stub.logRange === 'function') {
   const res = await stub.logRange(stream, from, to);
+  if (res.nextSeq) Astro.response.headers.set('x-loop-log-next', String(res.nextSeq));
+  if (res.previousSeq) Astro.response.headers.set('x-loop-log-previous', String(res.previousSeq));
   paused = res.paused;
   firstSeq = res.firstSeq ?? 0;
   lastSeq = res.lastSeq ?? 0;

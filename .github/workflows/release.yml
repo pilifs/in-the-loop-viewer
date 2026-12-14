@@ -29,10 +29,8 @@ jobs:
         run: node tools/trace-table.ts --check && git diff --exit-code docs/trace-table.md
       - name: Historical fixture check (snapshot 0 stays reproducible without modifying raw/in-the-loop)
         run: node tools/project-local.ts
-      - name: V2 contract, approved copy, production stripping, and strict compile gate
-        run: node tools/verify-release-v2.ts --strict --strip
-        env:
-          RELEASE_V2_READY_DIR: ${{ vars.RELEASE_V2_READY_DIR }}
+      - name: V2 synthetic smoke test
+        run: node tools/verify-release-v2.ts --smoke
       - run: npm run -w @loop/site build
         env: { CLOUDFLARE_ENV: production, STATIC_ORIGIN: https://loop-static.terminalvalue.net, LOOP_DEV_INGEST: '0' }
       - name: Browser tests (Chromium, WebKit, Firefox at 390 and 1280 px) with axe
@@ -42,8 +40,26 @@ jobs:
       - name: Lighthouse CI against the dev deployment of this commit
         run: npx @lhci/cli autorun --config=.github/lighthouserc.json
 
-  deploy:
+  verified-input:
     needs: gates
+    runs-on: [self-hosted, viewer-release]
+    environment: production
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Validate the exact frozen private records chain
+        run: node tools/verify-release-v2.ts --strict --strip --evidence "$RUNNER_TEMP/release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+        env:
+          RELEASE_V2_READY_DIR: ${{ vars.RELEASE_V2_READY_DIR }}
+          RELEASE_V2_EPOCH: ${{ vars.RELEASE_V2_EPOCH }}
+          RELEASE_V2_THROUGH: ${{ vars.RELEASE_V2_THROUGH }}
+          RELEASE_V2_BATCH_ID: ${{ vars.RELEASE_V2_BATCH_ID }}
+          RELEASE_V2_SOURCE_SHA: ${{ vars.RELEASE_V2_SOURCE_SHA }}
+
+  deploy:
+    needs: verified-input
     runs-on: ubuntu-latest
     environment: production
     env:

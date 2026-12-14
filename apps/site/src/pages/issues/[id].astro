@@ -31,7 +31,7 @@ Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${c.snap.id}`, `issue:${r.id}`];
 ---
 <Base c={c} section="issues" title={r.title} description={`${lib} #${r.pr}: ${r.title}`} og={`issues/${r.id}`}>
-  <article class="issue">
+  <article class="pg-issue issue">
     <a class="back" href="/issues">‹ All issues</a>
     <span class="label kicker">{pre ? 'ISSUE' : 'REGRESSION'} · {r.id.toUpperCase()}{pre && <span class="pre">PRE-EXISTING</span>}</span>
     <h1 class="title big">{r.title}</h1>
@@ -101,30 +101,3 @@ Astro.locals.tags = [`s:${c.snap.id}`, `issue:${r.id}`];
     <a class="live-link" href="/live">Found by the {c.meta.tenant.name} factory · <span>see it live</span></a>
   </article>
 </Base>
-<style>
-  .assess { margin: 0 0 8px; padding-left: 18px; font-size: 15px; line-height: 1.5; color: var(--ink-2); }
-  .issue { display: flex; flex-direction: column; }
-  .back { padding: 20px 0 8px; font-size: 14px; align-self: flex-start; }
-  .kicker { display: flex; gap: 10px; align-items: center; padding-top: 8px; font-size: 12px; }
-  .big { margin: 10px 0 10px; font-size: clamp(1.9rem, 3.3vw, 2.65rem); font-weight: 400; letter-spacing: -0.035em; line-height: 1.12; max-width: 900px; }
-  .by { font-size: 14px; color: var(--muted); }
-  .mono { font-family: var(--mono); }
-  .grid { display: flex; flex-wrap: wrap; gap: 0 56px; padding-top: 28px; border-top: 1px solid var(--ink); margin-top: 22px; }
-  .main { flex: 1.6 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
-  .side { flex: 1 1 300px; min-width: 0; }
-  h2 { font-size: 18px; margin-bottom: 8px; }
-  .side-h { margin-top: 24px; }
-  .body { font-size: 16px; line-height: 1.6; color: var(--ink-2); max-width: 680px; }
-  .body + .body { margin-top: 10px; }
-  .ba-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
-  .ba { display: flex; flex-direction: column; gap: 4px; padding: 16px 16px 16px 0; }
-  .ba + .ba { border-left: 1px solid var(--rule); padding-left: 16px; }
-  .ba b { font-size: 20px; }
-  .ba.after b { color: var(--accent); }
-  .v { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-  .pre { font-family: var(--mono); font-size: 10px; letter-spacing: 0.4px; color: var(--muted); border: 1px solid var(--rule-2); padding: 1px 6px; white-space: nowrap; }
-  .related { margin-top: 36px; }
-  .live-link { margin-top: 32px; font-size: 15px; text-decoration: none; }
-  .live-link span { text-decoration: underline; text-underline-offset: 3px; }
-  @media (max-width: 759px) { .big { font-size: 28px; } .ba + .ba { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule); } }
-</style>

@@ -1,19 +1,16 @@
 /**
  * <filter-count view="proofs" base="/proofs"> around the filter panel.
  *
- * Without JS every option is a direct link. With JS, options stage choices and update "Show N changes":
- * when the warmed browse index is ready, counts compute locally in memory (zero network requests);
- * otherwise falls back to /count/<view>.json with sequenced fetch guards.
+ * Without JS every option is a direct link. With JS, options stage choices and compute counts
+ * locally for all three views (proofs, projects, issues) from the warmed ViewerIndex (falling back
+ * to BrowseIndex or /count/<view>.json when cold). Every update increments seq so an older async
+ * count can never overwrite a newer local or remote count.
  */
 import { aggregateProjectsFromChanges, filterChanges, type FilterCriteria } from '@loop/contract/browse';
-import { getBrowseIndex, warmBrowse } from './browse-store.ts';
+import { countLabel, filterIssues, filterProjects, filterReviews, type View } from '@loop/contract/viewer';
+import { getBrowseIndex, getViewerIndex, warmViewer } from './browse-store.ts';
 
 const ORDER = ['source', 'project', 'outcome', 'claims', 'kind', 'verified', 'sort'];
-
-function localCountLabel(view: string, n: number): string {
-  const noun = view === 'proofs' ? ['change', 'changes'] : view === 'projects' ? ['project', 'projects'] : ['finding', 'findings'];
-  return `${n.toLocaleString('en-US')} ${n === 1 ? noun[0] : noun[1]}`;
-}
 
 class FilterCount extends HTMLElement {
   private staged = new Map<string, string>();
@@ -21,6 +18,8 @@ class FilterCount extends HTMLElement {
   private seq = 0;
 
   connectedCallback() {
+    this.staged.clear();
+    this.keep.clear();
     const q = new URLSearchParams(location.search);
     for (const k of ORDER) {
       const v = q.get(k);
@@ -30,18 +29,21 @@ class FilterCount extends HTMLElement {
     const search = this.querySelector<HTMLInputElement>('.proj-search');
     if (search) {
       search.hidden = false;
-      search.addEventListener('input', () => {
-        const t = search.value.trim().toLowerCase();
-        this.querySelectorAll<HTMLElement>('.proj-list .opt').forEach((o) => {
-          o.hidden = !!t && !(o.dataset.name ?? '').includes(t);
-        });
-      });
+      search.addEventListener('input', this.onSearch);
     }
   }
 
   disconnectedCallback() {
     this.removeEventListener('click', this.onClick);
+    this.querySelector<HTMLInputElement>('.proj-search')?.removeEventListener('input', this.onSearch);
   }
+
+  private onSearch = (e: Event) => {
+    const t = (e.target as HTMLInputElement).value.trim().toLowerCase();
+    this.querySelectorAll<HTMLElement>('.proj-list .opt').forEach((o) => {
+      o.hidden = !!t && !(o.dataset.name ?? '').includes(t);
+    });
+  };
 
   private query(over?: Map<string, string>): string {
     const m = over ?? this.staged;
@@ -68,27 +70,50 @@ class FilterCount extends HTMLElement {
       e.preventDefault();
       this.staged.clear();
       this.update();
+    } else if (a.classList.contains('fp-show')) {
+      const panel = this.querySelector<HTMLElement>('#filters');
+      if (panel && typeof panel.hidePopover === 'function') {
+        try {
+          panel.hidePopover();
+        } catch {
+          // ignore if already closed
+        }
+      }
     }
   };
 
-  private computeLocalCount(view: string): number | null {
-    const idx = getBrowseIndex();
-    if (!idx) return null;
-    const criteria: FilterCriteria = {
+  private computeLocalCount(view: View): number | null {
+    const vIdx = getViewerIndex();
+    const f = {
       source: this.staged.get('source'),
       project: this.staged.get('project'),
       outcome: this.staged.get('outcome'),
       claims: this.staged.get('claims'),
+      kind: this.staged.get('kind'),
       verified: this.staged.get('verified'),
     };
+    if (vIdx) {
+      if (view === 'proofs') return filterReviews(vIdx.doc.changes, f, vIdx.doc.meta).length;
+      if (view === 'projects') return filterProjects(vIdx.doc.projects, f, vIdx.doc.changes, vIdx.doc.meta).length;
+      if (view === 'issues') return filterIssues(vIdx.doc.regressions.rows, f, vIdx.doc.meta).length;
+    }
+    const bIdx = getBrowseIndex();
+    if (!bIdx) return null;
+    const criteria: FilterCriteria = {
+      source: f.source,
+      project: f.project,
+      outcome: f.outcome,
+      claims: f.claims,
+      verified: f.verified,
+    };
     if (view === 'proofs') {
-      return filterChanges(idx.doc.changes, criteria, idx.doc.periods).length;
+      return filterChanges(bIdx.doc.changes, criteria, bIdx.doc.periods).length;
     }
     if (view === 'projects') {
       const subset = filterChanges(
-        idx.doc.changes,
+        bIdx.doc.changes,
         { source: criteria.source, claims: criteria.claims, verified: criteria.verified },
-        idx.doc.periods,
+        bIdx.doc.periods,
       );
       return aggregateProjectsFromChanges(subset).length;
     }
@@ -96,8 +121,10 @@ class FilterCount extends HTMLElement {
   }
 
   private update() {
+    // A local result must also invalidate an older in-flight count.
+    const n = ++this.seq;
     const base = this.getAttribute('base') ?? location.pathname;
-    const view = this.getAttribute('view') ?? 'proofs';
+    const view = (this.getAttribute('view') ?? 'proofs') as View;
     this.querySelectorAll<HTMLAnchorElement>('a.opt').forEach((o) => {
       const k = o.dataset.k!;
       const v = o.dataset.v!;
@@ -116,13 +143,12 @@ class FilterCount extends HTMLElement {
     const countEl = this.querySelector('[data-count]');
     const local = this.computeLocalCount(view);
     if (local !== null && countEl) {
-      countEl.textContent = localCountLabel(view, local);
+      countEl.textContent = countLabel(view, local);
       return;
     }
 
-    // Warm browse on intent while falling back to the sequenced count endpoint.
-    void warmBrowse(true);
-    const n = ++this.seq;
+    // Warm viewer on intent while falling back to the sequenced count endpoint.
+    void warmViewer(true);
     fetch(`/count/${view}.json${q}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { label: string } | null) => {

@@ -421,23 +421,28 @@ The same, one layer down: fields of the factory records (`packages/contract/src/
 |---|---|
 | `changes[].assessments[]` | carried |
 | `changes[].claims[]` | — |
-| `changes[].claims[].id` | — |
-| `changes[].claims[].outcome` | — |
-| `changes[].claims[].role` | — |
-| `changes[].claims[].statement` | — |
+| `changes[].claims[].fromTitle` | read |
+| `changes[].claims[].id` | read |
+| `changes[].claims[].outcome` | read |
+| `changes[].claims[].revisions.fix` | carried |
+| `changes[].claims[].revisions.parent` | carried |
+| `changes[].claims[].role` | read |
+| `changes[].claims[].statement` | read |
 | `changes[].findings` | read |
 | `changes[].id` | read |
+| `changes[].isPr` | read |
 | `changes[].outcomes.established` | read |
 | `changes[].outcomes.observed` | read |
 | `changes[].outcomes.open` | read |
 | `changes[].outcomes.refuted` | read |
+| `changes[].path` | read |
 | `changes[].project.id` | read |
 | `changes[].project.name` | read |
 | `changes[].project.owner` | read |
 | `changes[].project.url` | — |
 | `changes[].ref.label` | read |
-| `changes[].ref.number` | read |
-| `changes[].ref.url` | read |
+| `changes[].ref.number` | — |
+| `changes[].ref.url` | — |
 | `changes[].source` | read |
 | `changes[].summary` | read |
 | `changes[].testsMissed` | read |
@@ -698,13 +703,15 @@ Every document one projection of snapshot 0 writes, by kind, with its top-level 
 | Document | Count | Fields |
 |---|---|---|
 | `briefs/…` | 216 | v, name, title, byline, lead, sections, words, url, status, family, cohort |
+| `browse` | 1 | v, tenant, asOf, started, sourceSha, repository, periods, summaries, proofs, trends, queue, featured, changes |
 | `cases/…` | 200 | v, run, title, kind, workflow, family, slot, position, roundSize, steps, progress, agents, settings, factory, parent |
 | `copy` | 1 | v, blocks |
 | `highlights` | 1 | v, slides |
+| `home` | 1 | v, featured, recent |
 | `meta` | 1 | v, tenant, outcomes, started, asOf, source, periods, nav, placeholders, drafts |
 | `projects` | 1 | v, rows |
 | `prompts` | 1 | v, prompts |
-| `proofs/…` | 4 | v, window, changes, openSource, synthetic, mergedPrs, projects, outcomes, issues |
+| `proofs/…` | 4 | v, window, changes, withClaims, withoutClaims, openSource, synthetic, mergedPrs, pullRequests, projects, outcomes, issues |
 | `queue` | 1 | v, asOf, hold, active, waiting, startable, kinds |
 | `recent` | 1 | v, sessions, jobs |
 | `regressions` | 1 | v, rows, candidates |
@@ -713,4 +720,5 @@ Every document one projection of snapshot 0 writes, by kind, with its top-level 
 | `sessions/…` | 28 | v, id, title, client, models, efforts, started, ended, tokensIn, tokensOut, peakContextTokens, work, logUrl |
 | `summary/…` | 4 | v, window, tokensIn, tokensOut, cacheHitRatio, modelCalls, toolCalls, commits, tracedCommits, changesVerified, jobs, traceLogBytes, byModel, apportionedTokensIn |
 | `trends` | 1 | v, from, to, series |
+| `viewer` | 1 | v, schema, tenant, meta, copy, home, summaries, proofs, changes, projectLabels, projects, regressions, regressionDetails, trends, queue, recent, prompts, briefs |
 

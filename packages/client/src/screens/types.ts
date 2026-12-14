@@ -1,0 +1,71 @@
+/**
+ * Shared client-side screen contract and Navigation API entry state types.
+ */
+import type { Period } from '@loop/contract/browse';
+import type { ViewerIndex, ViewerRoute, ViewerSection } from '@loop/contract/viewer';
+
+export interface PeekPayload {
+  title: string;
+  body: string;
+  cta: string;
+  href: string;
+  drawerKind?: 'list' | 'projects' | 'change' | 'step';
+  drawerMode?: 'outcome' | 'claims' | 'changes' | 'pulls' | 'project';
+  period?: Period;
+  changeKey?: string;
+  stepIndex?: number;
+}
+
+export interface ViewerEntryState {
+  v: 1;
+  presentation: 'page' | 'drawer' | 'peek';
+  /** Canonical pathname + search of the underlying page mounted in <main> behind a drawer/peek. */
+  baseUrl?: string;
+  /** Verified opening entry key in navigation.entries() for this drawer session. */
+  originKey?: string;
+  /** Drawer sub-view metadata */
+  drawerKind?: 'list' | 'projects' | 'change' | 'step';
+  drawerMode?: 'outcome' | 'claims' | 'changes' | 'pulls' | 'project';
+  period?: Period;
+  stepIndex?: number;
+  peek?: PeekPayload;
+  /** Persisted transient UI state (updated via navigation.updateCurrentEntry) */
+  q?: string;
+  limit?: number;
+  scrollMain?: number;
+  scrollPanel?: number;
+  focusKey?: string;
+  statementsOpen?: boolean;
+}
+
+export interface ScreenRenderContext {
+  dataBase: string;
+  summaryHashes: Record<string, string>;
+}
+
+export interface ScreenResult {
+  html: string;
+  section: ViewerSection;
+  title: string;
+  fullTitle: string;
+  description: string;
+  canonical: string;
+  ogKey: string;
+  fastPoll?: boolean;
+  fabAboveFooter?: boolean;
+}
+
+export type ScreenRegistry = (route: ViewerRoute, idx: ViewerIndex, ctx: ScreenRenderContext) => ScreenResult | null;
+
+export interface DrawerController {
+  renderEntry(
+    idx: ViewerIndex,
+    route: ViewerRoute,
+    state: ViewerEntryState,
+    opts: { showBack: boolean; isTraverse: boolean; navId: number },
+  ): void;
+  closeSilent(): void;
+  isOpen(): boolean;
+  captureState(): Partial<ViewerEntryState>;
+  hideHint(): void;
+}

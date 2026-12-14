@@ -60,6 +60,8 @@ export interface FeaturedProof {
   date: Day | null;
   headline: string;
   question: string;
+  /** Compact one-sentence conclusion for the Home card (fits above the fold on 390px phones). */
+  lead?: string;
   summary: string;
   scopeTitle: string;
   scopeBody: string;

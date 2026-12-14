@@ -1,9 +1,12 @@
 ---
 /**
- * The page shell: head, skip link, header, main, footer, phone menu, interactive proof explorer
- * drawer container, and one polite live region for state changes.
+ * Persistent page shell: head, skip link, header, main, footer, phone menu, interactive proof
+ * explorer dialog host, and one polite live region. Serves complete SSR HTML on every entry URL,
+ * then warms the compact public ViewerDocV1 snapshot, route renderers, and fonts after first paint.
  */
 import '../styles/site.css';
+import '../styles/serif.css';
+import '../styles/screens.css';
 import lora400 from '../fonts/lora-latin-400-normal.woff2?url';
 import sans400 from '../fonts/ibm-plex-sans-latin-400-normal.woff2?url';
 import sans600 from '../fonts/ibm-plex-sans-latin-600-normal.woff2?url';
@@ -11,7 +14,7 @@ import Header from '../components/Header.astro';
 import MenuSheet from '../components/MenuSheet.astro';
 import Footer from '../components/Footer.astro';
 import type { Chrome, Section } from '../lib/page.ts';
-import { POLL_FAST_MS, POLL_SLOW_MS } from '@loop/contract';
+import { PERIODS, POLL_FAST_MS, POLL_SLOW_MS } from '@loop/contract';
 import { env } from 'cloudflare:workers';
 
 interface Props {
@@ -25,7 +28,7 @@ interface Props {
   og?: string;
   /** Keep the phone menu button above a fixed footer (the Live log). */
   fabAboveFooter?: boolean;
-  /** Enable client-side single-fetch browse warm-up and slide-over explorer on this route. */
+  /** Allow client-side viewer/browse warm-up on this route (enabled on all valid viewer pages). */
   enableBrowse?: boolean;
 }
 const {
@@ -36,7 +39,7 @@ const {
   fastPoll = false,
   og,
   fabAboveFooter = false,
-  enableBrowse = section === 'home' || section === 'proofs' || section === 'factory',
+  enableBrowse = true,
 } = Astro.props;
 const site = c.meta.tenant.name;
 const fullTitle = section === 'home' ? `${site} · The Java proof factory` : `${title} · ${site}`;
@@ -44,9 +47,27 @@ const desc = description ?? c.t('home.intro', c.meta.tenant.tagline);
 const canonical = new URL(Astro.url.pathname + Astro.url.search, Astro.url.origin).href;
 const card = c.og?.cards[og ?? 'home'] ?? c.og?.cards.home ?? null;
 const e = env as unknown as { ENVIRONMENT?: string; STATIC_ORIGIN?: string };
-const ogBase = e.ENVIRONMENT === 'local' || !e.STATIC_ORIGIN ? Astro.url.origin : e.STATIC_ORIGIN;
-const ogImage = card ? `${ogBase.replace(/\/$/, '')}/og/${card.hash}.png` : null;
+const ogBase = (e.ENVIRONMENT === 'local' || !e.STATIC_ORIGIN ? Astro.url.origin : e.STATIC_ORIGIN).replace(/\/$/, '');
+const ogImage = card ? `${ogBase}/og/${card.hash}.png` : null;
+const dataBase =
+  e.ENVIRONMENT === 'local'
+    ? '/data/'
+    : e.STATIC_ORIGIN
+      ? `${e.STATIC_ORIGIN.replace(/\/$/, '')}/data/`
+      : c.meta.tenant.links.data;
+const summaryHashes = PERIODS.map((p) => (c.snap.documents[`summary/${p}`] ? `${p}:${c.snap.documents[`summary/${p}`]}` : ''))
+  .filter(Boolean)
+  .join(',');
+const ogCards = c.og
+  ? Object.entries(c.og.cards)
+      .map(([k, v]) => `${k}=${v.hash}`)
+      .join(';')
+  : '';
+const viewerUrl = enableBrowse ? c.viewerUrl : null;
+const viewerHash = enableBrowse ? c.viewerHash : null;
 const browseUrl = enableBrowse ? c.browseUrl : null;
+const spaActive = enableBrowse && c.spaEnabled && Boolean(viewerUrl);
+const hasClientExplorer = Boolean(viewerUrl || browseUrl);
 ---
 <!doctype html>
 <html
@@ -54,7 +75,14 @@ const browseUrl = enableBrowse ? c.browseUrl : null;
   data-fresh={c.fresh}
   data-tenant={c.tenant}
   data-snapshot={c.snap.id}
+  data-viewer-url={viewerUrl ?? undefined}
+  data-viewer-hash={viewerHash ?? undefined}
   data-browse-url={browseUrl ?? undefined}
+  data-spa={spaActive ? '1' : '0'}
+  data-og-base={ogBase}
+  data-data-base={dataBase}
+  data-summary-hashes={summaryHashes || undefined}
+  data-og-cards={ogCards || undefined}
 >
   <head>
     <meta charset="utf-8" />
@@ -88,16 +116,16 @@ const browseUrl = enableBrowse ? c.browseUrl : null;
     </main>
     <Footer c={c} />
     <MenuSheet c={c} section={section} aboveFooter={fabAboveFooter} />
-    {browseUrl && (
+    {hasClientExplorer && (
       <proof-explorer>
         <div id="proof-hint" class="proof-hint" role="tooltip" aria-hidden="true"></div>
         <dialog id="proof-dialog" class="explorer-dialog" aria-labelledby="ed-title"></dialog>
       </proof-explorer>
     )}
     <div id="live-status" class="sr-only" role="status" aria-live="polite"></div>
-    {browseUrl && (
+    {hasClientExplorer && (
       <script>
-        import '@client/proof-explorer.ts';
+        import '@client/viewer-app.ts';
       </script>
     )}
   </body>

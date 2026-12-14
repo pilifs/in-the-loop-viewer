@@ -4,13 +4,13 @@
  * Node, and in local development alike.
  */
 import {
-  contentHash, hasClaims, PERIODS, slugChangeId, snapshotId, totalClaims, VIEWS_VERSION,
+  contentHash, hasClaims, PERIODS, slugChangeId, snapshotId, totalClaims, VIEWER_SCHEMA, VIEWS_VERSION,
   type BriefDoc, type BrowseChange, type BrowseClaim, type BrowseDoc, type BrowseProofsRollup, type BrowseSummary,
   type CaseDoc, type ChangeRecord, type CopyDoc, type FactoryRecords, type FeaturedProof, type FindingRecord, type GroupRecord,
   type HighlightsDoc, type HomeDoc, type IssueRow, type MemberRow, type MetaDoc, type OutcomeKey, type Period, type PeriodWindow,
   type ProjectRow, type ProjectsDoc, type ProofsDoc, type PromptsDoc, type QueueDoc, type QueueFamilyRow, type RecentDoc,
   type RegressionDoc, type RegressionsDoc, type ReviewRow, type ReviewsDoc, type RunRecord, type Series, type SessionDoc,
-  type SnapshotDoc, type StepState, type SummaryDoc, type TenantManifest, type TrendsDoc,
+  type SnapshotDoc, type StepState, type SummaryDoc, type TenantManifest, type TrendsDoc, type ViewerBriefDoc, type ViewerDocV1,
 } from '@loop/contract';
 
 export const COMPILER = { version: '1.0.0' } as const;
@@ -660,7 +660,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     .filter((s) => s.ended && s.work.length)
     .sort((a, b) => (b.ended ?? '').localeCompare(a.ended ?? ''))
     .slice(0, 5);
-  docs.set('recent', {
+  const recentDoc: RecentDoc = {
     v,
     sessions: ended.map((s) => {
       const w = s.work.at(-1)!;
@@ -670,7 +670,47 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       .sort((a, b) => (b.finishedAt ?? b.startedAt ?? b.submittedAt ?? '').localeCompare(a.finishedAt ?? a.startedAt ?? a.submittedAt ?? ''))
       .slice(0, 10)
       .map((j) => ({ id: j.id, kind: j.kind, subject: j.subject, status: j.status, at: j.finishedAt ?? j.startedAt ?? j.submittedAt })),
-  } satisfies RecentDoc);
+  };
+  docs.set('recent', recentDoc);
+
+  // ---- viewer v1 (single public SPA projection; narrow allowlist, no snapshot ID embedded) -----------
+  const viewerSummaries = {} as Record<Period, SummaryDoc>;
+  const viewerProofs = {} as Record<Period, ProofsDoc>;
+  for (const p of PERIODS) {
+    viewerSummaries[p] = docs.get(`summary/${p}`) as SummaryDoc;
+    viewerProofs[p] = docs.get(`proofs/${p}`) as ProofsDoc;
+  }
+  const regressionDetails: Record<string, RegressionDoc> = {};
+  for (const f of confirmed) {
+    const rd = docs.get(`regressions/${f.id}`) as RegressionDoc | undefined;
+    if (rd) regressionDetails[f.id] = rd;
+  }
+  const viewerBriefs: Record<string, ViewerBriefDoc> = {};
+  for (const d of r.documents) {
+    const bd = docs.get(`briefs/${d.id}`) as BriefDoc | undefined;
+    if (bd) viewerBriefs[d.id] = { ...bd, hasCase: docs.has(`cases/${d.id}`) };
+  }
+  const viewerDoc: ViewerDocV1 = {
+    v,
+    schema: VIEWER_SCHEMA,
+    tenant: tenant.id,
+    meta,
+    copy: (docs.get('copy') as CopyDoc).blocks,
+    home: { featured, recent: recentForHome },
+    summaries: viewerSummaries,
+    proofs: viewerProofs,
+    changes: browseChanges,
+    projectLabels: (docs.get('reviews') as ReviewsDoc).projects,
+    projects: projectRows,
+    regressions: docs.get('regressions') as RegressionsDoc,
+    regressionDetails,
+    trends: trendsDoc,
+    queue: queueDoc,
+    recent: recentDoc,
+    prompts,
+    briefs: viewerBriefs,
+  };
+  docs.set('viewer', viewerDoc);
 
   return docs;
 }
@@ -777,6 +817,7 @@ interface FeaturedConfig {
   changeId: string;
   headline: string;
   question: string;
+  lead?: string;
   summary: string;
   scopeTitle: string;
   scopeBody: string;
@@ -819,6 +860,7 @@ function resolveFeaturedProof(
         date: match.date,
         headline: cfg.headline,
         question: cfg.question,
+        ...(cfg.lead ? { lead: cfg.lead } : {}),
         summary: cfg.summary,
         scopeTitle: cfg.scopeTitle,
         scopeBody: cfg.scopeBody,

@@ -25,6 +25,12 @@ export interface Chrome {
   og: OgDoc | null;
   /** Same-origin immutable URL for the public browse projection (null when disabled or unavailable). */
   browseUrl: string | null;
+  /** Same-origin immutable URL for the public viewer v1 SPA projection (null when disabled or unavailable). */
+  viewerUrl: string | null;
+  /** Content hash of the viewer v1 projection document (used for client keying). */
+  viewerHash: string | null;
+  /** Reversible SPA rollout switch (enabled by default; disable with VIEWER_SPA=0). */
+  spaEnabled: boolean;
 }
 
 export async function measure<T>(timings: TimingSpan[] | undefined, name: string, fn: () => Promise<T>): Promise<T> {
@@ -36,11 +42,28 @@ export async function measure<T>(timings: TimingSpan[] | undefined, name: string
   }
 }
 
-export function browseUrlFor(snap: SnapshotDoc): string | null {
+export function warmDisabled(): boolean {
   const e = env as unknown as { BROWSE_WARM?: string };
-  if (e.BROWSE_WARM === '0' || e.BROWSE_WARM === 'false') return null;
+  return e.BROWSE_WARM === '0' || e.BROWSE_WARM === 'false';
+}
+
+export function spaEnabledFor(snap: SnapshotDoc): boolean {
+  const e = env as unknown as { VIEWER_SPA?: string };
+  if (e.VIEWER_SPA === '0' || e.VIEWER_SPA === 'false') return false;
+  if (warmDisabled()) return false;
+  return Boolean(snap.documents.viewer);
+}
+
+export function browseUrlFor(snap: SnapshotDoc): string | null {
+  if (warmDisabled()) return null;
   const hash = snap.documents.browse;
   return hash ? `/browse/${hash}.json` : null;
+}
+
+export function viewerInfoFor(snap: SnapshotDoc): { viewerUrl: string | null; viewerHash: string | null } {
+  if (warmDisabled()) return { viewerUrl: null, viewerHash: null };
+  const hash = snap.documents.viewer;
+  return hash ? { viewerUrl: `/viewer/v1/${hash}.json`, viewerHash: hash } : { viewerUrl: null, viewerHash: null };
 }
 
 /** Build snapshot-only Chrome from an already-pinned snapshot (lets routes start doc reads in parallel). */
@@ -69,6 +92,8 @@ export async function chromeFromSnapshot(
     t: (key, fallback = '') => copy.blocks[key]?.text ?? fallback,
     og,
     browseUrl: browseUrlFor(snap),
+    ...viewerInfoFor(snap),
+    spaEnabled: spaEnabledFor(snap),
   };
 }
 

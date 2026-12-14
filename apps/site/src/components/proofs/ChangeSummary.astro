@@ -22,14 +22,3 @@ const label = paragraphs.length ? 'What it changes' : `${n} more ${n === 1 ? 'as
     )}
   </details>
 )}
-<style>
-  .sum { position: relative; z-index: 1; font-size: 13px; color: var(--ink-2); }
-  .sum summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--muted); font-size: 12px; }
-  .sum summary:hover { color: var(--ink); }
-  .sum summary::-webkit-details-marker { display: none; }
-  .sum summary::before { content: '+'; width: 14px; font-family: var(--mono); }
-  .sum[open] summary::before { content: '−'; }
-  .sum p { margin: 0 0 8px; line-height: 1.5; max-width: 68ch; }
-  .sum ul { margin: 4px 0 8px; padding-left: 18px; }
-  .sum .label { display: block; margin-top: 4px; }
-</style>

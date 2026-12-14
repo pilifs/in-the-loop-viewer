@@ -11,10 +11,3 @@ const w = (n: number | undefined) => (total ? `${(((n ?? 0) / total) * 100).toFi
   <span class="r" style={`width:${w(o.refuted)}`}></span>
   <span class="u" style={`width:${w(o.open)}`}></span>
 </span>
-<style>
-  .mix { display: flex; gap: 1px; height: 8px; background: var(--wash); border-radius: 1px; overflow: hidden; }
-  .e { background: var(--est); }
-  .b { background: var(--obs); }
-  .r { background: var(--ref); }
-  .u { background: var(--open); }
-</style>

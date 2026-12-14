@@ -58,7 +58,17 @@ jobs:
       - run: |
           cd apps/site/dist/client
           find _astro -type f | while read -r f; do
+            case "$f" in
+              *.js|*.mjs) ct="application/javascript; charset=utf-8" ;;
+              *.css) ct="text/css; charset=utf-8" ;;
+              *.woff2) ct="font/woff2" ;;
+              *.svg) ct="image/svg+xml" ;;
+              *.png) ct="image/png" ;;
+              *.json) ct="application/json; charset=utf-8" ;;
+              *) ct="application/octet-stream" ;;
+            esac
             npx wrangler r2 object put "loop-static/$f" --file "$f" --remote \
+              --content-type "$ct" \
               --cache-control "public, max-age=31536000, immutable" >/dev/null
           done
       - run: npx wrangler deploy --env production

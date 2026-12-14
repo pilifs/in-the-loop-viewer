@@ -49,38 +49,3 @@ const {
   </svg>
   <figcaption class="schematic-cap">{caption}</figcaption>
 </figure>
-<style>
-  .schematic-box {
-    background-color: var(--schematic);
-    background-image:
-      linear-gradient(rgb(44 85 69 / 0.055) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(44 85 69 / 0.055) 1px, transparent 1px);
-    background-size: 18px 18px;
-    border: 1px solid var(--schematic-border);
-    border-radius: 7px;
-    padding: 14px 16px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .schematic-box.compact { padding: 11px 13px 10px; gap: 5px; }
-  .schematic-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-family: var(--mono);
-    font-size: 11px;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: var(--schematic-ink);
-  }
-  .schematic-box svg { width: 100%; height: auto; }
-  .schematic-cap {
-    padding-top: 8px;
-    border-top: 1px solid #bacabd;
-    font-size: 12.5px;
-    line-height: 1.45;
-    color: var(--schematic-ink);
-  }
-  .schematic-box.compact .schematic-cap { font-size: 12px; padding-top: 6px; }
-</style>

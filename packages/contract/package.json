@@ -9,6 +9,9 @@
     ".": "./src/index.ts",
     "./live": "./src/live.ts",
     "./browse": "./src/browse.ts",
+    "./viewer": "./src/viewer.ts",
+    "./canonical": "./src/canonical.ts",
+    "./format": "./src/format.ts",
     "./schemas/*": "./schemas/*"
   },
   "dependencies": {

@@ -1,7 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import satori, { init } from 'satori/standalone';
+import { applyEvents, parseNdjson, type Envelope, type StreamManifest, type TenantManifest } from '../../packages/contract/src/index.ts';
+import adapter from '../../packages/adapters/in-the-loop/src/index.ts';
+import { compile } from '../../packages/compiler/src/index.ts';
 import { buildCards, cardTree, CARD_FONTS, CARD_SIZE, type Card } from '../../packages/compiler/src/cards.ts';
 
 const req = createRequire(import.meta.url);
@@ -9,11 +12,22 @@ const root = new URL('../../', import.meta.url).pathname;
 
 function docs(): Map<string, unknown> {
   const d = `${root}.data/in-the-loop/`;
-  const p = JSON.parse(readFileSync(`${d}latest.json`, 'utf8'));
-  const s = JSON.parse(readFileSync(`${d}snapshots/${p.snapshot}.json`, 'utf8')) as { documents: Record<string, string> };
-  const m = new Map<string, unknown>();
-  for (const [n, h] of Object.entries(s.documents)) if (!/^(briefs|cases|sessions)\//.test(n)) m.set(n, JSON.parse(readFileSync(`${d}docs/${h}.json`, 'utf8')));
-  return m;
+  if (existsSync(`${d}latest.json`)) {
+    const p = JSON.parse(readFileSync(`${d}latest.json`, 'utf8'));
+    const s = JSON.parse(readFileSync(`${d}snapshots/${p.snapshot}.json`, 'utf8')) as { documents: Record<string, string> };
+    const m = new Map<string, unknown>();
+    for (const [n, h] of Object.entries(s.documents)) if (!/^(briefs|cases|sessions)\//.test(n)) m.set(n, JSON.parse(readFileSync(`${d}docs/${h}.json`, 'utf8')));
+    return m;
+  }
+  const rawDir = `${root}raw/in-the-loop/`;
+  const tenant = JSON.parse(readFileSync(`${root}tenants/in-the-loop/tenant.json`, 'utf8')) as TenantManifest;
+  const manifest = JSON.parse(readFileSync(`${rawDir}manifest.json`, 'utf8')) as StreamManifest;
+  const state = new Map<string, Map<string, unknown>>();
+  for (const seg of manifest.segments.filter((s) => s.lane === 'records')) {
+    applyEvents(state, parseNdjson(readFileSync(`${rawDir}${seg.path}`, 'utf8')) as Envelope[]);
+  }
+  const records = adapter.toRecords(state, { tenant, source: { seq: manifest.highWater.records, sha: manifest.source.sha, at: manifest.source.at } });
+  return compile(records, tenant);
 }
 
 describe('link-preview cards', () => {

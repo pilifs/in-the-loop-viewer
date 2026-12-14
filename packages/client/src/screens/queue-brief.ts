@@ -1,0 +1,147 @@
+/**
+ * Queue (/queue) and Brief (/briefs/<name>) SPA screens rendered synchronously from ViewerIndex.
+ */
+import type { MemberRow } from '@loop/contract';
+import { dayTime, escHtml, hhmm, int } from '@loop/contract/format';
+import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
+import { renderQueueHead } from './shared.ts';
+import type { ScreenResult } from './types.ts';
+
+export function renderQueueScreen(route: Extract<ViewerRoute, { kind: 'queue' }>, idx: ViewerIndex): ScreenResult {
+  const queue = idx.doc.queue;
+  const recent = idx.doc.recent;
+  const briefs: Record<string, boolean> = {};
+  for (const f of [queue.active, ...queue.waiting]) {
+    if (f && idx.briefsByName.has(f.id)) briefs[f.id] = true;
+  }
+  const families = (queue.active ? 1 : 0) + queue.waiting.length;
+  const entries = (e: { startable: number; landing: number; running: number; total: number }) =>
+    [e.running && `${e.running} running`, e.landing && `${e.landing} landing`, e.startable && `${e.startable} startable`]
+      .filter(Boolean)
+      .join(' · ') || `${e.total} in all`;
+  const last = recent.sessions[0];
+
+  const mainContent =
+    families === 0
+      ? `<div class="empty">
+          <h2>The queue is empty</h2>
+          <p class="note">Nothing is waiting for a turn. New briefs appear here as soon as they are queued.</p>
+          ${last ? `<a class="link-row wide" href="${last.run && idx.briefsByName.has(last.run) ? `/briefs/${escHtml(last.run)}` : '/live'}"><span>Last landed: ${escHtml(last.label)}</span><span class="ar">›</span></a>` : ''}
+          <a class="link-row wide" href="/trends"><span>How the factory has grown</span><span class="ar">›</span></a>
+        </div>`
+      : `<div class="qgrid">
+          <section class="qsec live-part" aria-labelledby="h-turn">
+            <h2 id="h-turn">Has the turn</h2>
+            <live-fragment section="queue-head" hash="">${renderQueueHead(queue.active, {}, briefs)}</live-fragment>
+          </section>
+          <section class="qsec" aria-labelledby="h-wait">
+            <div class="sec-h"><h2 id="h-wait">Waiting their turn</h2><span class="small">in order</span></div>
+            ${
+              queue.waiting.length === 0
+                ? '<p class="note">No other family is waiting.</p>'
+                : `<ol class="waiting">
+                    <li class="wh" aria-hidden="true"><span>#</span><span>Family</span><span>Entries</span><span>Why it waits</span><span></span></li>
+                    ${queue.waiting
+                      .map((f) => {
+                        const inner = `<span class="o">${f.order}</span>
+                          <span class="fam"><span class="id">${escHtml(f.id)}</span>${f.title ? `<span class="ft">${escHtml(f.title.replace(/^\d+\s·\s/, ''))}</span>` : ''}</span>
+                          <span class="en">${escHtml(entries(f.entries))}</span>
+                          <span class="why">${escHtml(f.why ?? '')}</span>
+                          <span class="ar" aria-hidden="true">${briefs[f.id] ? '›' : ''}</span>`;
+                        return `<li>${briefs[f.id] ? `<a class="wrow" href="/briefs/${escHtml(f.id)}">${inner}</a>` : `<div class="wrow">${inner}</div>`}</li>`;
+                      })
+                      .join('')}
+                  </ol>`
+            }
+          </section>
+        </div>`;
+
+  const html = `<div class="pg-queue">
+    <h1 class="title page-h">Queue</h1>
+    <p class="lead">${escHtml(idx.t('queue.intro'))}</p>
+    <span class="label">Updated <time datetime="${escHtml(queue.asOf)}">${hhmm(queue.asOf)}</time> UTC · ${families} ${families === 1 ? 'family' : 'families'} · ${int(queue.startable)} ${queue.startable === 1 ? 'brief' : 'briefs'} startable</span>
+    ${queue.hold ? `<div class="banner"><b>The queue is on hold</b><span class="note">Since ${hhmm(queue.hold.since)} UTC: ${escHtml(queue.hold.reason)}</span></div>` : ''}
+    ${mainContent}
+    ${
+      queue.kinds.length > 0
+        ? `<section class="kinds" aria-labelledby="h-kinds"><h2 id="h-kinds">Kinds of work</h2><dl>${queue.kinds.map((k) => `<div><dt>${escHtml(k.id)}</dt><dd>${escHtml(k.about)}</dd></div>`).join('')}</dl></section>`
+        : ''
+    }
+  </div>`;
+
+  return {
+    html,
+    section: 'queue',
+    title: 'Queue',
+    fullTitle: `Queue · ${idx.doc.meta.tenant.name}`,
+    description: idx.t('queue.intro'),
+    canonical: route.canonical,
+    ogKey: 'home',
+  };
+}
+
+function stepOf(m: MemberRow): { text: string; cls: string } {
+  if (m.stands === 'done') return { text: 'done', cls: 'done' };
+  if (m.stands === 'set-aside') return { text: 'set aside', cls: 'aside' };
+  const cur = Object.entries(m.steps).find(([, s]) => s === 'running');
+  if (cur) return { text: cur[0], cls: 'running' };
+  const next = Object.entries(m.steps).find(([, s]) => s === 'next');
+  if (next) return { text: `${next[0]} next`, cls: 'next' };
+  return { text: 'waiting', cls: 'waiting' };
+}
+
+export function renderBriefScreen(route: Extract<ViewerRoute, { kind: 'brief' }>, idx: ViewerIndex): ScreenResult | null {
+  const b = idx.briefsByName.get(route.name);
+  if (!b) return null;
+  const running = b.status.label === 'Running' || b.status.label === 'Has the turn';
+  const slotsT = b.cohort.filter((m) => /^T\d/.test(m.slot)).map((m) => m.slot);
+  const slotsX = b.cohort.filter((m) => /^X\d/.test(m.slot)).map((m) => m.slot);
+
+  const html = `<div class="pg-brief">
+    <a class="back" href="/queue">‹ Queue</a>
+    <span class="label">Brief · ${escHtml(b.name)}</span>
+    <h1 class="title big">${escHtml(b.title)}</h1>
+    ${b.byline ? `<p class="by">${escHtml(b.byline)}</p>` : ''}
+    <div class="grid">
+      <div class="main">
+        <dl class="facts status">
+          <div><dt>Status</dt><dd>${escHtml(running ? 'Running now' : b.status.label)}</dd></div>
+          ${b.status.since ? `<div><dt>Since</dt><dd><time datetime="${escHtml(b.status.since)}">${escHtml(dayTime(b.status.since))}</time></dd></div>` : ''}
+          ${b.status.total > 0 ? `<div><dt>Cases started</dt><dd>${b.status.started} of ${b.status.total}</dd></div>` : ''}
+          ${b.status.agent ? `<div><dt>Domain agent</dt><dd class="mono">${escHtml(b.status.agent)}</dd></div>` : ''}
+        </dl>
+        ${b.lead.map((p) => `<p class="body">${escHtml(p)}</p>`).join('')}
+        ${b.sections.length > 0 ? `<section><h2 class="small sh">In the full brief</h2><ul class="toc">${b.sections.map((s) => `<li>${escHtml(s.heading)}</li>`).join('')}</ul></section>` : ''}
+        <ul class="links">
+          <li><a class="link-row" href="${escHtml(b.url)}"><span>Read the whole brief on GitHub · ${int(b.words)} words</span><span class="ar">›</span></a></li>
+          ${b.hasCase ? '<li><a class="link-row" href="/live?tab=settings"><span>Its settings and agents</span><span class="ar">›</span></a></li>' : ''}
+          <li><a class="link-row" href="/live"><span>Watch it live</span><span class="ar">›</span></a></li>
+        </ul>
+      </div>
+      ${
+        b.cohort.length > 0
+          ? `<section class="side" aria-labelledby="h-cohort">
+              <div class="sec-h"><h2 id="h-cohort">The cohort</h2><span class="small">${b.cohort.length} ${b.cohort.length === 1 ? 'case' : 'cases'}</span></div>
+              <ol class="cohort">${b.cohort
+                .map((m) => {
+                  const st = stepOf(m);
+                  return `<li><span class="slot">${escHtml(m.slot)}</span><span class="who">${m.url ? `<a href="${escHtml(m.url)}">${escHtml(m.label)}</a>` : escHtml(m.label)}${m.title ? `<span class="small">${escHtml(m.title)}</span>` : ''}</span><span class="st ${st.cls}">${escHtml(st.text)}</span></li>`;
+                })
+                .join('')}</ol>
+              ${slotsT.length > 0 && slotsX.length > 0 ? `<p class="note">${escHtml(slotsT[0]!)}–${escHtml(slotsT.at(-1)!)} test transfer of the existing proof methods. ${escHtml(slotsX[0]!)}–${escHtml(slotsX.at(-1)!)} look for where the abstraction breaks down.</p>` : ''}
+            </section>`
+          : ''
+      }
+    </div>
+  </div>`;
+
+  return {
+    html,
+    section: 'briefs',
+    title: b.title,
+    fullTitle: `${b.title} · ${idx.doc.meta.tenant.name}`,
+    description: b.lead[0]?.slice(0, 200) ?? idx.doc.meta.tenant.tagline,
+    canonical: route.canonical,
+    ogKey: 'home',
+  };
+}

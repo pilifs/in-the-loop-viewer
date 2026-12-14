@@ -39,6 +39,7 @@ Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
 ---
 <Base c={d.c} section="proofs" title="Proofs by project" description={d.c.t('projects.intro')} og="proofs">
+  <div class="pg-projects">
   <ProofsHeader
     d={d}
     view="projects"
@@ -95,24 +96,5 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
   )}
   {more && <a class="btn more" href={more}>Show all {int(list.length)} projects</a>}
   <p class="note foot-note">{d.c.t('projects.footnote')}</p>
+  </div>
 </Base>
-<style>
-  .projects { min-width: 920px; }
-  .projects td { vertical-align: middle; padding: 12px 18px 12px 0; }
-  .projects td.num { padding: 12px 0 12px 12px; }
-  .projects td:nth-child(4) { width: 17%; padding-left: 18px; }
-  .projects tbody tr:hover { background: var(--hover); }
-  .pj { display: flex; align-items: baseline; gap: 8px; text-decoration: none; min-width: 0; color: var(--ink); }
-  .pj b { font-size: 15px; text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 4px; }
-  .pj:hover b { color: var(--accent); text-decoration-color: currentColor; }
-  .sub { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .hl { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }
-  .hl td:first-child { padding-left: 12px; }
-  .est { color: var(--accent); font-weight: 600; }
-  .ref { color: var(--ref-ink); font-weight: 600; }
-  .iss { color: var(--accent); font-weight: 700; text-decoration: none; }
-  .iss:hover { text-decoration: underline; }
-  .none { color: var(--stale); }
-  .more { align-self: flex-start; margin-top: 18px; }
-  .foot-note { margin-top: 22px; max-width: 72ch; }
-</style>

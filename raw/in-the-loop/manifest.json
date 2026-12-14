@@ -11,7 +11,7 @@
     "at": "2026-12-09T13:27:31.237Z",
     "producer": {
       "name": "tools/ad-hoc-pull",
-      "sha256": "819a1511fe84c481ed8017a475579ad8fad8035208aaa19af1d55a38dfa670fa"
+      "sha256": "56b35c370dcad20601ceafdd4df3286cf10c5f0b33968bf08551f351249b0a50"
     }
   },
   "highWater": {
@@ -23,7 +23,7 @@
       "lane": "records",
       "count": 46,
       "tombstones": 0,
-      "sha256": "af44edd66b6d7b0d85995d7b40a1347fd71f7a132204d0256c83dcffcb8fc233"
+      "sha256": "751c4d86904b458475b12472441066d9ce76050fb560ae1cec9ce1e2fefea635"
     },
     "trace-archive": {
       "lane": "records",
@@ -127,7 +127,7 @@
     "live-state": "disk",
     "log-event": "disk"
   },
-  "recordsSha256": "fa5c092cfe32f0a89d64f6803407f9ceb1441aba39fd3ad498e3c97acda00aa3",
+  "recordsSha256": "5b86862f465d49cc2c55a7e301150077acf117660f9e12e7a296b9c48a07a001",
   "segments": [
     {
       "path": "segments/records/site-copy/000000001-000000046.ndjson",
@@ -136,8 +136,8 @@
       "from": 1,
       "to": 46,
       "count": 46,
-      "bytes": 21512,
-      "sha256": "6c3a5a8d391c62409efdcdff0a2bc63727518b50f661bb8bac5913d3b3dd3cb1"
+      "bytes": 21638,
+      "sha256": "819ddfb5bf7d26da12add97de26762cf88368d699cbe7a946e948a0e1c87d8ad"
     },
     {
       "path": "segments/records/trace-archive/000000047-000000047.ndjson",

@@ -52,16 +52,6 @@ const cur = (s: string) => (s === section ? 'page' : undefined);
     </div>
   </div>
 </header>
-<style>
-  .burger-wrap :global(.pop), .more-wrap :global(.pop) { position-anchor: auto; }
-  #more-menu { inset: auto; top: 58px; right: calc((100vw - min(100vw, var(--page))) / 2 + var(--gutter) + 120px); }
-  #burger-menu { inset: auto; top: 58px; right: var(--gutter); min-width: 210px; }
-  #burger-menu a { font-size: 15px; padding: 11px 16px; }
-  @supports (anchor-name: --a) {
-    .more { anchor-name: --more; }
-    #more-menu { position-anchor: --more; top: anchor(bottom); right: anchor(right); }
-  }
-</style>
 <script>
   import '@client/share-button.ts';
 </script>

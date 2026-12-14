@@ -9,6 +9,7 @@
 
 import type { Day, Iso, StepState } from './records.ts';
 import type { BrowseDoc, HomeDoc } from './browse.ts';
+import type { ViewerDocV1 } from './viewer.ts';
 
 export const VIEWS_VERSION = 1 as const;
 export const PERIODS = ['day', 'week', 'month', 'all'] as const;
@@ -325,6 +326,7 @@ export interface DocTypes {
   copy: CopyDoc;
   home: HomeDoc;
   browse: BrowseDoc;
+  viewer: ViewerDocV1;
   summary: SummaryDoc;
   proofs: ProofsDoc;
   reviews: ReviewsDoc;

@@ -1,0 +1,680 @@
+/**
+ * Single Navigation API router, asset warmer, and shell coordinator.
+ *
+ * Responsibilities:
+ *  - After the first render opportunity, warm ViewerDocV1, the bundled screen registry, and all
+ *    required fonts in parallel, emitting performance.mark('viewer:ready') once full offline
+ *    navigation is ready.
+ *  - Own all Navigation API interception, entry state persistence, Back, Forward, Close, Escape,
+ *    and same-URL full-page promotion. Never registers a parallel History API router.
+ *  - Synchronously commit destinations from memory on every warmed navigation, updating <main>,
+ *    metadata, active links, focus, scroll, and Live polling cadence.
+ */
+import { canonicalPath } from '@loop/contract/canonical';
+import { parseViewerRoute, routeExistsInIndex, type ViewerIndex, type ViewerRoute, type ViewerSection } from '@loop/contract/viewer';
+import { armVisibilityWarmup, getViewerIndex, isConstrainedNetwork, viewerUrl, warmViewer } from './browse-store.ts';
+import { setLivePollingMode } from './store.ts';
+import type { DrawerController, PeekPayload, ScreenRenderContext, ScreenRegistry, ViewerEntryState } from './screens/types.ts';
+
+// Minimal Navigation API types (supported in Chromium; feature-detected at runtime).
+interface NavigationHistoryEntryLike {
+  readonly key: string;
+  readonly id: string;
+  readonly index: number;
+  readonly url: string | null;
+  getState(): unknown;
+}
+
+interface NavigateEventLike extends Event {
+  readonly navigationType: 'push' | 'replace' | 'reload' | 'traverse';
+  readonly destination: {
+    readonly url: string;
+    readonly key: string | null;
+    readonly id: string | null;
+    readonly index: number;
+    readonly sameDocument: boolean;
+    getState(): unknown;
+  };
+  readonly canIntercept: boolean;
+  readonly userInitiated: boolean;
+  readonly hashChange: boolean;
+  readonly downloadRequest: string | null;
+  readonly formData: FormData | null;
+  readonly info: unknown;
+  readonly signal: AbortSignal;
+  intercept(options?: {
+    handler?: () => Promise<void> | void;
+    focusReset?: 'after-transition' | 'manual';
+    scroll?: 'after-transition' | 'manual';
+  }): void;
+}
+
+interface NavigationLike extends EventTarget {
+  readonly currentEntry: NavigationHistoryEntryLike | null;
+  entries(): NavigationHistoryEntryLike[];
+  navigate(url: string, options?: { state?: unknown; info?: unknown; history?: 'auto' | 'push' | 'replace' }): {
+    committed: Promise<NavigationHistoryEntryLike>;
+    finished: Promise<NavigationHistoryEntryLike>;
+  };
+  traverseTo(key: string, options?: { info?: unknown }): {
+    committed: Promise<NavigationHistoryEntryLike>;
+    finished: Promise<NavigationHistoryEntryLike>;
+  };
+  back(options?: { info?: unknown }): {
+    committed: Promise<NavigationHistoryEntryLike>;
+    finished: Promise<NavigationHistoryEntryLike>;
+  };
+  updateCurrentEntry(options: { state: unknown }): void;
+}
+
+const STATE_KEY = '__loopViewer';
+
+const REQUIRED_FONTS = [
+  '400 16px "Lora"',
+  '400 16px "IBM Plex Sans"',
+  '500 16px "IBM Plex Sans"',
+  '600 16px "IBM Plex Sans"',
+  '700 16px "IBM Plex Sans"',
+  '400 16px "IBM Plex Mono"',
+  '500 16px "IBM Plex Mono"',
+  '400 16px "IBM Plex Serif"',
+  '600 16px "IBM Plex Serif"',
+];
+
+function getNavigationApi(): NavigationLike | null {
+  const nav = (window as unknown as { navigation?: NavigationLike }).navigation;
+  if (!nav || typeof nav.addEventListener !== 'function' || typeof nav.updateCurrentEntry !== 'function') return null;
+  return nav;
+}
+
+function readViewerState(raw: unknown): ViewerEntryState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = (raw as Record<string, unknown>)[STATE_KEY] as Partial<ViewerEntryState> | undefined;
+  if (s && s.v === 1 && (s.presentation === 'page' || s.presentation === 'drawer' || s.presentation === 'peek')) {
+    return s as ViewerEntryState;
+  }
+  return null;
+}
+
+function mergeRawState(existing: unknown, next: ViewerEntryState): Record<string, unknown> {
+  const base = existing && typeof existing === 'object' ? { ...(existing as Record<string, unknown>) } : {};
+  base[STATE_KEY] = next;
+  return base;
+}
+
+function parseBootstrapMaps(): {
+  ogBase: string;
+  dataBase: string;
+  summaryHashes: Record<string, string>;
+  ogCards: Record<string, string>;
+} {
+  const d = document.documentElement.dataset;
+  const summaryHashes: Record<string, string> = {};
+  for (const part of (d.summaryHashes || '').split(',')) {
+    const [k, v] = part.split(':');
+    if (k && v) summaryHashes[k] = v;
+  }
+  const ogCards: Record<string, string> = {};
+  for (const part of (d.ogCards || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) ogCards[part.slice(0, i)] = part.slice(i + 1);
+  }
+  return {
+    ogBase: (d.ogBase || location.origin).replace(/\/$/, ''),
+    dataBase: d.dataBase || '/data/',
+    summaryHashes,
+    ogCards,
+  };
+}
+
+class ViewerNavigationController {
+  private nav: NavigationLike | null = null;
+  private spaEnabled = false;
+  private screens: ScreenRegistry | null = null;
+  private drawer: DrawerController | null = null;
+  private ready = false;
+  private readyMarked = false;
+  private warmupPromise: Promise<boolean> | null = null;
+  private warmupStarted = false;
+  private mountedMainUrl = '';
+  private navSeq = 0;
+  private bypassOnce = false;
+  private scrollTimer = 0;
+  private bootstrap = parseBootstrapMaps();
+  private started = false;
+
+  init() {
+    if (this.started) return;
+    this.started = true;
+    this.bootstrap = parseBootstrapMaps();
+    this.mountedMainUrl = canonicalPath(new URL(location.href));
+    this.nav = getNavigationApi();
+    this.spaEnabled = document.documentElement.dataset.spa === '1' && Boolean(this.nav) && Boolean(viewerUrl());
+
+    if (this.spaEnabled && this.nav) {
+      // Seed initial page state while preserving any unrelated state already attached to the entry.
+      const cur = this.nav.currentEntry;
+      if (cur && !readViewerState(cur.getState())) {
+        try {
+          this.nav.updateCurrentEntry({
+            state: mergeRawState(cur.getState(), { v: 1, presentation: 'page' }),
+          });
+        } catch {
+          // ignore if entry cannot be updated
+        }
+      }
+      this.nav.addEventListener('navigate', this.onNavigate);
+      window.addEventListener('scroll', this.onWindowScroll, { passive: true });
+    }
+
+    // Schedule parallel warmup after first paint (never blocking initial render).
+    this.scheduleWarmup();
+  }
+
+  registerDrawer(drawer: DrawerController) {
+    this.drawer = drawer;
+  }
+
+  isSpaActive(): boolean {
+    return this.spaEnabled;
+  }
+
+  isReady(): boolean {
+    return this.ready && Boolean(getViewerIndex()) && Boolean(this.screens);
+  }
+
+  /** Start or join parallel preparation of ViewerDocV1, all route renderers, and fonts. */
+  ensureWarm(deliberate = false): Promise<boolean> {
+    if (this.isReady()) return Promise.resolve(true);
+    if (this.warmupPromise) {
+      if (deliberate) void warmViewer(true);
+      return this.warmupPromise;
+    }
+    if (!viewerUrl()) return Promise.resolve(false);
+    if (!deliberate && (document.hidden || isConstrainedNetwork())) return Promise.resolve(false);
+
+    this.warmupStarted = true;
+    const p = Promise.all([
+      warmViewer(deliberate),
+      this.screens ? Promise.resolve(this.screens) : import('./screens/index.ts').then((m) => (this.screens = m.renderScreen)),
+      this.warmFonts(),
+    ])
+      .then(([idx, screenFn]) => {
+        if (idx && typeof screenFn === 'function') {
+          this.ready = true;
+          if (!this.readyMarked) {
+            this.readyMarked = true;
+            try {
+              performance.mark('viewer:ready');
+            } catch {
+              // ignore
+            }
+          }
+          return true;
+        }
+        this.warmupPromise = null;
+        return false;
+      })
+      .catch(() => {
+        this.warmupPromise = null;
+        return false;
+      });
+    this.warmupPromise = p;
+    return p;
+  }
+
+  private scheduleWarmup() {
+    if (!viewerUrl()) return;
+    if (document.hidden) {
+      armVisibilityWarmup(() => void this.ensureWarm(false));
+      return;
+    }
+    if (isConstrainedNetwork()) return;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (!this.warmupStarted && !document.hidden && !isConstrainedNetwork()) {
+          void this.ensureWarm(false);
+        }
+      });
+    });
+  }
+
+  private async warmFonts(): Promise<void> {
+    const fonts = document.fonts;
+    if (!fonts || typeof fonts.load !== 'function') return;
+    await Promise.allSettled(REQUIRED_FONTS.map((spec) => fonts.load(spec)));
+  }
+
+  getCurrentState(): ViewerEntryState {
+    const cur = this.nav?.currentEntry;
+    return readViewerState(cur?.getState()) ?? { v: 1, presentation: 'page' };
+  }
+
+  /** Persist transient fields (search query, pagination, scroll, focus, disclosures) on current entry. */
+  patchCurrentEntry(patch: Partial<ViewerEntryState>): void {
+    if (!this.nav?.currentEntry) return;
+    const cur = this.nav.currentEntry;
+    const existing = readViewerState(cur.getState()) ?? { v: 1, presentation: 'page' };
+    const merged: ViewerEntryState = { ...existing, ...patch, v: 1 };
+    try {
+      this.nav.updateCurrentEntry({ state: mergeRawState(cur.getState(), merged) });
+    } catch {
+      // ignore if browser disallows updating during transition
+    }
+  }
+
+  private onWindowScroll = () => {
+    if (!this.nav?.currentEntry || this.drawer?.isOpen()) return;
+    clearTimeout(this.scrollTimer);
+    this.scrollTimer = window.setTimeout(() => {
+      if (!this.drawer?.isOpen()) {
+        this.patchCurrentEntry({ scrollMain: window.scrollY });
+      }
+    }, 120);
+  };
+
+  /** Open or drill into the contextual proof drawer via Navigation API. */
+  openDrawer(
+    url: string,
+    opts: {
+      drawerKind: 'list' | 'projects' | 'change' | 'step';
+      drawerMode?: 'outcome' | 'claims' | 'changes' | 'pulls' | 'project';
+      period?: ViewerEntryState['period'];
+      stepIndex?: number;
+      triggerFocusKey?: string;
+    },
+  ): boolean {
+    if (!this.spaEnabled || !this.nav || !this.isReady()) return false;
+    const cur = this.nav.currentEntry;
+    if (!cur) return false;
+    const curState = this.getCurrentState();
+
+    // Persist departing entry's scroll, focus and drawer state before navigating.
+    const departingPatch: Partial<ViewerEntryState> = {};
+    if (opts.triggerFocusKey) departingPatch.focusKey = opts.triggerFocusKey;
+    if (curState.presentation === 'page') {
+      departingPatch.scrollMain = window.scrollY;
+    } else if (curState.presentation === 'drawer' && this.drawer) {
+      Object.assign(departingPatch, this.drawer.captureState());
+    }
+    this.patchCurrentEntry(departingPatch);
+
+    const originKey = curState.presentation === 'page' ? cur.key : curState.originKey;
+    const baseUrl = curState.presentation === 'page' ? this.mountedMainUrl : (curState.baseUrl ?? this.mountedMainUrl);
+    const historyMode: 'push' | 'replace' = curState.presentation === 'peek' ? 'replace' : 'push';
+
+    const nextState: ViewerEntryState = {
+      v: 1,
+      presentation: 'drawer',
+      baseUrl,
+      originKey,
+      drawerKind: opts.drawerKind,
+      drawerMode: opts.drawerMode,
+      period: opts.period,
+      stepIndex: opts.stepIndex,
+      q: '',
+      limit: 20,
+      scrollPanel: 0,
+    };
+    this.nav.navigate(url, {
+      state: mergeRawState(null, nextState),
+      history: historyMode,
+      info: { source: 'drawer' },
+    });
+    return true;
+  }
+
+  /** Open a touch preview bottom-sheet; Back dismisses it without leaving the viewer. */
+  openPeek(peek: PeekPayload, triggerFocusKey?: string): boolean {
+    if (!this.spaEnabled || !this.nav || !this.isReady()) return false;
+    const cur = this.nav.currentEntry;
+    if (!cur) return false;
+    const curState = this.getCurrentState();
+    if (curState.presentation === 'page') {
+      this.patchCurrentEntry({
+        scrollMain: window.scrollY,
+        ...(triggerFocusKey ? { focusKey: triggerFocusKey } : {}),
+      });
+    }
+    const originKey = curState.presentation === 'page' ? cur.key : curState.originKey;
+    const baseUrl = curState.presentation === 'page' ? this.mountedMainUrl : (curState.baseUrl ?? this.mountedMainUrl);
+    const nextState: ViewerEntryState = {
+      v: 1,
+      presentation: 'peek',
+      baseUrl,
+      originKey,
+      peek,
+    };
+    this.nav.navigate(location.href, {
+      state: mergeRawState(null, nextState),
+      history: curState.presentation === 'peek' ? 'replace' : 'push',
+      info: { source: 'peek' },
+    });
+    return true;
+  }
+
+  /** Promote a drawer or peek resource to a full standalone page (even at the same URL). */
+  promoteToPage(url: string): boolean {
+    if (!this.spaEnabled || !this.nav || !this.isReady()) return false;
+    const curState = this.getCurrentState();
+    if (curState.presentation === 'drawer' && this.drawer) {
+      this.patchCurrentEntry(this.drawer.captureState());
+    }
+    const nextState: ViewerEntryState = { v: 1, presentation: 'page' };
+    this.nav.navigate(url, {
+      state: mergeRawState(null, nextState),
+      history: curState.presentation === 'peek' ? 'replace' : 'push',
+      info: { promote: true },
+    });
+    return true;
+  }
+
+  /** Drawer Back button: always traverses exactly one real history entry. */
+  drawerBack(): void {
+    if (!this.nav) {
+      this.drawer?.closeSilent();
+      return;
+    }
+    const cur = this.nav.currentEntry;
+    const entries = this.nav.entries();
+    if (cur && cur.index > 0 && entries[cur.index - 1]) {
+      this.nav.back();
+    } else {
+      this.closeDrawer();
+    }
+  }
+
+  /** Close or Escape: traverse directly to the verified opening entry for this drawer session. */
+  closeDrawer(): void {
+    if (!this.nav?.currentEntry) {
+      this.drawer?.closeSilent();
+      return;
+    }
+    const cur = this.nav.currentEntry;
+    const state = this.getCurrentState();
+    if (state.presentation === 'page') {
+      this.drawer?.closeSilent();
+      return;
+    }
+    const originKey = state.originKey;
+    if (originKey) {
+      const entries = this.nav.entries();
+      const target = entries.find((e) => e.key === originKey);
+      const targetState = target ? readViewerState(target.getState()) : null;
+      if (target && target.index < cur.index && (!targetState || targetState.presentation === 'page')) {
+        this.nav.traverseTo(originKey, { info: { source: 'close-drawer' } });
+        return;
+      }
+    }
+    // Direct landing or unverifiable origin: never traverse over unknown browser history.
+    this.drawer?.closeSilent();
+  }
+
+  private onNavigate = (rawEvent: Event) => {
+    const e = rawEvent as NavigateEventLike;
+    if (this.bypassOnce) {
+      this.bypassOnce = false;
+      return;
+    }
+    if (!e.canIntercept || e.hashChange || e.downloadRequest || e.formData) return;
+    if (e.navigationType === 'reload') return;
+
+    const info = e.info as { liveShowOnly?: boolean; promote?: boolean } | undefined;
+    if (info?.liveShowOnly) {
+      // <agent-log> already toggled data-io in place; accept URL replacement without re-rendering <main>.
+      e.intercept({ focusReset: 'manual', scroll: 'manual', handler() {} });
+      return;
+    }
+
+    const idx = getViewerIndex();
+    if (!this.isReady() || !idx || !this.screens) return;
+
+    const destUrl = new URL(e.destination.url);
+    if (destUrl.origin !== location.origin) return;
+
+    const route = parseViewerRoute(destUrl);
+    if (!route || !routeExistsInIndex(route, idx)) return;
+
+    // Non-canonical push/replace (e.g. unknown query params): let edge redirect or normalize cleanly.
+    const destState = readViewerState(e.destination.getState()) ?? { v: 1, presentation: 'page' };
+    if (destState.presentation === 'page' && e.navigationType !== 'traverse' && destUrl.pathname + destUrl.search !== route.canonical) {
+      return;
+    }
+
+    const navId = ++this.navSeq;
+    const isTraverse = e.navigationType === 'traverse';
+    const wasDrawerOpen = Boolean(this.drawer?.isOpen());
+
+    // Capture departing entry scroll/drawer state before commit where allowed.
+    const curState = this.getCurrentState();
+    if (curState.presentation === 'page') {
+      this.patchCurrentEntry({ scrollMain: window.scrollY });
+    } else if (curState.presentation === 'drawer' && this.drawer) {
+      this.patchCurrentEntry(this.drawer.captureState());
+    }
+
+    e.intercept({
+      focusReset: 'manual',
+      scroll: 'manual',
+      handler: () => {
+        if (navId !== this.navSeq || e.signal.aborted) return;
+        try {
+          this.commit(idx, route, destState, { navId, isTraverse, wasDrawerOpen, destUrl });
+        } catch {
+          // Recover once via native document navigation without creating an interception loop.
+          this.bypassOnce = true;
+          location.assign(destUrl.href);
+        }
+      },
+    });
+  };
+
+  private commit(
+    idx: ViewerIndex,
+    route: ViewerRoute,
+    state: ViewerEntryState,
+    meta: { navId: number; isTraverse: boolean; wasDrawerOpen: boolean; destUrl: URL },
+  ) {
+    this.drawer?.hideHint();
+    this.closeOverlays();
+
+    if (state.presentation === 'drawer' || state.presentation === 'peek') {
+      // Ensure underlying <main> matches baseUrl; if already mounted, keep it untouched.
+      const wantBase = state.baseUrl || this.mountedMainUrl || '/';
+      if (wantBase !== this.mountedMainUrl) {
+        const baseRoute = parseViewerRoute(wantBase, location.origin);
+        if (baseRoute && routeExistsInIndex(baseRoute, idx)) {
+          this.commitMainScreen(idx, baseRoute, false);
+        }
+      }
+
+      const showBack = this.canGoBackInsideDrawer(state);
+      this.drawer?.renderEntry(idx, route, state, {
+        showBack,
+        isTraverse: meta.isTraverse,
+        navId: meta.navId,
+      });
+
+      if (state.presentation === 'drawer') {
+        const screenMeta = this.renderScreenMeta(idx, route);
+        if (screenMeta) {
+          this.applyHeadMeta(screenMeta.fullTitle, screenMeta.title, screenMeta.description, route.canonical, screenMeta.ogKey, screenMeta.section);
+        }
+      }
+      return;
+    }
+
+    // Standalone page presentation
+    this.drawer?.closeSilent();
+    const targetUrlKey = route.canonical;
+    const mainAlreadyMounted = targetUrlKey === this.mountedMainUrl && meta.wasDrawerOpen;
+
+    let screenRes = this.renderScreenMeta(idx, route);
+    if (!mainAlreadyMounted) {
+      screenRes = this.commitMainScreen(idx, route, true);
+    } else if (screenRes) {
+      // Restore full page metadata & shell state after closing the drawer.
+      this.applyHeadMeta(screenRes.fullTitle, screenRes.title, screenRes.description, route.canonical, screenRes.ogKey, screenRes.section);
+      this.applyShellChrome(screenRes.section, Boolean(screenRes.fastPoll), Boolean(screenRes.fabAboveFooter));
+    }
+
+    // Focus and scroll management
+    if (mainAlreadyMounted) {
+      // Returning from drawer to mounted page behind it: restore opening trigger focus if known.
+      this.restoreFocus(state.focusKey);
+      return;
+    }
+
+    if (route.hash) {
+      const targetId = decodeURIComponent(route.hash.slice(1));
+      const el = targetId ? document.getElementById(targetId) : null;
+      if (el) {
+        el.scrollIntoView({ behavior: 'auto', block: 'start' });
+        if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+        el.focus({ preventScroll: true });
+        return;
+      }
+    }
+
+    if (meta.isTraverse) {
+      if (typeof state.scrollMain === 'number') {
+        window.scrollTo(0, state.scrollMain);
+      }
+      if (!this.restoreFocus(state.focusKey)) {
+        document.getElementById('main')?.focus({ preventScroll: true });
+      }
+      return;
+    }
+
+    window.scrollTo(0, 0);
+    document.getElementById('main')?.focus({ preventScroll: true });
+  }
+
+  private canGoBackInsideDrawer(state: ViewerEntryState): boolean {
+    if (state.presentation !== 'drawer' || !this.nav?.currentEntry) return false;
+    const cur = this.nav.currentEntry;
+    if (cur.index <= 0) return false;
+    const prev = this.nav.entries()[cur.index - 1];
+    if (!prev) return false;
+    const prevState = readViewerState(prev.getState());
+    return Boolean(prevState && prevState.presentation === 'drawer');
+  }
+
+  private renderScreenMeta(idx: ViewerIndex, route: ViewerRoute) {
+    if (!this.screens) return null;
+    const ctx: ScreenRenderContext = {
+      dataBase: this.bootstrap.dataBase,
+      summaryHashes: this.bootstrap.summaryHashes,
+    };
+    return this.screens(route, idx, ctx);
+  }
+
+  private commitMainScreen(idx: ViewerIndex, route: ViewerRoute, applyMeta: boolean) {
+    const res = this.renderScreenMeta(idx, route);
+    if (!res) throw new Error(`No screen rendered for ${route.canonical}`);
+    const main = document.getElementById('main');
+    if (!main) throw new Error('Missing #main');
+    main.innerHTML = res.html;
+    this.mountedMainUrl = route.canonical;
+    if (applyMeta) {
+      this.applyHeadMeta(res.fullTitle, res.title, res.description, route.canonical, res.ogKey, res.section);
+      this.applyShellChrome(res.section, Boolean(res.fastPoll), Boolean(res.fabAboveFooter));
+    }
+    return res;
+  }
+
+  private applyHeadMeta(
+    fullTitle: string,
+    ogTitle: string,
+    description: string,
+    canonicalPathStr: string,
+    ogKey: string,
+    section: ViewerSection,
+  ) {
+    document.title = fullTitle;
+    const canonHref = new URL(canonicalPathStr, location.origin).href;
+    const canonEl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (canonEl) canonEl.href = canonHref;
+    const descEl = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+    if (descEl) descEl.content = description;
+    const ogTitleEl = document.querySelector<HTMLMetaElement>('meta[property="og:title"]');
+    if (ogTitleEl) ogTitleEl.content = section === 'home' ? (getViewerIndex()?.doc.meta.tenant.name ?? ogTitle) : ogTitle;
+    const ogDescEl = document.querySelector<HTMLMetaElement>('meta[property="og:description"]');
+    if (ogDescEl) ogDescEl.content = description;
+    const ogUrlEl = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
+    if (ogUrlEl) ogUrlEl.content = canonHref;
+    const cardHash = this.bootstrap.ogCards[ogKey] ?? this.bootstrap.ogCards.home;
+    const ogImgEl = document.querySelector<HTMLMetaElement>('meta[property="og:image"]');
+    if (ogImgEl && cardHash) ogImgEl.content = `${this.bootstrap.ogBase}/og/${cardHash}.png`;
+  }
+
+  private applyShellChrome(section: ViewerSection, fastPoll: boolean, fabAboveFooter: boolean) {
+    document.body.dataset.section = section;
+    const sectionHref: Record<ViewerSection, string> = {
+      home: '/',
+      proofs: '/proofs',
+      factory: '/factory',
+      trends: '/trends',
+      queue: '/queue',
+      about: '/about',
+      issues: '/issues',
+      live: '/live',
+      briefs: '',
+    };
+    const activeHref = sectionHref[section];
+    const wordmark = document.querySelector<HTMLAnchorElement>('header .wordmark');
+    if (wordmark) {
+      if (section === 'home') wordmark.setAttribute('aria-current', 'page');
+      else wordmark.removeAttribute('aria-current');
+    }
+    document
+      .querySelectorAll<HTMLAnchorElement>('header .nav a, #more-menu a, #burger-menu a, #menu .sheet-nav a')
+      .forEach((a) => {
+        const path = a.getAttribute('href') || '';
+        const match = Boolean(activeHref) && path === activeHref;
+        if (match) a.setAttribute('aria-current', 'page');
+        else a.removeAttribute('aria-current');
+      });
+    const fab = document.querySelector<HTMLElement>('.fab');
+    if (fab) fab.classList.toggle('above-footer', fabAboveFooter);
+    setLivePollingMode(fastPoll);
+  }
+
+  private closeOverlays() {
+    const menu = document.getElementById('menu') as HTMLDialogElement | null;
+    if (menu?.open) menu.close();
+    for (const id of ['more-menu', 'burger-menu', 'filters']) {
+      const pop = document.getElementById(id) as (HTMLElement & { hidePopover?: () => void }) | null;
+      if (pop && typeof pop.hidePopover === 'function') {
+        try {
+          pop.hidePopover();
+        } catch {
+          // ignore if not open
+        }
+      }
+    }
+  }
+
+  private restoreFocus(focusKey: string | undefined): boolean {
+    if (!focusKey) return false;
+    let el: HTMLElement | null = null;
+    if (focusKey.startsWith('explore:')) {
+      el = document.querySelector<HTMLElement>(`main [data-explore="${CSS.escape(focusKey.slice(8))}"]`);
+    } else if (focusKey.startsWith('outcome:')) {
+      el = document.querySelector<HTMLElement>(`main [data-outcome-key="${CSS.escape(focusKey.slice(8))}"]`);
+    } else if (focusKey.startsWith('change:')) {
+      el = document.querySelector<HTMLElement>(`main [data-explore-change="${CSS.escape(focusKey.slice(7))}"]`);
+    } else if (focusKey.startsWith('href:')) {
+      el = document.querySelector<HTMLElement>(`main a[href="${CSS.escape(focusKey.slice(5))}"]`);
+    }
+    if (el) {
+      el.focus({ preventScroll: true });
+      return true;
+    }
+    return false;
+  }
+}
+
+const NAV_KEY = Symbol.for('loop.viewerNav');
+const g = globalThis as Record<symbol, ViewerNavigationController | undefined>;
+export const viewerNav: ViewerNavigationController = (g[NAV_KEY] ??= new ViewerNavigationController());

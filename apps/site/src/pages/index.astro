@@ -106,7 +106,7 @@ Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
 ---
 <Base c={c} section="home" title="Overview" description={c.t('home.intro')} og="home">
-  <div class="home" data-home-period={period}>
+  <div class="pg-home home" data-home-period={period}>
     <div class="editorial-bar">
       <span class="kicker-accent">From the Java proof factory</span>
       <div class="period-bar">
@@ -195,18 +195,14 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
           </div>
 
           <h2 id="featured-heading" class="fc-title">
-            {featuredLines.map((line, i) => (
-              <>{i > 0 && <br />}{line}</>
-            ))}
+            <a href={featuredHref} data-explore-change={featured.changeKey}>
+              {featuredLines.map((line, i) => (
+                <>{i > 0 && <br />}{line}</>
+              ))}
+            </a>
           </h2>
 
-          <p class="fc-summary">{featured.summary}</p>
-
-          {featured.diagramKind === 'two-releases' && (
-            <a class="fc-diagram-link" href={featuredHref} data-explore-change={featured.changeKey}>
-              <ProofSchematicSvg caption={featured.diagramCaption} compact />
-            </a>
-          )}
+          <p class="fc-summary">{featured.lead ?? featured.summary}</p>
 
           <div class="fc-foot">
             <a class="btn solid fc-cta" href={featuredHref} data-explore-change={featured.changeKey}>
@@ -216,6 +212,12 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
               {int(featured.outcomes.established ?? 0)} established of {int(featured.totalClaims)} claims
             </span>
           </div>
+
+          {featured.diagramKind === 'two-releases' && (
+            <a class="fc-diagram-link" href={featuredHref} data-explore-change={featured.changeKey}>
+              <ProofSchematicSvg caption={featured.diagramCaption} compact />
+            </a>
+          )}
         </article>
       )}
     </section>
@@ -382,240 +384,3 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
     </section>
   </div>
 </Base>
-
-<style>
-  .home { display: flex; flex-direction: column; padding-top: 22px; }
-  .editorial-bar {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px 20px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--ink);
-  }
-  .period-bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .period-links { display: flex; align-items: center; gap: 2px; }
-  .period-links a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    padding: 0 10px;
-    font-size: 13.5px;
-    text-decoration: none;
-    color: var(--muted);
-    border-radius: 5px;
-  }
-  .period-links a:hover { background: var(--hover); color: var(--accent); }
-  .period-links a[aria-current='true'] { color: var(--accent); font-weight: 700; background: var(--wash); }
-  .range-dates { white-space: nowrap; }
-
-  .masthead { padding: 20px 0 22px; display: flex; flex-direction: column; gap: 8px; }
-  .masthead h1 { font-size: clamp(2.15rem, 3.8vw, 3.1rem); line-height: 1.07; letter-spacing: -0.04em; }
-  .subtitle { font-size: 17px; color: var(--muted); max-width: 60ch; line-height: 1.48; }
-
-  .hero-board {
-    display: grid;
-    grid-template-columns: minmax(0, 1.72fr) minmax(320px, 1fr);
-    gap: 22px;
-    align-items: stretch;
-  }
-
-  .board-panel {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    border: 1px solid var(--rule);
-    border-radius: 8px;
-    background: var(--paper);
-    overflow: hidden;
-  }
-  .plot-link {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    padding: 22px 24px 18px;
-    text-decoration: none;
-    color: var(--ink);
-  }
-  .plot-empty {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    flex: 1;
-    padding: 24px;
-  }
-  .plot-empty a { color: var(--accent); font-weight: 600; }
-  .plot-top { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
-  .plot-figure { display: flex; align-items: baseline; gap: 10px; }
-  .plot-num { font-family: var(--display); font-size: clamp(2.1rem, 3.2vw, 2.85rem); font-weight: 400; line-height: 1; letter-spacing: -0.04em; }
-  .plot-label { font-size: 16px; font-weight: 600; color: var(--ink); }
-
-  .outcome-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    border-top: 1px solid var(--rule);
-  }
-  .out-tile {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 16px 14px 18px 20px;
-    text-decoration: none;
-    color: var(--ink);
-    border-left: 1px solid var(--rule);
-    min-width: 0;
-  }
-  .out-tile:first-child { border-left: 0; }
-  .out-name { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
-  .out-num { font-family: var(--display); font-size: 30px; font-weight: 400; line-height: 1.12; letter-spacing: -0.03em; }
-
-  .tile-interactive { transition: background-color 120ms var(--ease), box-shadow 120ms var(--ease), transform 120ms var(--ease); }
-  .tile-interactive:hover, .tile-interactive:focus-visible, .tile-interactive.illuminated {
-    background: var(--hover);
-    box-shadow: inset 0 -3px 0 var(--key, var(--accent));
-  }
-  .tile-interactive:active { transform: translateY(1px); }
-  .plot-link:has(.claim-matrix:hover) { background: var(--paper); box-shadow: none; }
-
-  .featured-card {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 18px 20px 16px;
-    border: 1px solid var(--schematic-border);
-    border-top: 2px solid var(--ink);
-    border-radius: 8px;
-    background: var(--wash);
-  }
-  .fc-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .fc-kicker { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; }
-  .fc-exc { padding: 2px 7px; border: 1px solid var(--rule-2); border-radius: 999px; background: var(--paper); font-size: 10.5px; }
-  .fc-title { font-family: var(--display); font-size: clamp(1.75rem, 2.35vw, 2.25rem); font-weight: 400; line-height: 1.07; letter-spacing: -0.04em; color: var(--ink); }
-  .fc-summary { font-size: 13.5px; line-height: 1.48; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .fc-diagram-link { display: block; text-decoration: none; border-radius: 7px; }
-  .fc-diagram-link:hover :global(.schematic-box) { background-color: #e3ecde; border-color: var(--accent); }
-  .fc-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 2px; }
-  .fc-cta { min-height: 44px; padding: 0 18px; }
-  .fc-scope { font-size: 11px; }
-
-  .metric-strip {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    border-block: 1px solid var(--rule);
-    margin-top: 24px;
-  }
-  .m-tile {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 18px 18px 18px 22px;
-    text-decoration: none;
-    color: var(--ink);
-    border-left: 1px solid var(--rule);
-    min-width: 0;
-  }
-  .m-tile:first-child { border-left: 0; padding-left: 0; }
-  .m-label { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--muted); }
-  .m-label :global(svg) { color: var(--accent); flex: none; }
-  .m-num { font-family: var(--display); font-size: 34px; font-weight: 400; line-height: 1.12; letter-spacing: -0.03em; }
-  .m-tile small, .f-tile small { font-size: 12.5px; color: var(--muted); }
-
-  .lower-pair {
-    display: grid;
-    grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
-    gap: 42px;
-    margin-top: 34px;
-  }
-  .lower-col { min-width: 0; display: flex; flex-direction: column; }
-
-  .recent-list { display: flex; flex-direction: column; }
-  .recent-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 18px;
-    padding: 14px 0;
-    border-bottom: 1px solid var(--rule);
-    text-decoration: none;
-    color: var(--ink);
-  }
-  .recent-row:hover { background: var(--hover); margin-inline: -8px; padding-inline: 8px; }
-  .recent-row:hover strong { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
-  .rr-left { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
-  .rr-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
-  .rr-head strong { font-size: 15px; font-weight: 600; }
-  .rr-ref { color: var(--accent); }
-  .rr-date { font-family: var(--mono); font-size: 12px; color: var(--muted); }
-  .rr-title {
-    font-size: 14px;
-    color: var(--muted);
-    line-height: 1.42;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .rr-right { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 92px; }
-  .rr-claims { font-family: var(--mono); font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-  .rr-bar { width: 100%; }
-
-  .factory-grid { display: grid; grid-template-columns: 1fr 1fr; }
-  .f-tile {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding: 15px 12px 15px 0;
-    border-bottom: 1px solid var(--rule);
-    text-decoration: none;
-    color: var(--ink);
-  }
-  .f-tile:nth-child(even) { padding-left: 18px; padding-right: 0; border-left: 1px solid var(--rule); }
-  .f-num { font-family: var(--display); font-size: 27px; font-weight: 400; line-height: 1.15; letter-spacing: -0.025em; }
-
-  .live-strip {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 14px;
-    margin-top: 16px;
-    padding: 13px 15px;
-    border: 1px solid var(--rule);
-    border-left: 3px solid var(--accent);
-    border-radius: 6px;
-    background: var(--wash);
-    text-decoration: none;
-    color: var(--ink);
-  }
-  .live-strip:hover { background: var(--hover); border-color: var(--accent); }
-  .ls-left { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .ls-kicker { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; }
-  .ls-title { font-size: 14px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ls-go { font-size: 13.5px; font-weight: 600; color: var(--accent); white-space: nowrap; }
-
-  @media (max-width: 980px) {
-    .hero-board { grid-template-columns: 1fr; }
-    .lower-pair { grid-template-columns: 1fr; gap: 30px; }
-  }
-  @media (max-width: 759px) {
-    .home { padding-top: 14px; }
-    .range-dates { display: none; }
-    .masthead { padding: 14px 0 16px; }
-    .subtitle { font-size: 15.5px; }
-    .plot-link { padding: 16px 16px 14px; }
-    .outcome-grid { grid-template-columns: 1fr 1fr; }
-    .out-tile { padding: 13px 16px; }
-    .out-tile:nth-child(3) { border-left: 0; }
-    .out-tile:nth-child(n + 3) { border-top: 1px solid var(--rule); }
-    .out-num { font-size: 26px; }
-    .metric-strip { grid-template-columns: 1fr 1fr; margin-top: 20px; }
-    .m-tile { padding: 14px 12px; }
-    .m-tile:first-child { padding-left: 0; }
-    .m-tile:nth-child(3) { border-left: 0; padding-left: 0; }
-    .m-tile:nth-child(n + 3) { border-top: 1px solid var(--rule); }
-    .m-num { font-size: 28px; }
-    .recent-row { gap: 12px; }
-    .rr-right { width: 76px; }
-  }
-</style>

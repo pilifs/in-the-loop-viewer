@@ -6,5 +6,8 @@ export * from './validate.ts';
 export * from './records.ts';
 export * from './views.ts';
 export * from './browse.ts';
+export * from './canonical.ts';
+export * from './format.ts';
+export * from './viewer.ts';
 export * from './live.ts';
 export * from './devonly.ts';

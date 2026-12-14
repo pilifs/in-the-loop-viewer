@@ -15,6 +15,7 @@ Astro.locals.cache = POLICIES.page;
 Astro.locals.tags = [`s:${c.snap.id}`, 'p:trends'];
 ---
 <Base c={c} section="trends" title="Trends" description="Commits, model calls and tokens per day since the factory started.">
+  <div class="pg-trends">
   <h1 class="title page-h">Trends</h1>
   <p class:list={['lead', { placeholder: isPlaceholder(intro) }]}>{intro}</p>
   <span class="label">Daily since {dayMonthYear(trends.from)} · line = running total · bars = per day</span>
@@ -34,14 +35,5 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:trends'];
     </div>
   </details>
   <div class="next"><a href="/factory">The factory’s totals ›</a><a href="/queue">What’s queued next ›</a></div>
+  </div>
 </Base>
-<style>
-  .page-h { padding-top: 28px; margin-bottom: 4px; font-size: clamp(2.1rem, 3.8vw, 3rem); font-weight: 400; letter-spacing: -0.04em; }
-  .lead { padding-top: 8px; }
-  .daily { margin-top: 24px; }
-  .daily summary { cursor: pointer; padding: 12px 0; font-size: 14px; }
-  .daily table { font-size: 13px; }
-  .daily td, .daily th { padding: 6px 12px 6px 0; }
-  .next { display: flex; gap: 24px; padding-top: 22px; font-size: 14px; }
-  @media (max-width: 759px) { .page-h { font-size: 32px; padding-top: 18px; } }
-</style>

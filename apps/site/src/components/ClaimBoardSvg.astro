@@ -21,7 +21,7 @@ const counts = order.map((o) => ({ ...o, count: Math.max(0, outcomes[o.key] ?? 0
 const total = counts.reduce((s, o) => s + o.count, 0);
 
 // Pick a clean grid aspect ratio that keeps crisp, substantial squares for both All-time (2,007) and smaller periods.
-const rows = total > 800 ? 24 : total > 240 ? 14 : total > 60 ? 8 : Math.max(1, Math.min(6, total));
+const rows = total > 800 ? 28 : total > 240 ? 14 : total > 60 ? 8 : Math.max(1, Math.min(6, total));
 const cols = total > 0 ? Math.ceil(total / rows) : 1;
 const pitch = 10;
 const sq = 7;
@@ -96,7 +96,3 @@ const ariaSummary = total > 0
     </g>
   </svg>
 )}
-<style>
-  .claim-matrix { width: 100%; height: auto; display: block; margin-top: 16px; }
-  .claim-matrix [data-mark] { transition: opacity 140ms var(--ease); }
-</style>

@@ -1,8 +1,8 @@
 /**
  * Ready-directory collector (v2):
  *  - Reads ONLY ready directories under <outbox>/<epoch>/ready/<lane>/<batchId>/ and NEVER modifies them.
- *  - Writes ONLY atomic receipts under <outbox>/<epoch>/receipts/<destination>/<lane>/<batchId>.json
- *    after durable server acceptance of the entire batch.
+ *  - Writes atomic receipts under <outbox>/<epoch>/receipts/<destination>/<lane>/<batchId>.json
+ *    after durable server acceptance of the entire batch. A destination regression also latches a hold in that directory.
  *  - Runs independent supervised records and live loops with fs.watch wakeups + periodic rescan,
  *    draining all queued work before sleeping. A failure in one lane never exits the other.
  */
@@ -296,6 +296,21 @@ export async function drainReadyLane(opts: ReadyCollectorOptions, lane: Lane): P
   const receiptsDir = join(epochRoot, 'receipts', opts.destination, lane);
   const log = opts.log ?? (() => {});
 
+  // A collector stopping alone cannot stop the independent exporter reclaiming data.
+  // Presence of the hold is authoritative even after either process restarts.
+  const hold = join(receiptsDir, '.recovery-required');
+  const regressed = () => {
+    mkdirSync(receiptsDir, { recursive: true });
+    assertSafeDir(receiptsDir);
+    if (!existsSync(hold)) {
+      const fd = openSync(hold, 'wx', 0o600);
+      try { fsyncSync(fd); } finally { closeSync(fd); }
+      fsyncDirBestEffort(receiptsDir);
+    }
+    return new PermanentLaneError(lane,
+      'destination behind or inconsistent with local receipt, stop GC and verify the restored destination before explicit recovery', 409);
+  };
+  if (existsSync(hold)) throw regressed();
   let frontier = localFrontier(opts, lane, receiptsDir);
   const hwResp = await opts.client.v2HighWater(opts.epoch, lane, opts.destination, frontier?.batchId, opts.signal);
   if (hwResp.status === 403 || hwResp.status === 401 || hwResp.status === 400 || hwResp.status === 404) {
@@ -309,8 +324,6 @@ export async function drainReadyLane(opts: ReadyCollectorOptions, lane: Lane): P
     throw new PermanentLaneError(lane, `high-water identity mismatch (got ${hw.epoch}/${hw.destination}/${hw.lane})`);
   }
 
-  const regressed = () => new PermanentLaneError(lane,
-    'destination behind or inconsistent with local receipt, stop GC and verify the restored destination before explicit recovery', 409);
   if (frontier && (hw.complete < frontier.through || !hw.receipt ||
       Buffer.compare(canonicalBytes(frontier), canonicalBytes(hw.receipt)) !== 0 ||
       (lane === 'records' && hw.complete === frontier.through && hw.lastBatchId !== frontier.batchId))) {

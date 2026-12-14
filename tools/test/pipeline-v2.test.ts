@@ -1539,6 +1539,9 @@ describe('live ingest recovery boundaries', () => {
       await expect(drainReadyLane(makeCollectorOpts(outbox, epoch, 'local', restored.fetch), lane))
         .rejects.toThrow(/destination behind/);
       expect(readReceipt(outbox, epoch, 'local', lane, b.batchId)).toEqual(receipt);
+      // Restart against even a healthy endpoint cannot silently clear the recovery hold.
+      await expect(drainReadyLane(makeCollectorOpts(outbox, epoch, 'local', c.fetch), lane))
+        .rejects.toThrow(/destination behind/);
       expect(restored.raw.objects.size).toBe(0);
     }
   });

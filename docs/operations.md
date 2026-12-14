@@ -125,6 +125,14 @@ restarting. Never delete acknowledgements to force a replay after a restore. For
 that cannot recover the accepted chain, use a freshly verified epoch. During rehearsal keep a
 nonzero retention interval and use a one-shot collector audit before authorizing reclamation.
 
+If the destination falls behind a receipt, the collector leaves a durable
+`.recovery-required` marker in that lane's receipt directory. Keep both processes stopped
+for that lane. Preserve the ready files and receipts, restore the destination to the last
+independently verified boundary and confirm the receipt bytes and sequence match. Only then
+move the marker aside and restart the collector before the exporter. If the factory already
+recorded a receipt conflict, re-anchor with a full scan after recovery. Never remove receipts
+to force a replay. Retain the previous permitted generation.
+
 3. Inspect ingest progress (separate `received`, `complete`, `published`, and `generation`):
 
 ```sh
@@ -250,3 +258,15 @@ curl -fsS -X POST \
    - If live logs were paused prior to rollback, `logsPaused: true` and `resumeCutoff` remain enforced on the rolled-back epoch.
 
 Note: Content already downloaded to a user's browser before a pause or withdrawal cannot be recalled remotely; `no-store` prevents edge and browser caches from serving withdrawn log text or trace URLs to subsequent requests.
+
+### Audit the selected generation
+
+Run this check in the operator's monitoring process after each expected publication.
+Pass fresh private JSON observations from the exporter status, epoch-specific ingest status
+and the served latest pointer. Keep the audit output with the verified rollback target.
+A nonzero exit is an alert, including a missing publication, a newer contradictory boundary,
+a destination recovery hold or a coverage regression. It performs no queue or writer work.
+
+```sh
+node tools/audit-publication.ts "$private_release_file" "$export_status" "$ingest_status" "$latest"
+```

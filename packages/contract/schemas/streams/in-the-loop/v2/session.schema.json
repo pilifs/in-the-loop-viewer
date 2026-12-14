@@ -1,0 +1,330 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "session.schema.json",
+  "title": "session",
+  "description": "One agent session, from llm-dlc/traces/<id>/{manifest,metrics}.json, public trace resolution, and the queue session table.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "client": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "efforts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "started": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ended": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "status": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "prompts": {
+      "type": "integer",
+      "minimum": 0,
+      "x-dev-only": true
+    },
+    "apiCalls": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "toolCalls": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "toolErrors": {
+      "type": "integer",
+      "minimum": 0,
+      "x-dev-only": true
+    },
+    "compactions": {
+      "type": "integer",
+      "minimum": 0,
+      "x-dev-only": true
+    },
+    "subagents": {
+      "type": "integer",
+      "minimum": 0,
+      "x-dev-only": true
+    },
+    "commits": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "peakContextTokens": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "thinking": {
+          "type": "integer",
+          "minimum": 0,
+          "x-dev-only": true
+        },
+        "cacheRead": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cacheWrite": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "input",
+        "output",
+        "cacheRead",
+        "cacheWrite"
+      ]
+    },
+    "time": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "elapsedMs": {
+          "type": "integer",
+          "minimum": 0,
+          "x-dev-only": true
+        },
+        "agentMs": {
+          "type": "integer",
+          "minimum": 0,
+          "x-dev-only": true
+        },
+        "modelMs": {
+          "type": "integer",
+          "minimum": 0,
+          "x-dev-only": true
+        },
+        "toolMs": {
+          "type": "integer",
+          "minimum": 0,
+          "x-dev-only": true
+        }
+      },
+      "required": []
+    },
+    "log": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "lines": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0,
+              "x-dev-only": true
+            },
+            "gzipBytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sha256": {
+              "type": "string",
+              "x-dev-only": true
+            }
+          },
+          "required": [
+            "lines",
+            "gzipBytes"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "archiveState": {
+      "type": "string",
+      "enum": [
+        "available",
+        "pending",
+        "withheld",
+        "unknown"
+      ]
+    },
+    "publicUrl": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "queue": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "x-dev-only": true
+            },
+            "primary": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "x-dev-only": true
+            },
+            "parent": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "worked": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "entry": {
+                    "type": "string"
+                  },
+                  "phase": {
+                    "type": "string"
+                  },
+                  "run": {
+                    "type": "string",
+                    "x-dev-only": true
+                  },
+                  "started": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "entry",
+                  "phase",
+                  "started"
+                ]
+              }
+            }
+          },
+          "required": [
+            "parent",
+            "worked"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "client",
+    "models",
+    "efforts",
+    "started",
+    "ended",
+    "status",
+    "apiCalls",
+    "toolCalls",
+    "commits",
+    "peakContextTokens",
+    "tokens",
+    "time",
+    "log",
+    "archiveState",
+    "publicUrl",
+    "queue"
+  ]
+}

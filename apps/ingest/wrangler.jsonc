@@ -19,7 +19,7 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FactoryRecords", "FactoryLive"] }],
   "workflows": [{ "name": "viewer-projection", "binding": "PROJECTION", "class_name": "ProjectionWorkflow" }],
-  "vars": { "ENVIRONMENT": "local", "STRICT_COPY": "false", "DEV_FIELDS": "keep" },
+  "vars": { "ENVIRONMENT": "local", "DESTINATION": "local", "STRICT_COPY": "false", "DEV_FIELDS": "keep", "LIVE_RETENTION_MS": "86400000" },
   // Secrets (wrangler secret put; locally in .dev.vars): INGEST_KEYS = {"<tenant>": "<key>"}, ADMIN_TOKEN.
   "observability": { "enabled": true },
   "env": {
@@ -37,7 +37,7 @@
         ]
       },
       "workflows": [{ "name": "viewer-projection-dev", "binding": "PROJECTION", "class_name": "ProjectionWorkflow" }],
-      "vars": { "ENVIRONMENT": "dev", "STRICT_COPY": "false", "DEV_FIELDS": "keep" }
+      "vars": { "ENVIRONMENT": "dev", "DESTINATION": "dev", "STRICT_COPY": "false", "DEV_FIELDS": "keep", "LIVE_RETENTION_MS": "86400000" }
     },
     "production": {
       "name": "viewer-ingest",
@@ -54,7 +54,7 @@
         ]
       },
       "workflows": [{ "name": "viewer-projection", "binding": "PROJECTION", "class_name": "ProjectionWorkflow" }],
-      "vars": { "ENVIRONMENT": "production", "STRICT_COPY": "true", "DEV_FIELDS": "strip" }
+      "vars": { "ENVIRONMENT": "production", "DESTINATION": "production", "STRICT_COPY": "true", "DEV_FIELDS": "strip", "LIVE_RETENTION_MS": "86400000" }
     }
   }
 }

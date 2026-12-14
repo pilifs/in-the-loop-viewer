@@ -241,9 +241,20 @@ export function renderChangeSummary(r: BrowseChange): string {
   </details>`;
 }
 
-export function renderJobsList(jobs: RecentDoc['jobs']): string {
-  if (!jobs.length) return '<p class="note">No jobs in the last 24 hours.</p>';
-  return `<ul class="rows jobs">${jobs
+export function renderJobsList(
+  jobs: RecentDoc['jobs'],
+  opts?: { source?: 'live' | 'snapshot'; asOf?: string | null },
+): string {
+  const header =
+    opts?.source && opts.asOf
+      ? `<p class="small muted jobs-source">${
+          opts.source === 'live'
+            ? `Live telemetry · as of <time datetime="${escHtml(opts.asOf)}">${hhmm(opts.asOf)}</time> UTC`
+            : `Last known from snapshot · ${escHtml(dayMonth(opts.asOf))}, <time datetime="${escHtml(opts.asOf)}">${hhmm(opts.asOf)}</time> UTC`
+        }</p>`
+      : '';
+  if (!jobs.length) return `${header}<p class="note">No jobs recorded in this window.</p>`;
+  return `${header}<ul class="rows jobs">${jobs
     .map(
       (j) =>
         `<li><span class="what"><span class="k">${escHtml(j.kind)}</span> · ${escHtml(j.subject)}</span><span class="t">${escHtml(j.status)} · <time datetime="${escHtml(j.at ?? '')}">${hhmm(j.at)}</time></span></li>`,

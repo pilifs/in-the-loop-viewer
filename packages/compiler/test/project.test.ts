@@ -40,6 +40,24 @@ describe('projection', () => {
     expect(again.snapshot.documents).toEqual(result.snapshot.documents);
   });
 
+  it('is insertion-order independent: reversing every Map in December 9 state changes zero document hashes', async () => {
+    const reversed = new Map<string, Map<string, unknown>>();
+    for (const [type, items] of [...input.state.entries()].reverse()) {
+      reversed.set(type, new Map([...items.entries()].reverse()));
+    }
+    const revResult = await projectSnapshot({
+      state: reversed,
+      tenant,
+      adapter,
+      source: { seq: input.manifest.highWater.records, sha: input.manifest.source.sha, at: input.manifest.source.at },
+    });
+    const differ = Object.keys(result.snapshot.documents).filter(
+      (n) => revResult.snapshot.documents[n] !== result.snapshot.documents[n],
+    );
+    expect(differ).toEqual([]);
+    expect(revResult.snapshot.id).toBe(result.snapshot.id);
+  });
+
   it('needs no dev-only field: stripping them, as production ingest does, gives the same snapshot', async () => {
     const validator = new StreamValidator(STREAM_SCHEMAS['in-the-loop@1']!);
     const stripped = new Map<string, Map<string, unknown>>();

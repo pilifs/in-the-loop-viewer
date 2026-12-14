@@ -165,7 +165,7 @@ export function renderFactoryScreen(
           <li><a class="link-row" href="/proofs?source=pull-requests"><span><b>Proofs</b> <span class="muted">${int(prCount)} pull requests checked</span></span><span class="ar">›</span></a></li>
         </ul>
         <h3 class="small jobs-h" id="jobs">Recent jobs</h3>
-        <live-fragment section="jobs" hash="">${renderJobsList(recent.jobs.slice(0, 5))}</live-fragment>
+        <live-fragment section="jobs" hash="">${renderJobsList(recent.jobs.slice(0, 5), { source: 'snapshot', asOf: meta.asOf })}</live-fragment>
       </section>
     </div>
 

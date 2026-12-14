@@ -6,7 +6,16 @@
  * tenant manifest names. Nothing here mentions any one factory's terms.
  */
 
+import type { CoverageMap } from './wire.ts';
+
 export const RECORDS_VERSION = 1 as const;
+
+export type ArchiveState = 'available' | 'pending' | 'withheld' | 'unknown';
+
+export interface TraceLocation {
+  archiveState: ArchiveState;
+  publicUrl: string | null;
+}
 
 export type Iso = string;
 export type Day = string;
@@ -37,6 +46,8 @@ export interface SessionRecord {
   forkOf: string | null;
   /** Which runs and steps it worked on. */
   work: Array<{ run: string; step: string; started: Iso }>;
+  /** Verified trace availability (v2); URLs are resolved on demand and never embedded in immutable docs. */
+  archiveState?: ArchiveState;
   log: { lines: number; gzipBytes: number; url: string | null } | null;
 }
 
@@ -205,6 +216,10 @@ export interface JobRecord {
   startedAt: Iso | null;
   finishedAt: Iso | null;
   status: 'queued' | 'running' | 'passed' | 'failed' | 'other';
+  executionStatus?: string | null;
+  fulfillmentStatus?: string | null;
+  conclusion?: string | null;
+  derived?: boolean;
   session: string | null;
   run: string | null;
 }
@@ -236,6 +251,10 @@ export interface FactoryRecords {
   /** The adapter that produced them, which is part of the snapshot identity. */
   adapter: { name: string; version: string };
   source: { sha: string | null; seq: number; at: Iso };
+  /** Per-record-type inventory coverage (v2), when reported by the producer. */
+  coverage?: CoverageMap;
+  /** Private on-demand trace URL index (never written into immutable public documents). */
+  traceIndex?: Record<string, TraceLocation>;
   copy: Record<string, CopyBlock>;
   sessions: SessionRecord[];
   usage: UsageRecord[];
@@ -254,6 +273,8 @@ export interface FactoryRecords {
 // ---- live records ----------------------------------------------------------------------------------
 
 export interface LiveAgent {
+  /** Opaque 32-hex stream ID per execution leg (v2). */
+  streamId?: string;
   step: string;
   run: string;
   session: string | null;
@@ -278,6 +299,8 @@ export interface LiveStateRecord {
 export type LogKind = 'input' | 'reply' | 'tool' | 'error' | 'compaction';
 
 export interface LogEventRecord {
+  /** Opaque 32-hex stream ID per execution leg (v2). */
+  streamId?: string;
   session: string;
   seq: number;
   at: Iso;
@@ -295,7 +318,7 @@ export interface TenantAdapter<Raw = unknown> {
   name: string;
   version: string;
   /** Raw states by type and key → factory records. */
-  toRecords(raw: RawState, ctx: { tenant: TenantManifest; source: { sha: string | null; seq: number; at: Iso } }): FactoryRecords;
+  toRecords(raw: RawState, ctx: { tenant: TenantManifest; source: { sha: string | null; seq: number; at: Iso }; coverage?: CoverageMap }): FactoryRecords;
   /** One raw live-lane event → live records (ingest runs this on /ingest/live). */
   toLive(type: string, data: Raw): { state?: LiveStateRecord; event?: LogEventRecord } | null;
 }

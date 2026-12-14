@@ -885,6 +885,8 @@
   .pg-live .log .lg-fold summary { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 16px; min-height: 32px; align-items: center; padding: 4px 16px 4px 19px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); cursor: pointer; list-style: none; }
   .pg-live .log .lg-fold summary::-webkit-details-marker { display: none; }
   .pg-live .log .lg-fold[open] summary u { text-decoration: none; }
+  .pg-live .log .lg-gap { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 16px; padding: 8px 16px 8px 19px; font-family: var(--mono); font-size: 12px; color: var(--muted); background: var(--wash); border-top: 1px dashed var(--rule); border-bottom: 1px dashed var(--rule); }
+  .jobs-source { margin: 0 0 8px; }
   .pg-live .log[data-io] .lg-tool, .pg-live .log[data-io] .lg-fold, .pg-live .log[data-io] .lg-msg:not([data-io]) { display: none; }
   .pg-live .log .hit { box-shadow: inset 0 0 0 2px var(--accent); }
   .pg-live .tail { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 16px; padding: 12px 16px 20px 19px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }

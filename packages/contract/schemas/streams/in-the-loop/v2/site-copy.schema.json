@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "site-copy.schema.json",
+  "title": "site-copy",
+  "description": "Page copy about the factory, published with its records (llm-dlc/site/).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "page": {
+      "type": "string"
+    },
+    "slot": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "enum": [
+        "text",
+        "markdown",
+        "json"
+      ]
+    },
+    "text": {
+      "type": "string"
+    },
+    "origin": {
+      "type": "string"
+    },
+    "draft": {
+      "type": "boolean",
+      "description": "Drafted and not yet approved. A release build fails while any copy is a draft, as for a [bracketed placeholder]."
+    }
+  },
+  "required": [
+    "page",
+    "slot",
+    "format",
+    "text",
+    "origin"
+  ]
+}

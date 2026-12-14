@@ -10,10 +10,11 @@
 import { env } from 'cloudflare:workers';
 import type { DocTypes, Period, Pointer, SnapshotDoc } from '@loop/contract';
 
-const POINTER_TTL_MS = 5_000;
+const POINTER_TTL_MS = 2_000;
 const MEMO_LIMIT = 400;
 
 const pointers = new Map<string, { value: Pointer; at: number }>();
+const epochs = new Map<string, { value: string | null; at: number }>();
 const snapshots = new Map<string, SnapshotDoc>();
 const docs = new Map<string, unknown>(); // hash → doc, insertion-ordered for a simple LRU
 
@@ -37,6 +38,24 @@ export async function pointer(tenant: string): Promise<Pointer> {
   const value = await getJson<Pointer>(`data/${tenant}/latest.json`);
   if (!value) throw new NotFound(`no published snapshot for ${tenant}`);
   pointers.set(tenant, { value, at: Date.now() });
+  return value;
+}
+
+/** Currently active stream epoch for this tenant, or null for legacy v1/unscoped fixtures. */
+export async function activeEpoch(tenant: string): Promise<string | null> {
+  const hit = epochs.get(tenant);
+  if (hit && Date.now() - hit.at < POINTER_TTL_MS) return hit.value;
+  const active = await getJson<{ epoch?: string | null }>(`data/${tenant}/active-epoch.json`);
+  let value = active && typeof active.epoch === 'string' && /^[0-9a-f]{32}$/.test(active.epoch) ? active.epoch : null;
+  if (!value) {
+    try {
+      const ptr = await pointer(tenant);
+      if (ptr.epoch && /^[0-9a-f]{32}$/.test(ptr.epoch)) value = ptr.epoch;
+    } catch {
+      // ignore if pointer is absent
+    }
+  }
+  epochs.set(tenant, { value, at: Date.now() });
   return value;
 }
 

@@ -4,7 +4,7 @@
  * Node, and in local development alike.
  */
 import {
-  contentHash, hasClaims, PERIODS, slugChangeId, snapshotId, totalClaims, VIEWER_SCHEMA, VIEWS_VERSION,
+  contentHash, hasClaims, isHex40, PERIODS, slugChangeId, snapshotId, totalClaims, VIEWER_SCHEMA, VIEWS_VERSION,
   type BriefDoc, type BrowseChange, type BrowseClaim, type BrowseDoc, type BrowseProofsRollup, type BrowseSummary,
   type CaseDoc, type ChangeRecord, type CopyDoc, type FactoryRecords, type FeaturedProof, type FindingRecord, type GroupRecord,
   type HighlightsDoc, type HomeDoc, type IssueRow, type MemberRow, type MetaDoc, type OutcomeKey, type Period, type PeriodWindow,
@@ -13,7 +13,18 @@ import {
   type SnapshotDoc, type StepState, type SummaryDoc, type TenantManifest, type TrendsDoc, type ViewerBriefDoc, type ViewerDocV1,
 } from '@loop/contract';
 
-export const COMPILER = { version: '1.0.0' } as const;
+export const COMPILER = { version: '1.1.0' } as const;
+
+function pinnedLinks(tenant: TenantManifest, sha: string | null): TenantManifest['links'] {
+  if (!sha || !isHex40(sha)) return tenant.links;
+  const repo = tenant.repository.url.replace(/\/$/, '');
+  return {
+    blobBase: `${repo}/blob/${sha}/`,
+    treeBase: `${repo}/tree/${sha}/`,
+    traces: `${repo}/tree/${sha}/llm-dlc/traces`,
+    data: tenant.links.data,
+  };
+}
 
 /** Copy that is not ready to publish: [bracketed placeholders] and slots still marked draft. */
 export class PlaceholderError extends Error {
@@ -81,7 +92,7 @@ export function changeKeys(changes: ChangeRecord[]): Map<string, string> {
 
 export function placeholdersIn(copy: FactoryRecords['copy']): string[] {
   const out: string[] = [];
-  for (const [key, block] of Object.entries(copy)) {
+  for (const [key, block] of Object.entries(copy).sort(([a], [b]) => a.localeCompare(b))) {
     if (block.format === 'json') continue;
     for (const m of block.text.matchAll(/\[[^\]\n]{2,}\](?!\()/g)) out.push(`${key}: ${m[0].slice(0, 60)}`);
   }
@@ -118,7 +129,12 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     windows[p] = { period: p, from: p === 'all' ? started : addDays(lastDay, -(span - 1)), to: lastDay, days: span };
   }
 
-  const confirmed = r.findings.filter((f) => f.status === 'confirmed' && f.project.owner);
+  const links = pinnedLinks(tenant, r.source.sha);
+  const sortedCopy: FactoryRecords['copy'] = {};
+  for (const k of Object.keys(r.copy).sort((a, b) => a.localeCompare(b))) sortedCopy[k] = r.copy[k]!;
+  const confirmed = [...r.findings]
+    .filter((f) => f.status === 'confirmed' && f.project.owner)
+    .sort((a, b) => a.id.localeCompare(b.id));
   const queuedRuns = r.runs.filter((x) => x.state === 'queued');
   const pullRequests = r.changes.filter((c) => c.isPr);
   const tokensIn = (u: { input: number; cacheRead: number; cacheWrite: number }) => u.input + u.cacheRead + u.cacheWrite;
@@ -131,7 +147,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       name: tenant.name,
       tagline: text('site.tagline'),
       repository: tenant.repository.url,
-      links: tenant.links,
+      links,
     },
     outcomes: tenant.outcomes,
     started,
@@ -146,9 +162,10 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     },
     placeholders,
     drafts,
+    ...(r.coverage ? { coverage: r.coverage } : {}),
   };
   docs.set('meta', meta);
-  docs.set('copy', { v, blocks: r.copy } satisfies CopyDoc);
+  docs.set('copy', { v, blocks: sortedCopy } satisfies CopyDoc);
 
   // ---- summary/{period}, proofs/{period} -------------------------------------------------------------
   const browseSummaries = {} as Record<Period, BrowseSummary>;
@@ -183,7 +200,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       byModel: [...models.entries()]
         .map(([model, m]) => ({ model, ...m }))
         .filter((m) => m.model && m.model !== 'unknown' && (m.tokensIn > 0 || m.tokensOut > 0))
-        .sort((a, b) => b.tokensIn - a.tokensIn),
+        .sort((a, b) => b.tokensIn - a.tokensIn || b.tokensOut - a.tokensOut || a.model.localeCompare(b.model)),
       apportionedTokensIn: sum(usage.filter((u) => !u.exact), tokensIn),
     };
     docs.set(`summary/${p}`, summary);
@@ -218,7 +235,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
         synthetic: new Set(changes.filter((c) => c.source === 'synthetic').map((c) => c.project.id)).size,
       },
       outcomes: Object.fromEntries(tenant.outcomes.map((o) => [o.key, sum(changes, (c) => c.outcomes[o.key] ?? 0)])),
-      issues: { all: found.length, projects: [...new Set(found.map((f) => f.project.name))] },
+      issues: { all: found.length, projects: [...new Set(found.map((f) => f.project.name))].sort((a, b) => a.localeCompare(b)) },
     };
     docs.set(`proofs/${p}`, proofs);
     browseProofs[p] = {
@@ -257,7 +274,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     }))
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.ref.localeCompare(a.ref, 'en', { numeric: true }) || a.id.localeCompare(b.id));
   const projectAgg = new Map<string, ProjectRow>();
-  for (const c of r.changes) {
+  for (const c of [...r.changes].sort((a, b) => a.id.localeCompare(b.id))) {
     const key = keyOf(c.project.id);
     let row = projectAgg.get(key);
     if (!row) {
@@ -267,8 +284,8 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
         name: c.project.name,
         owner: c.project.owner,
         href: c.source === 'open-source' && c.project.owner
-          ? `${tenant.links.treeBase}verification/projects/${c.project.owner.toLowerCase()}/${c.project.name.toLowerCase()}`
-          : `${tenant.links.treeBase}examples`,
+          ? `${links.treeBase}verification/projects/${c.project.owner.toLowerCase()}/${c.project.name.toLowerCase()}`
+          : `${links.treeBase}examples`,
         changes: 0,
         claims: 0,
         outcomes: Object.fromEntries(tenant.outcomes.map((o) => [o.key, 0])),
@@ -285,7 +302,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     if (d && (!row.lastVerified || d > row.lastVerified)) row.lastVerified = d;
   }
   const projectRows = [...projectAgg.values()].sort(
-    (a, b) => (a.src === b.src ? 0 : a.src === 'os' ? -1 : 1) || b.changes - a.changes || b.claims - a.claims || a.name.localeCompare(b.name),
+    (a, b) => (a.src === b.src ? 0 : a.src === 'os' ? -1 : 1) || b.changes - a.changes || b.claims - a.claims || a.name.localeCompare(b.name) || a.key.localeCompare(b.key),
   );
   docs.set('reviews', {
     v,
@@ -331,14 +348,15 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
         change: changeOf(f.change),
         links: {
           pr: f.ref.url,
-          review: f.links.review ? `${tenant.links.blobBase}${f.links.review}` : null,
-          evidence: f.links.evidence ? `${tenant.links.blobBase}${f.links.evidence}` : null,
+          review: f.links.review ? `${links.blobBase}${f.links.review}` : null,
+          evidence: f.links.evidence ? `${links.blobBase}${f.links.evidence}` : null,
           change: f.links.change,
-          session: f.links.session ? `${tenant.links.traces}/${f.links.session}` : null,
+          session: f.links.session ? `${links.traces}/${f.links.session}` : null,
         },
       },
       related: confirmed
         .filter((o) => o.id !== f.id && o.change && o.change === f.change)
+        .sort((a, b) => a.id.localeCompare(b.id))
         .map((o) => ({ id: o.id, kind: o.kind, title: o.title })),
     };
     docs.set(`regressions/${f.id}`, doc);
@@ -433,16 +451,21 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
           members: membersOf(activeGroup),
         }
       : null,
-    waiting: r.groups.filter((g) => g.id !== activeGroup?.id && g.state !== 'done').sort((a, b) => a.order - b.order).map(familyRow),
+    waiting: r.groups
+      .filter((g) => g.id !== activeGroup?.id && g.state !== 'done')
+      .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+      .map(familyRow),
     startable: queuedRuns.length,
     kinds: Object.entries(r.queue.kinds)
+      .sort(([a], [b]) => a.localeCompare(b))
       .map(([id, k]) => ({ id, about: firstSentence(k.for) }))
       .filter((k) => k.about),
   };
   docs.set('queue', queueDoc);
 
-  for (const d of r.documents) {
-    const run = r.runs.find((x) => x.document === d.id);
+  const sortedRuns = [...r.runs].sort((a, b) => a.id.localeCompare(b.id));
+  for (const d of [...r.documents].sort((a, b) => a.id.localeCompare(b.id))) {
+    const run = sortedRuns.find((x) => x.document === d.id);
     const group = run?.group ? groupById.get(run.group) : groupById.get(d.id.replace(/-brief$/, ''));
     const members = group ? membersOf(group) : [];
     const cohort: MemberRow[] = d.cohort.length
@@ -490,7 +513,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     const sessionFor = (step: string) =>
       r.sessions
         .filter((s) => s.work.some((w) => w.run === run.id && w.step === step))
-        .sort((a, b) => (b.started ?? '').localeCompare(a.started ?? ''))[0]?.id ?? null;
+        .sort((a, b) => (b.started ?? '').localeCompare(a.started ?? '') || a.id.localeCompare(b.id))[0]?.id ?? null;
     const caseDoc: CaseDoc = {
       v,
       run: run.id,
@@ -538,7 +561,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
 
   const byProject = new Map<string, number>();
   for (const f of confirmed) byProject.set(f.project.name, (byProject.get(f.project.name) ?? 0) + 1);
-  const top = [...byProject.entries()].sort((a, b) => b[1] - a[1])[0];
+  const top = [...byProject.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
   const osProjects = new Set(pullRequests.map((c) => c.project.id)).size;
   const slides: HighlightsDoc['slides'] = [];
   if (confirmed.length) {
@@ -653,12 +676,14 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       tokensOut: s.usage.output,
       peakContextTokens: s.peakContextTokens,
       work: s.work,
-      logUrl: s.log?.url ?? null,
+      ...(s.archiveState !== undefined ? { archiveState: s.archiveState } : {}),
+      // Never embed archive URLs into immutable public documents; resolved on demand via /live/trace/<id>.
+      logUrl: null,
     } satisfies SessionDoc);
   }
   const ended = r.sessions
     .filter((s) => s.ended && s.work.length)
-    .sort((a, b) => (b.ended ?? '').localeCompare(a.ended ?? ''))
+    .sort((a, b) => (b.ended ?? '').localeCompare(a.ended ?? '') || a.id.localeCompare(b.id))
     .slice(0, 5);
   const recentDoc: RecentDoc = {
     v,
@@ -667,9 +692,23 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       return { id: s.id, run: w.run, step: w.step, label: runById.get(w.run)?.title ?? w.run, ended: s.ended };
     }),
     jobs: [...r.jobs]
-      .sort((a, b) => (b.finishedAt ?? b.startedAt ?? b.submittedAt ?? '').localeCompare(a.finishedAt ?? a.startedAt ?? a.submittedAt ?? ''))
+      .sort(
+        (a, b) =>
+          (b.finishedAt ?? b.startedAt ?? b.submittedAt ?? '').localeCompare(a.finishedAt ?? a.startedAt ?? a.submittedAt ?? '') ||
+          a.id.localeCompare(b.id),
+      )
       .slice(0, 10)
-      .map((j) => ({ id: j.id, kind: j.kind, subject: j.subject, status: j.status, at: j.finishedAt ?? j.startedAt ?? j.submittedAt })),
+      .map((j) => ({
+        id: j.id,
+        kind: j.kind,
+        subject: j.subject,
+        status: j.status,
+        at: j.finishedAt ?? j.startedAt ?? j.submittedAt,
+        ...(j.executionStatus !== undefined ? { executionStatus: j.executionStatus } : {}),
+        ...(j.fulfillmentStatus !== undefined ? { fulfillmentStatus: j.fulfillmentStatus } : {}),
+        ...(j.conclusion !== undefined ? { conclusion: j.conclusion } : {}),
+        ...(j.derived !== undefined ? { derived: j.derived } : {}),
+      })),
   };
   docs.set('recent', recentDoc);
 
@@ -686,7 +725,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     if (rd) regressionDetails[f.id] = rd;
   }
   const viewerBriefs: Record<string, ViewerBriefDoc> = {};
-  for (const d of r.documents) {
+  for (const d of [...r.documents].sort((a, b) => a.id.localeCompare(b.id))) {
     const bd = docs.get(`briefs/${d.id}`) as BriefDoc | undefined;
     if (bd) viewerBriefs[d.id] = { ...bd, hasCase: docs.has(`cases/${d.id}`) };
   }
@@ -782,7 +821,14 @@ export interface BuiltSnapshot {
 /** Hash every document and name the snapshot. Equal inputs give an equal id. */
 export async function buildSnapshot(
   docs: Map<string, unknown>,
-  ctx: { tenant: TenantManifest; tenantConfigSha256: string; adapter: { name: string; version: string }; source: { seq: number; sha: string | null; at: string } },
+  ctx: {
+    tenant: TenantManifest;
+    tenantConfigSha256: string;
+    adapter: { name: string; version: string };
+    source: { seq: number; sha: string | null; at: string };
+    epoch?: string | null;
+    generation?: number;
+  },
 ): Promise<BuiltSnapshot> {
   const documents: Record<string, string> = {};
   const blobs = new Map<string, unknown>();
@@ -801,7 +847,17 @@ export async function buildSnapshot(
     documents,
   });
   return {
-    snapshot: { v: 1, id, tenant: ctx.tenant.id, createdFrom: ctx.source, adapter: ctx.adapter, compiler: { ...COMPILER }, documents },
+    snapshot: {
+      v: 1,
+      id,
+      tenant: ctx.tenant.id,
+      ...(ctx.epoch ? { epoch: ctx.epoch } : {}),
+      ...(ctx.generation !== undefined ? { generation: ctx.generation } : {}),
+      createdFrom: ctx.source,
+      adapter: ctx.adapter,
+      compiler: { ...COMPILER },
+      documents,
+    },
     blobs,
   };
 }

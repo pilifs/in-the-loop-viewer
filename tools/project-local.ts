@@ -58,7 +58,7 @@ for (const [hash, doc] of result.blobs) {
   }
 }
 writeFileSync(join(outDir, 'snapshots', `${result.snapshot.id}.json`), serialize(result.snapshot));
-writeFileSync(join(outDir, 'latest.json'), serialize({ v: 1, tenant: tenantId, snapshot: result.snapshot.id, seq: manifest.highWater.records, at: new Date().toISOString() }));
+writeFileSync(join(outDir, 'latest.json'), serialize({ v: 1, tenant: tenantId, snapshot: result.snapshot.id, seq: manifest.highWater.records, at: new Date().toISOString(), generation: 1 }));
 writeFileSync(join(outDir, 'records.json'), serialize(result.records));
 
 // Link previews: render each card not rendered yet (og/<hash>.png), as the Workflow does.

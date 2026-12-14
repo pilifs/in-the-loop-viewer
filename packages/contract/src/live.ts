@@ -20,26 +20,59 @@ export const LIVE_PROTOCOL_VERSION = 1 as const;
 export const LIVE_SECTIONS = ['now', 'jobs', 'queue-head', 'steps', 'agents'] as const;
 export type LiveSection = (typeof LIVE_SECTIONS)[number];
 
+export interface LiveStreamSummary {
+  streamId: string;
+  session: string | null;
+  entry: string | null;
+  phase: string | null;
+  running: boolean;
+  headless: boolean;
+  client: string | null;
+  model: string | null;
+  effort: string | null;
+  since: string | null;
+  firstSeq: number;
+  lastSeq: number;
+  lastAt: string | null;
+  endedAt: string | null;
+  dropped: number;
+}
+
 export interface LiveStateDoc {
   v: typeof LIVE_PROTOCOL_VERSION;
   tenant: string;
+  /** Active stream epoch (null for legacy v1 fixture). */
+  epoch: string | null;
+  /** Monotonic publication generation for the active snapshot (handles equal-seq compiler reruns). */
+  generation: number;
   /** When the factory last reported (source time). Drives the stale rules. */
   asOf: string | null;
+  /** Frozen observation time of the active published snapshot (distinct from live activity). */
+  snapshotAt: string | null;
   /** When the server built this document. */
   servedAt: string;
   /** The records snapshot the site is serving; a page on an older one upgrades in place. */
   snapshot: string | null;
+  /** Immutable public ViewerDocV1 / BrowseDoc hashes for the active snapshot (atomic swap). */
+  viewerHash: string | null;
+  browseHash: string | null;
   /** Live version: increases with every accepted live batch. */
   liveSeq: number;
   /** Section → content hash of its current HTML fragment. */
   sections: Partial<Record<LiveSection, string>>;
-  /** Session → last log seq known. */
+  /** Stream/session key → last display seq known. */
   sessions: Record<string, number>;
+  /** Per-stream live roster and display-sequence metadata (v2 streamId-scoped). */
+  streams: Record<string, LiveStreamSummary>;
   /** What runs now, in one line each, for the header chip and menu. */
   now: { label: string | null; run: string | null; step: string | null; agents: number; idle: boolean };
   counters: { queued: number };
+  /** Live-reported recent job IDs with their own observation time (distinct from snapshot jobs). */
+  liveJobs: { asOf: string; ids: string[] } | null;
   /** Publishing of log text is off (the kill switch); status still flows. */
   logsPaused: boolean;
+  /** Last resume cutoff timestamp: clients reject delayed log rows from before this cutoff. */
+  resumeCutoff: string | null;
 }
 
 /** Stale rules (canvas note): older than 2 minutes reconnects, older than 15 minutes pauses. */
@@ -130,25 +163,46 @@ export interface IngestReply {
 
 // ---- what FactoryLive hands the site ----------------------------------------------------------------
 
-import type { LiveStateRecord, LogEventRecord } from './records.ts';
+import type { LiveStateRecord, LogEventRecord, TraceLocation } from './records.ts';
 
 export interface LiveSessionInfo {
+  streamId?: string;
+  session?: string | null;
+  entry?: string | null;
   firstSeq: number;
   lastSeq: number;
   lastAt: string | null;
   step: string | null;
   headless: boolean;
+  running?: boolean;
+  endedAt?: string | null;
+  dropped?: number;
+  client?: string | null;
+  model?: string | null;
+  effort?: string | null;
+  since?: string | null;
+}
+
+export interface LiveLogRangeResult {
+  events: LogEventRecord[];
+  firstSeq: number | null;
+  lastSeq: number | null;
+  paused: boolean;
+  resumeCutoff: string | null;
+  dropped: number;
 }
 
 /** The live view model the FactoryLive Durable Object serves (RPC `view()`). Render-agnostic. */
 export interface LiveView {
   v: 1;
   tenant: string;
+  epoch?: string | null;
   asOf: string | null;
   liveSeq: number;
   state: LiveStateRecord | null;
   sessions: Record<string, LiveSessionInfo>;
   logsPaused: boolean;
+  resumeCutoff?: string | null;
   /** Whether a viewer poll reached the object recently. */
   watched: boolean;
 }
@@ -157,5 +211,7 @@ export interface LiveView {
 export interface FactoryLiveRpc {
   view(opts?: { viewer?: boolean }): Promise<LiveView>;
   log(session: string, from: number, to: number): Promise<LogEventRecord[]>;
-  logIndex(session: string, to: number): Promise<{ io: number[]; first: number | null }>;
+  logRange?(streamOrSession: string, from: number, to: number): Promise<LiveLogRangeResult>;
+  logIndex(session: string, to: number): Promise<{ io: number[]; first: number | null; paused?: boolean; resumeCutoff?: string | null }>;
+  resolveTrace?(tenant: string, epoch: string | null, session: string): Promise<TraceLocation>;
 }

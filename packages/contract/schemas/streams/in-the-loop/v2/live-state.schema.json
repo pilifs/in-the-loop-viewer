@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "live-state.schema.json",
+  "title": "live-state",
+  "description": "What the factory is doing now, with opaque per-leg stream IDs.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "asOf": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "hold": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "since": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "since",
+            "reason"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "turn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "family",
+        "since"
+      ]
+    },
+    "running": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "streamId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$"
+          },
+          "entry": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-dev-only": true
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "headless": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "streamId",
+          "entry",
+          "phase",
+          "session",
+          "client",
+          "model",
+          "effort",
+          "since",
+          "headless"
+        ]
+      }
+    },
+    "queued": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "queuedFamilies": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "lastLanding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "at",
+        "run",
+        "n"
+      ]
+    },
+    "recentJobs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "asOf",
+    "hold",
+    "turn",
+    "running",
+    "queued",
+    "queuedFamilies",
+    "lastLanding",
+    "recentJobs"
+  ]
+}

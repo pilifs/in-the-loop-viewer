@@ -36,7 +36,7 @@ const noData = has('--no-data');
 const noPush = has('--no-push');
 const forceUpload = has('--force-upload');
 
-function run(cmd: string, cmdArgs: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv; quiet?: boolean } = {}) {
+function run(cmd: string, cmdArgs: string[], opts: { cwd?: string; env?: Record<string, string | undefined>; quiet?: boolean } = {}) {
   execFileSync(cmd, cmdArgs, {
     cwd: opts.cwd ?? root,
     env: { ...process.env, ...opts.env },

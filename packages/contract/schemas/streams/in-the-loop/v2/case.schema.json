@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "case.schema.json",
+  "title": "case",
+  "description": "A queue entry (a brief or a case): kind, state, steps done, runs, settings, family membership.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "kind": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "state": {
+      "type": "string"
+    },
+    "done": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "runs": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "added": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ended": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "family": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "member": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "parent": {
+              "type": "string"
+            },
+            "round": {
+              "type": "string",
+              "x-dev-only": true
+            },
+            "slot": {
+              "type": "string",
+              "x-dev-only": true
+            },
+            "position": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "parent",
+            "position"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "generatedBy": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-dev-only": true
+    },
+    "brief": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "landed": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "x-dev-only": true
+    },
+    "deadLetter": {
+      "type": "boolean"
+    },
+    "flagged": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "name",
+    "kind",
+    "state",
+    "done",
+    "runs",
+    "settings",
+    "added",
+    "ended",
+    "family",
+    "member",
+    "brief",
+    "deadLetter",
+    "flagged"
+  ]
+}

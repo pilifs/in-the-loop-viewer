@@ -27,8 +27,12 @@ jobs:
         run: npm run deps:check
       - name: Trace table (every raw field reaches a view; docs/trace-table.md is current)
         run: node tools/trace-table.ts --check && git diff --exit-code docs/trace-table.md
-      - name: Copy is written (a release compile fails on any [bracketed placeholder])
-        run: node tools/project-local.ts --strict
+      - name: Historical fixture check (snapshot 0 stays reproducible without modifying raw/in-the-loop)
+        run: node tools/project-local.ts
+      - name: V2 contract, approved copy, production stripping, and strict compile gate
+        run: node tools/verify-release-v2.ts --strict --strip
+        env:
+          RELEASE_V2_READY_DIR: ${{ vars.RELEASE_V2_READY_DIR }}
       - run: npm run -w @loop/site build
         env: { CLOUDFLARE_ENV: production, STATIC_ORIGIN: https://loop-static.terminalvalue.net, LOOP_DEV_INGEST: '0' }
       - name: Browser tests (Chromium, WebKit, Firefox at 390 and 1280 px) with axe

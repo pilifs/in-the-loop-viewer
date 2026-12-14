@@ -3,10 +3,12 @@
  * in-the-loop's files, only the published stream, and it is the only code that knows its terms
  * (briefs, families, cases, reviews, examples, review candidates).
  */
-import type {
-  ActivityRecord, ChangeRecord, CopyBlock, DocumentRecord, FactoryRecords, FindingRecord, GroupRecord, JobRecord, LandingRecord,
-  LiveStateRecord, LogEventRecord, ProjectRef, QueueRecord, RawState, RunRecord, SessionRecord, StepRecord, StepState, TenantAdapter,
-  TenantManifest, UsageRecord,
+import {
+  isHex40, utf8ByteCompare,
+  type ActivityRecord, type ArchiveState, type ChangeRecord, type CopyBlock, type CoverageMap, type DocumentRecord,
+  type FactoryRecords, type FindingRecord, type GroupRecord, type JobRecord, type LandingRecord, type LiveStateRecord,
+  type LogEventRecord, type ProjectRef, type QueueRecord, type RawState, type RunRecord, type SessionRecord,
+  type StepRecord, type StepState, type TenantAdapter, type TenantManifest, type TraceLocation, type UsageRecord,
 } from '@loop/contract';
 import type {
   RawBrief, RawCase, RawChange, RawCommitDay, RawFamily, RawIssue, RawJob, RawLanding, RawLiveState, RawLogEvent, RawQueue, RawSession,
@@ -14,13 +16,26 @@ import type {
 } from './raw.ts';
 import { changeClaims, OUTCOMES, testsMissed } from './verdicts.ts';
 
-export const ADAPTER = { name: 'in-the-loop', version: '1.0.0' } as const;
+export const ADAPTER = { name: 'in-the-loop', version: '2.0.0' } as const;
 
 function all<T>(raw: RawState, type: string): T[] {
-  return [...(raw.get(type)?.values() ?? [])] as T[];
+  const m = raw.get(type);
+  if (!m) return [];
+  return [...m.entries()].sort(([a], [b]) => utf8ByteCompare(a, b)).map(([, v]) => v as T);
 }
 function one<T>(raw: RawState, type: string): T | undefined {
-  return raw.get(type)?.values().next().value as T | undefined;
+  return all<T>(raw, type)[0];
+}
+
+export function pinnedLinks(t: TenantManifest, sha: string | null): TenantManifest['links'] {
+  if (!sha || !isHex40(sha)) return t.links;
+  const repo = t.repository.url.replace(/\/$/, '');
+  return {
+    blobBase: `${repo}/blob/${sha}/`,
+    treeBase: `${repo}/tree/${sha}/`,
+    traces: `${repo}/tree/${sha}/llm-dlc/traces`,
+    data: t.links.data,
+  };
 }
 
 // ---- projects and references -------------------------------------------------------------------------
@@ -130,30 +145,44 @@ function runOf(c: RawCase, q: RawQueue | undefined, briefs: Map<string, RawBrief
 
 // ---- the adapter -------------------------------------------------------------------------------------
 
-function toRecords(raw: RawState, ctx: { tenant: TenantManifest; source: { sha: string | null; seq: number; at: string } }): FactoryRecords {
+function toRecords(
+  raw: RawState,
+  ctx: { tenant: TenantManifest; source: { sha: string | null; seq: number; at: string }; coverage?: CoverageMap },
+): FactoryRecords {
   const t = ctx.tenant;
+  const links = pinnedLinks(t, ctx.source.sha);
   const copy: Record<string, CopyBlock> = {};
   for (const c of all<RawSiteCopy>(raw, 'site-copy')) {
     copy[`${c.page}.${c.slot}`] = { format: c.format, text: c.text, origin: c.origin, ...(c.draft ? { draft: true as const } : {}) };
   }
 
   const archive = one<RawTraceArchive>(raw, 'trace-archive');
-  const sessions: SessionRecord[] = all<RawSession>(raw, 'session').map((s) => ({
-    id: s.id,
-    title: s.title,
-    client: s.client,
-    models: s.models,
-    efforts: s.efforts,
-    started: s.started,
-    ended: s.ended,
-    status: s.ended && s.status !== 'open' && s.status !== 'running' ? 'ended' : s.status === 'open' || s.status === 'running' ? 'running' : 'unknown',
-    usage: { apiCalls: s.apiCalls, toolCalls: s.toolCalls, input: s.tokens.input, output: s.tokens.output, cacheRead: s.tokens.cacheRead, cacheWrite: s.tokens.cacheWrite },
-    peakContextTokens: s.peakContextTokens,
-    commits: s.commits,
-    forkOf: s.queue?.parent ?? null,
-    work: (s.queue?.worked ?? []).map((w) => ({ run: w.entry, step: w.phase, started: w.started })),
-    log: s.log ? { lines: s.log.lines, gzipBytes: s.log.gzipBytes, url: archive ? `${archive.publicBase}${s.id}/` : null } : null,
-  }));
+  const traceIndex: Record<string, TraceLocation> = {};
+  const sessions: SessionRecord[] = all<RawSession>(raw, 'session').map((s) => {
+    const archiveState: ArchiveState = s.archiveState ?? 'unknown';
+    const verifiedPublicUrl = archiveState === 'available' && typeof s.publicUrl === 'string' && s.publicUrl ? s.publicUrl : null;
+    if (s.archiveState !== undefined || s.publicUrl !== undefined) {
+      traceIndex[s.id] = { archiveState, publicUrl: verifiedPublicUrl };
+    }
+    return {
+      id: s.id,
+      title: s.title,
+      client: s.client,
+      models: s.models,
+      efforts: s.efforts,
+      started: s.started,
+      ended: s.ended,
+      status: s.ended && s.status !== 'open' && s.status !== 'running' ? 'ended' : s.status === 'open' || s.status === 'running' ? 'running' : 'unknown',
+      usage: { apiCalls: s.apiCalls, toolCalls: s.toolCalls, input: s.tokens.input, output: s.tokens.output, cacheRead: s.tokens.cacheRead, cacheWrite: s.tokens.cacheWrite },
+      peakContextTokens: s.peakContextTokens,
+      commits: s.commits,
+      forkOf: s.queue?.parent ?? null,
+      work: (s.queue?.worked ?? []).map((w) => ({ run: w.entry, step: w.phase, started: w.started })),
+      ...(s.archiveState !== undefined ? { archiveState } : {}),
+      // Never construct archive URLs or embed publicUrl into immutable public documents.
+      log: s.log ? { lines: s.log.lines, gzipBytes: s.log.gzipBytes, url: null } : null,
+    };
+  });
 
   const usage: UsageRecord[] = all<RawUsageDay>(raw, 'usage-day').map((u) => ({
     day: u.date,
@@ -188,7 +217,7 @@ function toRecords(raw: RawState, ctx: { tenant: TenantManifest; source: { sha: 
       title: c.title,
       ...summaryOf(c),
       path,
-      url: `${t.links.treeBase}${path}`,
+      url: `${links.treeBase}${path}`,
       verifiedAt: c.verifiedAt,
       outcomes,
       claims: claims.map((x) => ({
@@ -250,7 +279,7 @@ function toRecords(raw: RawState, ctx: { tenant: TenantManifest; source: { sha: 
       lead: b.lead,
       sections: b.sections,
       words: b.words,
-      url: `${t.links.blobBase}${b.path}`,
+      url: `${links.blobBase}${b.path}`,
       cohort: b.cohort.map((r) => ({ position: r.case, label: r.prLabel, url: r.prUrl, title: r.title })),
     };
   });
@@ -263,6 +292,8 @@ function toRecords(raw: RawState, ctx: { tenant: TenantManifest; source: { sha: 
     tenant: t.id,
     adapter: { ...ADAPTER },
     source: ctx.source,
+    ...(ctx.coverage ? { coverage: ctx.coverage } : {}),
+    ...(Object.keys(traceIndex).length ? { traceIndex } : {}),
     copy,
     sessions,
     usage,
@@ -275,14 +306,26 @@ function toRecords(raw: RawState, ctx: { tenant: TenantManifest; source: { sha: 
     documents,
     jobs,
     landings,
-    archive: { sessions: archive?.sessions ?? 0, gzipBytes: archive?.latestGzipBytes ?? 0, url: t.links.traces },
+    archive: { sessions: archive?.sessions ?? 0, gzipBytes: archive?.latestGzipBytes ?? 0, url: links.traces },
   };
 }
 
 function findingOf(i: RawIssue, copy: Record<string, CopyBlock>): FindingRecord {
   const kind: FindingRecord['kind'] = i.classification === 'left-in-place' ? 'pre-existing' : 'new';
-  const status: FindingRecord['status'] =
-    i.classification === 'regression' || i.classification === 'left-in-place' ? 'confirmed' : i.classification ? 'dismissed' : 'candidate';
+  let status: FindingRecord['status'];
+  if (i.publicStatus !== undefined) {
+    // v2: only current, non-stale register entries count as confirmed.
+    if (i.publicStatus === 'registered' && i.current === true) status = 'confirmed';
+    else if (i.publicStatus === 'stale' || i.publicStatus === 'not-observed') status = 'dismissed';
+    else if (i.publicStatus === 'registered') status = 'dismissed';
+    else if (i.publicStatus === 'classified') {
+      status = i.classification === 'regression' || i.classification === 'left-in-place' ? 'candidate' : 'dismissed';
+    } else {
+      status = 'candidate';
+    }
+  } else {
+    status = i.classification === 'regression' || i.classification === 'left-in-place' ? 'confirmed' : i.classification ? 'dismissed' : 'candidate';
+  }
   const authored = copy[`issues.${i.id}.title`]?.text;
   const project: ProjectRef = i.pr
     ? { id: `github.com/${i.pr.org.toLowerCase()}/${i.pr.repo.toLowerCase()}`, name: i.pr.repo, owner: i.pr.org, url: `https://github.com/${i.pr.org}/${i.pr.repo}` }
@@ -368,8 +411,9 @@ function splitByline(byline: string | null): [string | null, string | null] {
 }
 
 function jobOf(j: RawJob): JobRecord {
+  const rawStatus = j.status ?? j.executionStatus ?? null;
   const status: JobRecord['status'] =
-    j.status === 'passed' ? 'passed' : j.status === 'failed' || j.status === 'error' ? 'failed' : j.status === 'running' ? 'running' : j.status ? 'other' : 'queued';
+    rawStatus === 'passed' ? 'passed' : rawStatus === 'failed' || rawStatus === 'error' ? 'failed' : rawStatus === 'running' ? 'running' : rawStatus ? 'other' : 'queued';
   return {
     id: j.id,
     title: j.title,
@@ -379,6 +423,10 @@ function jobOf(j: RawJob): JobRecord {
     startedAt: j.startedAt,
     finishedAt: j.finishedAt,
     status,
+    ...(j.executionStatus !== undefined ? { executionStatus: j.executionStatus } : {}),
+    ...(j.fulfillmentStatus !== undefined ? { fulfillmentStatus: j.fulfillmentStatus } : {}),
+    ...(j.conclusion !== undefined ? { conclusion: j.conclusion } : {}),
+    ...(j.derived !== undefined ? { derived: j.derived } : {}),
     session: j.session,
     run: j.run,
   };
@@ -411,7 +459,15 @@ function toLive(type: string, data: unknown): { state?: LiveStateRecord; event?:
         hold: s.hold,
         turn: { group: s.turn.family, since: s.turn.since },
         agents: s.running.map((r) => ({
-          step: r.phase, run: r.entry, session: r.session, client: r.client, model: r.model, effort: r.effort, since: r.since, headless: r.headless,
+          ...(r.streamId ? { streamId: r.streamId } : {}),
+          step: r.phase,
+          run: r.entry,
+          session: r.session,
+          client: r.client,
+          model: r.model,
+          effort: r.effort,
+          since: r.since,
+          headless: r.headless,
         })),
         queued: s.queued,
         queuedGroups: s.queuedFamilies,
@@ -422,7 +478,21 @@ function toLive(type: string, data: unknown): { state?: LiveStateRecord; event?:
   }
   if (type === 'log-event') {
     const e = data as RawLogEvent;
-    return { event: { session: e.session, seq: e.seq, at: e.at, kind: e.kind, who: e.who, text: e.text, tool: e.tool, arg: e.arg, step: e.step, headless: e.headless } };
+    return {
+      event: {
+        ...(e.streamId ? { streamId: e.streamId } : {}),
+        session: e.session,
+        seq: e.seq,
+        at: e.at,
+        kind: e.kind,
+        who: e.who,
+        text: e.text,
+        tool: e.tool,
+        arg: e.arg,
+        step: e.step,
+        headless: e.headless,
+      },
+    };
   }
   return null;
 }

@@ -11,9 +11,12 @@
  *    metadata, active links, focus, scroll, and Live polling cadence.
  */
 import { canonicalPath } from '@loop/contract/canonical';
+import { dayMonthYear, escHtml, hhmm } from '@loop/contract/format';
 import { parseViewerRoute, routeExistsInIndex, type ViewerIndex, type ViewerRoute, type ViewerSection } from '@loop/contract/viewer';
-import { armVisibilityWarmup, getViewerIndex, isConstrainedNetwork, viewerUrl, warmViewer } from './browse-store.ts';
-import { setLivePollingMode } from './store.ts';
+import {
+  adoptViewerVersion, armVisibilityWarmup, getViewerIndex, isConstrainedNetwork, viewerUrl, warmViewer,
+} from './browse-store.ts';
+import { setLivePollingMode, store, type SnapshotVersion } from './store.ts';
 import type { DrawerController, PeekPayload, ScreenRenderContext, ScreenRegistry, ViewerEntryState } from './screens/types.ts';
 
 // Minimal Navigation API types (supported in Chromium; feature-detected at runtime).
@@ -181,6 +184,100 @@ class ViewerNavigationController {
 
   isReady(): boolean {
     return this.ready && Boolean(getViewerIndex()) && Boolean(this.screens);
+  }
+
+  /** Ensure the bundled screen registry is loaded so open-tab snapshot updates can re-render atomically. */
+  async ensureScreens(): Promise<ScreenRegistry | null> {
+    if (this.screens) return this.screens;
+    try {
+      const m = await import('./screens/index.ts');
+      this.screens = m.renderScreen;
+      return this.screens;
+    } catch {
+      return null;
+    }
+  }
+
+  /** True when the reader is viewing an individual proof or issue (page or drawer) and should not be replaced mid-scroll. */
+  isReadingProof(): boolean {
+    if (this.drawer?.isReadingProof?.()) return true;
+    const route = parseViewerRoute(new URL(location.href));
+    return Boolean(route && (route.kind === 'change' || route.kind === 'issue'));
+  }
+
+  /**
+   * Atomically adopt a prefetched ViewerIndex for a newer snapshot, or defer when the user is
+   * actively reading a proof mid-scroll so we offer its updated assessment instead.
+   */
+  applySnapshotUpdate(
+    version: SnapshotVersion,
+    nextIndex: ViewerIndex,
+    opts: { force?: boolean } = {},
+  ): 'applied' | 'deferred' {
+    if (!opts.force && this.isReadingProof()) {
+      store.offerSnapshotUpdate({ version, index: nextIndex });
+      return 'deferred';
+    }
+
+    const prevScroll = window.scrollY;
+    const prevFocus = this.captureActiveFocusKey();
+    const curRoute = parseViewerRoute(new URL(location.href));
+
+    adoptViewerVersion(version, nextIndex);
+    store.setActiveVersion(version);
+    this.ready = Boolean(this.screens);
+    this.updateFooterProvenance(nextIndex);
+
+    // Re-render current screen in place (preserving period, filters, scroll, focus, and selected agent).
+    // On /live, avoid tearing down an active <agent-log> scrollback; let live elements update reactively.
+    if (this.screens && curRoute && curRoute.kind !== 'live') {
+      if (this.drawer?.isOpen()) {
+        const wantBase = this.getCurrentState().baseUrl || this.mountedMainUrl || '/';
+        const baseRoute = parseViewerRoute(wantBase, location.origin);
+        if (baseRoute && routeExistsInIndex(baseRoute, nextIndex)) {
+          this.commitMainScreen(nextIndex, baseRoute, false);
+        }
+        if (routeExistsInIndex(curRoute, nextIndex)) {
+          this.drawer.refreshWithIndex?.(nextIndex);
+        } else {
+          this.drawer.closeSilent();
+        }
+      } else if (routeExistsInIndex(curRoute, nextIndex)) {
+        this.commitMainScreen(nextIndex, curRoute, true);
+        window.scrollTo(0, prevScroll);
+        if (prevFocus) this.restoreFocus(prevFocus);
+      }
+    }
+
+    return 'applied';
+  }
+
+  /** Apply a deferred snapshot update (e.g., when the user clicks "Apply update" on a proof page). */
+  applyPendingUpdate(): boolean {
+    const pending = store.pendingUpdate;
+    if (!pending) return false;
+    this.applySnapshotUpdate(pending.version, pending.index, { force: true });
+    return true;
+  }
+
+  private captureActiveFocusKey(): string | undefined {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el || !el.closest('main')) return undefined;
+    if (el.dataset.outcomeKey) return `outcome:${el.dataset.outcomeKey}`;
+    if (el.dataset.explore) return `explore:${el.dataset.explore}`;
+    if (el.dataset.exploreChange) return `change:${el.dataset.exploreChange}`;
+    const h = el.getAttribute('href');
+    if (h) return `href:${h}`;
+    return undefined;
+  }
+
+  private updateFooterProvenance(idx: ViewerIndex) {
+    const el = document.querySelector<HTMLElement>('[data-snap-provenance]');
+    if (!el) return;
+    const meta = idx.doc.meta;
+    const sha = meta.source.sha;
+    const commitUrl = sha ? `${meta.tenant.repository.replace(/\/$/, '')}/commit/${sha}` : null;
+    el.innerHTML = `Snapshot · ${escHtml(dayMonthYear(meta.asOf))}, ${hhmm(meta.asOf)} UTC${commitUrl ? ` · <a href="${escHtml(commitUrl)}"><code>${escHtml(sha!.slice(0, 7))}</code></a>` : ''}`;
   }
 
   /** Start or join parallel preparation of ViewerDocV1, all route renderers, and fonts. */
@@ -426,14 +523,26 @@ class ViewerNavigationController {
       return;
     }
 
-    const idx = getViewerIndex();
+    let idx = getViewerIndex();
     if (!this.isReady() || !idx || !this.screens) return;
 
     const destUrl = new URL(e.destination.url);
     if (destUrl.origin !== location.origin) return;
 
     const route = parseViewerRoute(destUrl);
-    if (!route || !routeExistsInIndex(route, idx)) return;
+    if (!route) return;
+
+    // If a newer snapshot was deferred while reading a proof and the user navigates away, adopt it atomically now.
+    const pending = store.pendingUpdate;
+    const currentCanonical = canonicalPath(new URL(location.href));
+    if (pending && route.canonical !== currentCanonical && route.kind !== 'change' && route.kind !== 'issue') {
+      adoptViewerVersion(pending.version, pending.index);
+      store.setActiveVersion(pending.version);
+      this.updateFooterProvenance(pending.index);
+      idx = pending.index;
+    }
+
+    if (!routeExistsInIndex(route, idx)) return;
 
     // Non-canonical push/replace (e.g. unknown query params): let edge redirect or normalize cleanly.
     const destState = readViewerState(e.destination.getState()) ?? { v: 1, presentation: 'page' };

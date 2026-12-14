@@ -190,11 +190,16 @@ export function renderIssueDetailScreen(route: Extract<ViewerRoute, { kind: 'iss
   const b = splitValue(r.before);
   const a = splitValue(r.after);
   const lib = `${r.owner ? `${r.owner}/` : ''}${r.name}`;
+  const sessionHref = r.links.session
+    ? /^https?:\/\//.test(r.links.session)
+      ? r.links.session
+      : `/live?agent=${encodeURIComponent(r.links.session.slice(0, 8))}`
+    : null;
   const evidence = [
     { label: 'Pull request on GitHub', href: r.links.pr ?? r.prUrl },
     { label: 'Review and claims', href: r.links.review },
     { label: 'Observations, SHA-256', href: r.links.evidence },
-    { label: 'Session that found it', href: r.links.session ? `/live?agent=${r.links.session.slice(0, 8)}` : null },
+    { label: 'Session that found it', href: sessionHref },
   ].filter((x): x is { label: string; href: string } => Boolean(x.href));
 
   const html = `<article class="pg-issue issue">

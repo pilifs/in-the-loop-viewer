@@ -1,20 +1,43 @@
 /**
- * The Live page's loader: which case is running, which agent is selected (?agent= a step name, or a
- * session id prefix for any recent log), its session facts and the newest log events.
+ * The Live page's loader: builds a cacheable shell (never inlining cached log text) with
+ * streamId-scoped agents, separate case/session references, support for idle → first-run without
+ * a case doc, simultaneous agents in the same phase, session reuse across legs, and explicitly
+ * selected ended streams.
  */
-import { LOG_INLINE_EVENTS, type CaseDoc, type LogEventRecord, type SessionDoc } from '@loop/contract';
+import type { CaseDoc, LiveSessionInfo, SessionDoc } from '@loop/contract';
 import { liveChrome } from './page.ts';
 import { doc, maybeDoc } from './store.ts';
-import { liveStub } from './live.ts';
 
 export interface AgentEntry {
-  key: string; // what ?agent= takes
+  /** Query value for ?agent= (12-hex streamId prefix when available, else unique step key). */
+  key: string;
+  /** Stream identifier used to fetch /live/log/<stream>/<from>-<to>. */
+  streamId: string | null;
+  /** Separate case / run reference. */
+  run: string | null;
+  /** Separate session reference (may be reused across distinct streamIds). */
+  session: string | null;
   name: string;
   step: string;
   running: boolean;
   headless: boolean;
   meta: string;
+  firstSeq: number;
+  lastSeq: number;
+  lastAt: string | null;
+  dropped: number;
+}
+
+export interface RecentStreamEntry {
+  key: string;
+  streamId: string;
   session: string | null;
+  run: string | null;
+  step: string | null;
+  lastAt: string | null;
+  events: number;
+  dropped: number;
+  running: boolean;
 }
 
 export async function loadLive(tenant: string, url: URL) {
@@ -29,56 +52,186 @@ export async function loadLive(tenant: string, url: URL) {
     doc(tenant, 'recent', 'recent', c.snap),
   ]);
 
-  // Agents: the case's configured steps, with the live ones marked running.
+  const sessionMap = view?.sessions ?? {};
+  const findInfo = (streamId?: string | null, session?: string | null): LiveSessionInfo | null => {
+    if (streamId && sessionMap[streamId]) return sessionMap[streamId]!;
+    if (session && sessionMap[session]) return sessionMap[session]!;
+    if (streamId) {
+      for (const s of Object.values(sessionMap)) if (s.streamId === streamId) return s;
+    }
+    return null;
+  };
+
+  // Count how many live agents share each (step, headless) bucket so simultaneous agents get clear labels.
+  const stepCounts = new Map<string, number>();
+  for (const a of now.agents) {
+    const bucket = `${a.step}:${a.headless ? 'h' : 'm'}`;
+    stepCounts.set(bucket, (stepCounts.get(bucket) ?? 0) + 1);
+  }
+  const stepOrdinal = new Map<string, number>();
+
   const agents: AgentEntry[] = [];
-  const seen = new Set<string>();
-  for (const a of now.agents.filter((x) => x.run === runId)) {
-    seen.add(a.step + (a.headless ? ':h' : ''));
+  const seenStreams = new Set<string>();
+  const seenSteps = new Set<string>();
+  for (const a of now.agents) {
+    const streamId = a.streamId ?? a.session ?? null;
+    const info = findInfo(streamId, a.session);
+    const bucket = `${a.step}:${a.headless ? 'h' : 'm'}`;
+    const ord = (stepOrdinal.get(bucket) ?? 0) + 1;
+    stepOrdinal.set(bucket, ord);
+    const dup = (stepCounts.get(bucket) ?? 0) > 1;
+    const key = streamId
+      ? streamId.slice(0, 12)
+      : dup
+        ? `${a.headless ? `${a.step}-headless` : a.step}-${ord}`
+        : a.headless
+          ? `${a.step}-headless`
+          : a.step;
+    const baseName = a.headless ? `${cap(a.step)} (headless)` : cap(a.step);
+    const name = dup ? `${baseName} #${ord}` : baseName;
+    if (streamId) seenStreams.add(streamId);
+    seenSteps.add(a.step);
+    const metaParts = [
+      a.run && a.run !== runId ? a.run : null,
+      a.client,
+      a.model?.replace(/^claude-/, ''),
+      a.effort,
+      streamId && dup ? streamId.slice(0, 8) : null,
+    ].filter(Boolean);
     agents.push({
-      key: a.headless ? `${a.step}-headless` : a.step,
-      name: a.headless ? `${cap(a.step)} (headless)` : cap(a.step),
+      key,
+      streamId,
+      run: a.run,
+      session: a.session,
+      name,
       step: a.step,
       running: true,
       headless: a.headless,
-      meta: [a.client, a.model?.replace(/^claude-/, ''), a.effort].filter(Boolean).join(' · '),
-      session: a.session,
+      meta: metaParts.join(' · '),
+      firstSeq: info?.firstSeq ?? 0,
+      lastSeq: info?.lastSeq ?? 0,
+      lastAt: info?.lastAt ?? a.since,
+      dropped: info?.dropped ?? 0,
     });
   }
+
   for (const a of caseDoc?.agents ?? []) {
-    if (seen.has(a.step)) continue;
-    seen.add(a.step);
-    agents.push({ key: a.step, name: cap(a.step), step: a.step, running: false, headless: false, meta: [a.client, a.model?.replace(/^claude-/, ''), a.effort].filter(Boolean).join(' · '), session: a.session });
+    if (seenSteps.has(a.step)) continue;
+    const info = findInfo(null, a.session);
+    const streamId = info?.streamId ?? a.session ?? null;
+    if (streamId && seenStreams.has(streamId)) continue;
+    seenSteps.add(a.step);
+    if (streamId) seenStreams.add(streamId);
+    agents.push({
+      key: streamId ? streamId.slice(0, 12) : a.step,
+      streamId,
+      run: runId,
+      session: a.session,
+      name: cap(a.step),
+      step: a.step,
+      running: false,
+      headless: false,
+      meta: [a.client, a.model?.replace(/^claude-/, ''), a.effort].filter(Boolean).join(' · '),
+      firstSeq: info?.firstSeq ?? 0,
+      lastSeq: info?.lastSeq ?? 0,
+      lastAt: info?.lastAt ?? null,
+      dropped: info?.dropped ?? 0,
+    });
   }
 
-  // Selection: ?agent=<step> or ?agent=<session id prefix>; default the running, non-headless agent.
+  // Recent streams held by FactoryLive, newest first (keyed by streamId so reused sessions remain separate).
+  const logs: RecentStreamEntry[] = Object.entries(sessionMap)
+    .sort((a, b) => (b[1].lastAt ?? '').localeCompare(a[1].lastAt ?? '') || a[0].localeCompare(b[0]))
+    .slice(0, 12)
+    .map(([id, s]) => {
+      const sid = s.streamId || id;
+      return {
+        key: sid.slice(0, 12),
+        streamId: sid,
+        session: s.session ?? null,
+        run: s.entry ?? null,
+        step: s.step ?? null,
+        lastAt: s.lastAt,
+        events: s.lastSeq >= s.firstSeq && s.firstSeq > 0 ? s.lastSeq - s.firstSeq + 1 : 0,
+        dropped: s.dropped ?? 0,
+        running: agents.some((a) => a.running && (a.streamId === sid || (a.session && a.session === s.session && !a.streamId))),
+      };
+    });
+
+  // Selection: match ?agent= against exact key, step name, streamId prefix, or session prefix.
   const want = url.searchParams.get('agent');
-  const sessionIds = Object.keys(view?.sessions ?? {});
-  let selected: AgentEntry | null = agents.find((a) => a.key === want) ?? null;
-  let session: string | null = selected?.session ?? null;
-  if (!selected && want && /^[0-9a-f-]{8,40}$/.test(want)) {
-    session = sessionIds.find((s) => s.startsWith(want)) ?? null;
-  }
-  if (!selected && !session) {
-    selected = agents.find((a) => a.running && !a.headless) ?? agents[0] ?? null;
-    session = selected?.session ?? null;
+  let selected: AgentEntry | null = null;
+  let streamId: string | null = null;
+  let session: string | null = null;
+  let info: LiveSessionInfo | null = null;
+
+  if (want) {
+    selected =
+      agents.find((a) => a.key === want) ??
+      agents.find((a) => a.streamId && a.streamId.startsWith(want)) ??
+      agents.find((a) => a.step === want) ??
+      agents.find((a) => a.session && a.session.startsWith(want)) ??
+      null;
+    if (selected) {
+      streamId = selected.streamId;
+      session = selected.session;
+      info = findInfo(streamId, session);
+    } else {
+      const logHit =
+        logs.find((l) => l.key === want || l.streamId.startsWith(want)) ??
+        logs.find((l) => l.session && l.session.startsWith(want)) ??
+        null;
+      if (logHit) {
+        streamId = logHit.streamId;
+        session = logHit.session ?? logHit.streamId;
+        info = sessionMap[logHit.streamId] ?? null;
+        // Keep explicitly selected ended stream visible in the roster!
+        selected = {
+          key: logHit.key,
+          streamId: logHit.streamId,
+          run: logHit.run,
+          session: logHit.session,
+          name: logHit.step ? `${cap(logHit.step)} (ended)` : `Stream ${logHit.key.slice(0, 8)}`,
+          step: logHit.step ?? 'stream',
+          running: logHit.running,
+          headless: false,
+          meta: [logHit.run, logHit.session ? `session ${logHit.session.slice(0, 8)}` : null].filter(Boolean).join(' · '),
+          firstSeq: info?.firstSeq ?? 0,
+          lastSeq: info?.lastSeq ?? 0,
+          lastAt: info?.lastAt ?? null,
+          dropped: info?.dropped ?? 0,
+        };
+      }
+    }
   }
 
-  const stub = liveStub(tenant);
-  const info = session ? view?.sessions[session] ?? null : null;
-  let events: LogEventRecord[] = [];
-  if (stub && info && !view?.logsPaused) {
-    const from = Math.max(info.firstSeq, info.lastSeq - LOG_INLINE_EVENTS + 1);
-    events = await stub.log(session!, from, info.lastSeq);
+  if (!selected && !streamId) {
+    selected = agents.find((a) => a.running && !a.headless) ?? agents[0] ?? null;
+    streamId = selected?.streamId ?? null;
+    session = selected?.session ?? null;
+    info = findInfo(streamId, session);
   }
+
   const sessionDoc: SessionDoc | null = session ? await maybeDoc(tenant, 'session', `sessions/${session}`, c.snap) : null;
 
-  // Recent logs readable here: sessions the live tier holds, newest first.
-  const logs = Object.entries(view?.sessions ?? {})
-    .sort((a, b) => (b[1].lastAt ?? '').localeCompare(a[1].lastAt ?? ''))
-    .slice(0, 6)
-    .map(([id, s]) => ({ id, lastAt: s.lastAt, step: s.step, events: s.lastSeq - s.firstSeq + 1 }));
-
-  return { c, view, now, primary, caseDoc, queue, recent, agents, selected, session, info, events, sessionDoc, logs };
+  // Never inline raw log text into the cacheable /live HTML shell — <agent-log> fetches rows via no-store /live/log/…
+  return {
+    c,
+    view,
+    now,
+    primary,
+    caseDoc,
+    queue,
+    recent,
+    agents,
+    selected,
+    streamId,
+    session,
+    info,
+    sessionDoc,
+    logs,
+    explicitSelection: Boolean(want),
+  };
 }
 
 function cap(s: string): string {

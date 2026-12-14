@@ -9,7 +9,7 @@ const commitUrl = sha ? `${c.meta.tenant.repository.replace(/\/$/, '')}/commit/$
 ---
 <footer class="foot ftr">
   <div class="wrap">
-    <span>
+    <span data-snap-provenance>
       Snapshot · {dayMonthYear(c.meta.asOf)}, {hhmm(c.meta.asOf)} UTC{commitUrl && <> · <a href={commitUrl}><code>{sha!.slice(0, 7)}</code></a></>}
     </span>
     <span class="foot-links">

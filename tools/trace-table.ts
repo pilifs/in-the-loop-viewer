@@ -39,7 +39,11 @@ const manifest = JSON.parse(readFileSync(join(rawDir, 'manifest.json'), 'utf8'))
  * Raw fields that reach no view on purpose, with the reason. Everything else that reaches no view is a
  * finding: drop it from the schema and the publisher, or use it.
  */
-const ALLOWED_UNUSED: Record<string, string> = {};
+const ALLOWED_UNUSED: Record<string, string> = {
+  'change.reviews[].claims[].sides.parent.kind': 'parent-only observations must not be promoted to evidence for the fix',
+  'change.reviews[].claims[].sides.parent.conclusion': 'parent-only observations must not be promoted to evidence for the fix',
+  'trace-archive.publicBase': 'constructed archive URLs removed; trace links resolve on demand from verified session archiveState',
+};
 
 // ---- schema: the declared leaves of each element ----------------------------------------------------
 type Schema = {
@@ -222,14 +226,7 @@ const checked = (type: string, key: string, data: unknown) => {
   fam.rounds = [{ round: '1', members: [{ slot: 't1-fixture--original', position: 't1-fixture--original', entry: fam.entries[0]!, case: null, pr: null }] }];
   families.set(fKey, checked('family', fKey, fam));
   fixtureNotes.push(`family \`${fKey}\` with one round`);
-  // A claim with no fix side falls back to its parent side; a landing still open dates from its opening.
-  const changes = fixture.get('change')!;
-  const [cKey, c] = [...changes].find(([, x]) => (x as { reviews: Array<{ claims: unknown[] }> }).reviews.some((r) => r.claims.length))!;
-  const ch = clone(c) as { reviews: Array<{ claims: Array<{ sides: { parent?: unknown; fix?: unknown } }> }> };
-  const claim = ch.reviews.find((r) => r.claims.length)!.claims[0]!;
-  claim.sides = { parent: claim.sides.parent ?? claim.sides.fix };
-  changes.set(cKey, checked('change', cKey, ch));
-  fixtureNotes.push('a claim with only its parent side');
+  // A landing still open dates from its opening.
   const landings = fixture.get('landing')!;
   const [lKey, l] = [...landings][0]!;
   landings.set(lKey, checked('landing', lKey, { ...clone(l as object), closed: null }));

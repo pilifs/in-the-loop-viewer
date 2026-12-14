@@ -8,7 +8,8 @@
  * no view needs: metrics and summaries, not transcripts; claim text and outcomes, not proof artefacts.
  */
 
-export const RAW_SCHEMA_VERSION = 1;
+export const RAW_SCHEMA_VERSION = 2;
+export const SUPPORTED_RAW_SCHEMA_VERSIONS = [1, 2] as const;
 
 export type Iso = string;
 export type Day = string; // YYYY-MM-DD, UTC
@@ -44,6 +45,10 @@ export interface RawSession {
   time: { elapsedMs?: number; agentMs?: number; modelMs?: number; toolMs?: number };
   /** The newest redacted log snapshot of this session (logs are cumulative prefixes of one log). */
   log: { lines: number; bytes?: number; gzipBytes: number; sha256?: string } | null;
+  /** Verified trace availability (v2). */
+  archiveState?: 'available' | 'pending' | 'withheld' | 'unknown';
+  /** Verified unfenced public trace URL (v2; resolved on demand, never embedded in immutable docs). */
+  publicUrl?: string | null;
   /** From the queue's session table: what it worked on. */
   queue: {
     kind?: string | null; // dev only; "product" | "pull-requests"
@@ -163,6 +168,10 @@ export interface RawIssue {
   register: { finding?: string; entry?: number } | null; // fields dev only
   /** The session that recorded the classification, when one did. */
   classifiedBySession: string | null;
+  /** Whether the candidate is current against the latest tree (v2). */
+  current?: boolean | null;
+  /** Public lifecycle status of the candidate/register entry (v2). */
+  publicStatus?: 'registered' | 'candidate' | 'classified' | 'stale' | 'not-observed' | 'unknown';
 }
 
 /** A brief document (llm-dlc/loops/*-brief.md or the copy a queue entry names). */
@@ -246,6 +255,11 @@ export interface RawJob {
   status: string | null; // "passed" | "failed" | "running" | null (not run yet)
   startedAt: Iso | null;
   finishedAt: Iso | null;
+  /** v2 job lifecycle facets (a passed job alone proves no claim). */
+  executionStatus?: string | null;
+  fulfillmentStatus?: string | null;
+  conclusion?: string | null;
+  derived?: boolean;
   wallSeconds?: number | null; // dev only
   summary?: string | null; // dev only
 }
@@ -279,6 +293,8 @@ export interface RawLiveState {
   hold: { since: Iso; reason: string } | null;
   turn: { family: string | null; since: Iso | null };
   running: Array<{
+    /** Opaque 32-hex execution leg identifier (v2). */
+    streamId?: string;
     entry: string;
     phase: string; // "generate" | "setup" | "domain" | "land"
     run?: string | null; // dev only
@@ -297,6 +313,8 @@ export interface RawLiveState {
 
 /** One event of an agent session's log, in the data plan's log schema. */
 export interface RawLogEvent {
+  /** Opaque 32-hex execution leg identifier (v2). */
+  streamId?: string;
   session: string;
   seq: number; // position within the session's log
   at: Iso;
@@ -304,7 +322,7 @@ export interface RawLogEvent {
   who: string | null; // "user" | "agent" | a subagent id
   text: string; // short, redacted
   tool: string | null;
-  arg: string | null;
+  arg: string | null; // always null in v2
   step: string | null; // "generate" | "setup" | "domain" | null
   headless: boolean;
 }

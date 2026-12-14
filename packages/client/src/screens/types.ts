@@ -66,6 +66,8 @@ export interface DrawerController {
   ): void;
   closeSilent(): void;
   isOpen(): boolean;
+  isReadingProof?(): boolean;
+  refreshWithIndex?(idx: ViewerIndex): void;
   captureState(): Partial<ViewerEntryState>;
   hideHint(): void;
 }

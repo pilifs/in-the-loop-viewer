@@ -1,37 +1,102 @@
 ---
 /**
- * GET /live/log/<session>/<from>-<to>: HTML rows of one session's log, a closed range, cached for a
- * year once complete. GET /live/log/<session>/index-<to>.json: where inputs and replies are.
+ * GET /live/log/<stream>/<from>-<to>: HTML rows of one stream's log, ALWAYS no-store so a pause,
+ * resume cutoff, or purge takes effect immediately without stale CDN/browser cache serving
+ * withdrawn text. GET /live/log/<stream>/index-<to>.json: where inputs and replies are, also no-store.
  */
 import LogRows from '../../../../components/live/LogRows.astro';
 import { liveStub, liveView } from '../../../../lib/live.ts';
-import { LOG_RANGE_EVENTS } from '@loop/contract';
+import { activeEpoch } from '../../../../lib/store.ts';
+import { LOG_RANGE_EVENTS, type LogEventRecord } from '@loop/contract';
 import { POLICIES } from '../../../../lib/cache.ts';
 
 export const partial = true;
-const session = Astro.params.session ?? '';
+const stream = Astro.params.session ?? '';
 const range = Astro.params.range ?? '';
 const tenant = Astro.locals.tenant;
-if (!/^[A-Za-z0-9-]{8,64}$/.test(session)) return new Response('Not found', { status: 404 });
-const stub = liveStub(tenant);
-if (!stub) return new Response('Live data unavailable', { status: 503 });
-const view = await liveView(tenant);
-const last = view?.sessions[session]?.lastSeq ?? 0;
+
+// Never cache log text or log index responses at CDN or browser level.
+Astro.locals.cache = POLICIES.none;
+Astro.locals.tags = ['live', `log:${stream}`];
+Astro.response.headers.set('cache-control', 'no-store');
+
+if (!/^[A-Za-z0-9_-]{8,64}$/.test(stream)) {
+  return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+}
+const epoch = await activeEpoch(tenant);
+const stub = liveStub(tenant, epoch);
+if (!stub) {
+  return new Response('Live data unavailable', { status: 503, headers: { 'cache-control': 'no-store' } });
+}
 
 const idx = range.match(/^index-(\d+)\.json$/);
 if (idx) {
   const to = Number(idx[1]);
-  const r = await stub.logIndex(session, to);
-  Astro.locals.cache = to <= last ? POLICIES.immutable : POLICIES.live;
-  return new Response(JSON.stringify({ v: 1, session, to, ...r }), { headers: { 'content-type': 'application/json; charset=utf-8' } });
+  const view = await liveView(tenant, { epoch });
+  const paused = Boolean(view?.logsPaused);
+  const r = paused ? { io: [] } : await stub.logIndex(stream, to);
+  return new Response(
+    JSON.stringify({
+      v: 1,
+      stream,
+      session: stream,
+      to,
+      paused,
+      resumeCutoff: view?.resumeCutoff ?? null,
+      ...r,
+    }),
+    {
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-loop-log-paused': paused ? '1' : '0',
+        'x-loop-resume-cutoff': view?.resumeCutoff ?? '',
+      },
+    },
+  );
 }
+
 const m = range.match(/^(\d+)-(\d+)$/);
-if (!m) return new Response('Not found', { status: 404 });
+if (!m) {
+  return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+}
 const from = Number(m[1]);
 const to = Number(m[2]);
-if (to < from || to - from >= LOG_RANGE_EVENTS * 2) return new Response('Range too large', { status: 400 });
-const events = view?.logsPaused ? [] : await stub.log(session, from, to);
-Astro.locals.cache = !view?.logsPaused && to <= last ? POLICIES.immutable : POLICIES.live;
-Astro.locals.tags = ['live', `log:${session}`];
+if (from < 1 || to < from || to - from >= LOG_RANGE_EVENTS * 2) {
+  return new Response('Range too large', { status: 400, headers: { 'cache-control': 'no-store' } });
+}
+
+let events: LogEventRecord[] = [];
+let paused = false;
+let firstSeq = 0;
+let lastSeq = 0;
+let dropped = 0;
+let resumeCutoff: string | null = null;
+
+if (typeof stub.logRange === 'function') {
+  const res = await stub.logRange(stream, from, to);
+  paused = res.paused;
+  firstSeq = res.firstSeq ?? 0;
+  lastSeq = res.lastSeq ?? 0;
+  dropped = res.dropped;
+  resumeCutoff = res.resumeCutoff;
+  events = res.paused ? [] : res.events;
+} else {
+  const view = await liveView(tenant, { epoch });
+  paused = Boolean(view?.logsPaused);
+  resumeCutoff = view?.resumeCutoff ?? null;
+  const info = view?.sessions[stream];
+  firstSeq = info?.firstSeq ?? 0;
+  lastSeq = info?.lastSeq ?? 0;
+  dropped = info?.dropped ?? 0;
+  events = paused ? [] : await stub.log(stream, from, to);
+}
+
+Astro.response.headers.set('x-loop-log-paused', paused ? '1' : '0');
+Astro.response.headers.set('x-loop-log-first', String(firstSeq));
+Astro.response.headers.set('x-loop-log-last', String(lastSeq));
+Astro.response.headers.set('x-loop-log-dropped', String(dropped));
+Astro.response.headers.set('x-loop-resume-cutoff', resumeCutoff ?? '');
+Astro.response.headers.set('x-loop-log-count', String(events.length));
 ---
 <LogRows events={events} />

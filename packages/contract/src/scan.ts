@@ -40,6 +40,17 @@ const RULES: Rule[] = [
     group: 1,
     accept: (m) => !/^[0-9a-f]+$/i.test(m) && /[A-Za-z]/.test(m) && /\d/.test(m) && !/^\$\{?[A-Z_]+\}?$/.test(m),
   },
+  {
+    kind: 'url-password',
+    re: /https?:\/\/[^\s:/@]+:([^\s/@]{6,})@/g,
+    group: 1,
+  },
+  {
+    kind: 'bearer',
+    re: /\bBearer\s+([A-Za-z0-9._~+/=-]{20,})\b/g,
+    group: 1,
+    accept: (m) => !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(m),
+  },
 ];
 
 export function findSecrets(text: string): SecretFinding[] {

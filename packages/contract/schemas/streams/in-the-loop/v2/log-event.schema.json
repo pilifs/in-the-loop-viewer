@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "log-event.schema.json",
+  "title": "log-event",
+  "description": "One event of an agent leg's live stream, redacted, with opaque streamId and null arg.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "streamId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "session": {
+      "type": "string"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "input",
+        "reply",
+        "tool",
+        "error",
+        "compaction"
+      ]
+    },
+    "who": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "tool": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "arg": {
+      "type": "null"
+    },
+    "step": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "headless": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "streamId",
+    "session",
+    "seq",
+    "at",
+    "kind",
+    "who",
+    "text",
+    "tool",
+    "arg",
+    "step",
+    "headless"
+  ]
+}

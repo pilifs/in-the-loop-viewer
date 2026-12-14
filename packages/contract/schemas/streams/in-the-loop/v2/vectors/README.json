@@ -1,0 +1,9 @@
+{
+  "schema": "in-the-loop@2",
+  "bundleSha256": "de4fa49767aadfd7c97570052edbafcbfa2a2366c86f3248b1c8264708478e26",
+  "interopRecordLine": {
+    "file": "commit-day-interop.ndjson",
+    "bytes": 222,
+    "sha256": "5506dd795ff5d592b0c5eb0236399be8a8f3fae476a95fd2fc43c72b87640874"
+  }
+}

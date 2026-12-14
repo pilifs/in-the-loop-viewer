@@ -1,12 +1,19 @@
 ---
 /** Recent jobs: kind · subject · status and time. Also the fragment /f/jobs/<hash>. */
-import { hhmm } from '../../lib/format.ts';
+import { dayMonth, hhmm } from '../../lib/format.ts';
 import type { JobsModel } from '../../lib/live.ts';
-interface Props { jobs: JobsModel['jobs'] }
-const { jobs } = Astro.props;
+interface Props { jobs: JobsModel['jobs']; source?: JobsModel['source']; asOf?: string | null }
+const { jobs, source, asOf } = Astro.props;
 ---
+{source && asOf && (
+  <p class="small muted jobs-source">
+    {source === 'live'
+      ? <>Live telemetry · as of <time datetime={asOf}>{hhmm(asOf)}</time> UTC</>
+      : <>Last known from snapshot · {dayMonth(asOf)}, <time datetime={asOf}>{hhmm(asOf)}</time> UTC</>}
+  </p>
+)}
 {jobs.length === 0 ? (
-  <p class="note">No jobs in the last 24 hours.</p>
+  <p class="note">No jobs recorded in this window.</p>
 ) : (
   <ul class="rows jobs">
     {jobs.map((j) => (

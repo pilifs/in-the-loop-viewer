@@ -7,9 +7,10 @@
  * sessions/<id>.
  */
 
-import type { Day, Iso, StepState } from './records.ts';
+import type { ArchiveState, Day, Iso, StepState } from './records.ts';
 import type { BrowseDoc, HomeDoc } from './browse.ts';
 import type { ViewerDocV1 } from './viewer.ts';
+import type { CoverageMap } from './wire.ts';
 
 export const VIEWS_VERSION = 1 as const;
 export const PERIODS = ['day', 'week', 'month', 'all'] as const;
@@ -41,6 +42,8 @@ export interface MetaDoc extends Doc {
   placeholders: string[];
   /** Copy slots still marked draft (a release compile fails while any remains). */
   drafts: string[];
+  /** Per-record-type inventory coverage (v2), so unavailable domains stay visibly unknown. */
+  coverage?: CoverageMap;
 }
 
 export interface CopyDoc extends Doc {
@@ -304,13 +307,25 @@ export interface SessionDoc extends Doc {
   tokensOut: number;
   peakContextTokens: number | null;
   work: Array<{ run: string; step: string; started: Iso }>;
+  /** Verified trace availability; resolved on demand via /live/trace/<id> rather than embedded. */
+  archiveState?: ArchiveState;
   logUrl: string | null;
 }
 
 /** recent: the newest sessions and jobs, for idle states and the jobs list. */
 export interface RecentDoc extends Doc {
   sessions: Array<{ id: string; run: string | null; step: string | null; label: string; ended: Iso | null }>;
-  jobs: Array<{ id: string; kind: string; subject: string; status: string; at: Iso | null }>;
+  jobs: Array<{
+    id: string;
+    kind: string;
+    subject: string;
+    status: string;
+    at: Iso | null;
+    executionStatus?: string | null;
+    fulfillmentStatus?: string | null;
+    conclusion?: string | null;
+    derived?: boolean;
+  }>;
 }
 
 /** og: the link-preview card for each page, by key (home, live, proofs, issues, factory, issues/<id>). */
@@ -348,6 +363,8 @@ export interface SnapshotDoc {
   v: 1;
   id: string;
   tenant: string;
+  epoch?: string;
+  generation?: number;
   createdFrom: { seq: number; sha: string | null; at: Iso };
   adapter: { name: string; version: string };
   compiler: { version: string };
@@ -357,6 +374,8 @@ export interface SnapshotDoc {
 export interface Pointer {
   v: 1;
   tenant: string;
+  epoch?: string;
+  generation?: number;
   snapshot: string;
   seq: number;
   at: Iso;

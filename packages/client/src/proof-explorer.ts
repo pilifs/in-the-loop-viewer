@@ -450,6 +450,19 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     return Boolean(this.dialog?.open);
   }
 
+  isReadingProof(): boolean {
+    if (!this.dialog?.open || !this.activeRoute) return false;
+    return this.activeRoute.kind === 'change' || this.activeRoute.kind === 'issue';
+  }
+
+  refreshWithIndex(idx: ViewerIndex): void {
+    if (!this.dialog?.open || !this.activeRoute || !this.activeState) return;
+    const captured = this.captureState();
+    const merged: ViewerEntryState = { ...this.activeState, ...captured, v: 1 };
+    const showBack = Boolean(this.dialog.querySelector('.ed-back'));
+    this.renderEntry(idx, this.activeRoute, merged, { showBack, isTraverse: true, navId: 0 });
+  }
+
   closeSilent(): void {
     if (this.dialog?.open) this.dialog.close();
     this.activeRoute = null;

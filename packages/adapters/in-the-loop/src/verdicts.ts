@@ -19,9 +19,11 @@ const MATCHED = new Set(['matched', 'matched on every replayed input', 'observed
 const ESTABLISHED = new Set(['established']);
 
 export function claimOutcome(claim: RawClaim): Outcome {
-  const side: RawClaimSide | undefined = claim.sides.fix ?? claim.sides.parent;
-  const conclusion = (side?.conclusion ?? '').trim();
-  const kind = (side?.kind ?? '').trim();
+  // Never promote a parent-only observation to evidence for the fix.
+  const side: RawClaimSide | undefined = claim.sides.fix;
+  if (!side) return 'open';
+  const conclusion = (side.conclusion ?? '').trim();
+  const kind = (side.kind ?? '').trim();
   if (REFUTED.has(conclusion) || kind === 'qualified counterexample') return 'refuted';
   const defect = (claim.role ?? '').toLowerCase() === 'remaining defect';
   if (defect && MATCHED.has(conclusion)) return 'refuted';
@@ -47,11 +49,12 @@ export function changeClaims(change: RawChange): DerivedClaim[] {
   if (change.reviews.length) {
     const byId = new Map<string, DerivedClaim>();
     for (const review of change.reviews) {
-      // reviews are oldest first, so later ones overwrite
+      // reviews are oldest first, so a second assessment overwrites earlier verdicts for the same claim id
+      // without inflating totals even if it evaluated a newer revision pair.
       const hasRev = !!(review.revisions.parent || review.revisions.fix);
       const revisions = hasRev ? { parent: review.revisions.parent, fix: review.revisions.fix } : undefined;
       for (const c of review.claims) {
-        const key = `${c.id}|${review.revisions.parent ?? ''}-${review.revisions.fix ?? ''}`;
+        const key = c.id;
         byId.set(key, { id: c.id, role: c.role, statement: c.statement, outcome: claimOutcome(c), ...(revisions ? { revisions } : {}) });
       }
     }

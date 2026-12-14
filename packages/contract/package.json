@@ -12,6 +12,7 @@
     "./viewer": "./src/viewer.ts",
     "./canonical": "./src/canonical.ts",
     "./format": "./src/format.ts",
+    "./wire": "./src/wire.ts",
     "./schemas/*": "./schemas/*"
   },
   "dependencies": {

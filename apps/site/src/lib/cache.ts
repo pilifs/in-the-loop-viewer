@@ -12,10 +12,10 @@ export interface CachePolicy {
 }
 
 export const POLICIES = {
-  page: { maxAge: 60, swr: 300 },
-  live: { maxAge: 5, swr: 30 },
-  queue: { maxAge: 15, swr: 60 },
-  about: { maxAge: 86_400, swr: 86_400 },
+  page: { maxAge: 5, swr: 15 },
+  live: { maxAge: 2, swr: 10 },
+  queue: { maxAge: 5, swr: 15 },
+  about: { maxAge: 60, swr: 300 },
   state: { maxAge: 2, swr: 0 },
   immutable: { maxAge: 31_536_000, swr: 0, immutable: true },
   none: { maxAge: 0, swr: 0 },

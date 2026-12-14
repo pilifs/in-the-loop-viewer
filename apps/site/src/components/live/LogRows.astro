@@ -1,39 +1,64 @@
 ---
 /**
  * Log events as rows. Runs of four or more tool calls fold into a <details> ("··· 12 tool calls ·
- * show"), so the conversation stays readable without JavaScript. Shared by the Live page and the
- * immutable range endpoint /live/log/<session>/<from>-<to>.
+ * show"), so the conversation stays readable without JavaScript. Shared by the no-store range
+ * endpoint /live/log/<stream>/<from>-<to>. Every row carries data-seq and data-at so the client
+ * verifies returned positions, detects gaps, and rejects delayed text from before a resume cutoff.
  */
 import type { LogEventRecord } from '@loop/contract';
 import { hhmm } from '../../lib/format.ts';
 interface Props { events: LogEventRecord[] }
 const { events } = Astro.props;
-type Group = { tools: LogEventRecord[] } | { e: LogEventRecord };
+type Group =
+  | { gap: { from: number; to: number; count: number } }
+  | { tools: LogEventRecord[] }
+  | { e: LogEventRecord };
 const groups: Group[] = [];
+let prevSeq = 0;
 for (const e of events) {
+  if (prevSeq > 0 && e.seq > prevSeq + 1) {
+    groups.push({ gap: { from: prevSeq + 1, to: e.seq - 1, count: e.seq - prevSeq - 1 } });
+  }
+  prevSeq = e.seq;
   const last = groups[groups.length - 1];
   if (e.kind === 'tool') {
     if (last && 'tools' in last) last.tools.push(e);
     else groups.push({ tools: [e] });
   } else groups.push({ e });
 }
-const label = (e: LogEventRecord) => (e.kind === 'input' ? (e.who === 'user' ? 'INPUT · PERSON' : 'INPUT') : e.kind === 'reply' ? 'REPLY' : e.kind === 'error' ? 'ERROR' : e.kind === 'compaction' ? 'CONTEXT COMPACTED' : e.kind.toUpperCase());
+const label = (e: LogEventRecord) =>
+  e.kind === 'input'
+    ? e.who === 'user'
+      ? 'INPUT · PERSON'
+      : 'INPUT'
+    : e.kind === 'reply'
+      ? 'REPLY'
+      : e.kind === 'error'
+        ? 'ERROR'
+        : e.kind === 'compaction'
+          ? 'CONTEXT COMPACTED'
+          : e.kind.toUpperCase();
 ---
 {groups.map((g) =>
-  'tools' in g ? (
+  'gap' in g ? (
+    <div class="lg-gap" role="note" data-gap-from={g.gap.from} data-gap-to={g.gap.to}>
+      <span></span>
+      <span>··· {g.gap.count} {g.gap.count === 1 ? 'event' : 'events'} unavailable (activity gap)</span>
+    </div>
+  ) : 'tools' in g ? (
     g.tools.length >= 4 ? (
-      <details class="lg-fold" data-seq={g.tools[0]!.seq} data-last={g.tools.at(-1)!.seq}>
+      <details class="lg-fold" data-seq={g.tools[0]!.seq} data-last={g.tools.at(-1)!.seq} data-at={g.tools.at(-1)!.at}>
         <summary><span></span><span>··· {g.tools.length} tool calls · <u>show</u></span></summary>
-        {g.tools.map((e) => <div class="lg-tool" id={`e${e.seq}`} data-seq={e.seq}><time datetime={e.at}>{hhmm(e.at)}</time><span class="tn">TOOL · {e.tool}</span><span class="ta">{e.arg}</span></div>)}
+        {g.tools.map((e) => <div class="lg-tool" id={`e${e.seq}`} data-seq={e.seq} data-at={e.at}><time datetime={e.at}>{hhmm(e.at)}</time><span class="tn">TOOL · {e.tool}</span><span class="ta">{e.arg ?? ''}</span></div>)}
       </details>
     ) : (
-      g.tools.map((e) => <div class="lg-tool" id={`e${e.seq}`} data-seq={e.seq}><time datetime={e.at}>{hhmm(e.at)}</time><span class="tn">TOOL · {e.tool}</span><span class="ta">{e.arg}</span></div>)
+      g.tools.map((e) => <div class="lg-tool" id={`e${e.seq}`} data-seq={e.seq} data-at={e.at}><time datetime={e.at}>{hhmm(e.at)}</time><span class="tn">TOOL · {e.tool}</span><span class="ta">{e.arg ?? ''}</span></div>)
     )
   ) : (
-    <div class:list={['lg-msg', g.e.kind]} id={`e${g.e.seq}`} data-seq={g.e.seq} data-io={g.e.kind === 'input' || g.e.kind === 'reply' ? '' : undefined}>
+    <div class:list={['lg-msg', g.e.kind]} id={`e${g.e.seq}`} data-seq={g.e.seq} data-at={g.e.at} data-io={g.e.kind === 'input' || g.e.kind === 'reply' ? '' : undefined}>
       <time datetime={g.e.at}>{hhmm(g.e.at)}</time>
       <span class="lb">{label(g.e)}</span>
-      <span class="tx">{g.e.text || (g.e.tool ? `${g.e.tool} ${g.e.arg ?? ''}` : '')}</span>
+      <span class="tx">{g.e.text || (g.e.tool ? `${g.e.tool}${g.e.arg ? ` ${g.e.arg}` : ''}` : '')}</span>
     </div>
   ),
 )}

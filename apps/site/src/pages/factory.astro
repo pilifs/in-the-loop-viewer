@@ -102,7 +102,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:factory'];
       </ul>
       <h3 class="small jobs-h" id="jobs">Recent jobs</h3>
       <live-fragment section="jobs" hash="">
-        <JobsList jobs={recent.jobs.slice(0, 5)} />
+        <JobsList jobs={recent.jobs.slice(0, 5)} source="snapshot" asOf={c.meta.asOf} />
       </live-fragment>
     </section>
   </div>

@@ -25,5 +25,5 @@ const briefs: Record<string, boolean> = {};
 if (m.queueHead.active && `briefs/${m.queueHead.active.id}` in m.snapshot.documents) briefs[m.queueHead.active.id] = true;
 ---
 {section === 'now' && ctx && <NowSection now={m.now} {...ctx} />}
-{section === 'jobs' && <JobsList jobs={m.jobs.jobs} />}
+{section === 'jobs' && <JobsList jobs={m.jobs.jobs} source={m.jobs.source} asOf={m.jobs.asOf} />}
 {section === 'queue-head' && <QueueHead model={m.queueHead} briefs={briefs} />}

@@ -11,3 +11,4 @@ export * from './format.ts';
 export * from './viewer.ts';
 export * from './live.ts';
 export * from './devonly.ts';
+export * from './wire.ts';

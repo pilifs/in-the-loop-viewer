@@ -1,14 +1,15 @@
 /**
- * Unified single-fetch data store for the pinned snapshot's public projection.
+ * Unified single-fetch data store for the active snapshot's public projection.
  *  - Prefers ViewerDocV1 (/viewer/v1/<hash>.json) so one single fetch powers every SPA screen,
  *    drawer, tooltip, and local filter count without ever fetching both viewer and browse.
  *  - Falls back cleanly to legacy BrowseDoc (/browse/<hash>.json) on older snapshots that predate
  *    ViewerDocV1.
- *  - Keyed by tenant + snapshot + document hash; retries after transient failure, rearms missed
- *    background warmups when a hidden tab becomes visible, and respects saveData / 2g.
+ *  - Keyed by tenant + epoch + generation + snapshot + document hash; supports background
+ *    prefetching of a newer immutable version and atomic swap without breaking active views.
  */
 import type { BrowseChange, BrowseDoc, BrowseProofsRollup, BrowseSummary, Period } from '@loop/contract/browse';
 import { buildViewerIndex, isViewerDocV1, type ViewerDocV1, type ViewerIndex } from '@loop/contract/viewer';
+import type { SnapshotVersion } from './store.ts';
 
 export interface BrowseIndex {
   doc: BrowseDoc;
@@ -23,6 +24,8 @@ interface StoreSingleton {
   inflight: Promise<ViewerIndex | BrowseIndex | null> | null;
   failed: boolean;
   visibilityArmed: boolean;
+  /** Snapshot-keyed cache of recently fetched immutable ViewerIndexes (max 4). */
+  byHash: Map<string, ViewerIndex>;
 }
 
 const KEY = Symbol.for('loop.viewerStore');
@@ -34,6 +37,7 @@ const state: StoreSingleton = (g[KEY] ??= {
   inflight: null,
   failed: false,
   visibilityArmed: false,
+  byHash: new Map(),
 });
 
 interface NetworkInformationLike {
@@ -59,7 +63,7 @@ export function browseUrl(): string | null {
 
 function currentCacheKey(): string {
   const d = document.documentElement.dataset;
-  return `${d.tenant || ''}:${d.snapshot || ''}:${d.viewerHash || d.viewerUrl || d.browseUrl || ''}`;
+  return `${d.tenant || ''}:${d.epoch || ''}:${d.generation || '1'}:${d.snapshot || ''}:${d.viewerHash || d.viewerUrl || d.browseUrl || ''}`;
 }
 
 function syncCacheKey() {
@@ -162,6 +166,69 @@ function viewerToBrowseIndex(v: ViewerIndex): BrowseIndex {
   return { doc, byKey: v.byKey, searchHay: v.searchHay };
 }
 
+function memoViewer(tenant: string, hash: string, idx: ViewerIndex): void {
+  const k = `${tenant}:${hash}`;
+  state.byHash.delete(k);
+  state.byHash.set(k, idx);
+  if (state.byHash.size > 4) state.byHash.delete(state.byHash.keys().next().value!);
+}
+
+/**
+ * Fetch an immutable ViewerDocV1 for a specific candidate snapshot without mutating the active
+ * store. Returns null on network/schema error or abort so the caller preserves the last good state.
+ */
+export async function fetchViewerForVersion(
+  tenant: string,
+  viewerHash: string,
+  signal?: AbortSignal,
+): Promise<ViewerIndex | null> {
+  if (!/^[0-9a-f]{64}$/.test(viewerHash)) return null;
+  const memoKey = `${tenant}:${viewerHash}`;
+  const cached = state.byHash.get(memoKey);
+  if (cached) return cached;
+  try {
+    const res = await fetch(`/viewer/v1/${viewerHash}.json`, {
+      signal,
+      headers: { accept: 'application/json' },
+    });
+    if (!res.ok || signal?.aborted) return null;
+    const parsed = await res.json();
+    if (signal?.aborted) return null;
+    if (!isViewerDocV1(parsed, tenant || undefined)) return null;
+    const idx = buildViewerIndex(parsed as ViewerDocV1);
+    memoViewer(tenant, viewerHash, idx);
+    return idx;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Atomically switch the document dataset and in-memory viewer/browse stores to a prefetched version.
+ * Everything updates together so no screen or tooltip ever mixes old and new snapshot data.
+ */
+export function adoptViewerVersion(version: SnapshotVersion, nextIndex: ViewerIndex): void {
+  const d = document.documentElement.dataset;
+  d.snapshot = version.snapshot;
+  d.generation = String(version.generation);
+  if (version.epoch) d.epoch = version.epoch;
+  else delete d.epoch;
+  if (version.snapshotAt) d.snapshotAt = version.snapshotAt;
+  if (version.viewerHash) {
+    d.viewerHash = version.viewerHash;
+    d.viewerUrl = `/viewer/v1/${version.viewerHash}.json`;
+    memoViewer(d.tenant || '', version.viewerHash, nextIndex);
+  }
+  if (version.browseHash) {
+    d.browseUrl = `/browse/${version.browseHash}.json`;
+  }
+  state.cacheKey = currentCacheKey();
+  state.viewer = nextIndex;
+  state.browse = viewerToBrowseIndex(nextIndex);
+  state.inflight = null;
+  state.failed = false;
+}
+
 /**
  * Start or join the single projection fetch for this document.
  * Prefers ViewerDocV1 when available; falls back to legacy BrowseDoc on older snapshots.
@@ -176,7 +243,13 @@ export function warmViewer(deliberate = false): Promise<ViewerIndex | null> {
   const bUrl = vUrl ? null : browseUrl();
   const targetUrl = vUrl ?? bUrl;
   const tenant = document.documentElement.dataset.tenant || '';
+  const vHash = document.documentElement.dataset.viewerHash || '';
   if (!targetUrl) return Promise.resolve(null);
+  if (vHash && state.byHash.has(`${tenant}:${vHash}`)) {
+    state.viewer = state.byHash.get(`${tenant}:${vHash}`)!;
+    state.browse = viewerToBrowseIndex(state.viewer);
+    return Promise.resolve(state.viewer);
+  }
   if (!deliberate && (document.hidden || isConstrainedNetwork())) return Promise.resolve(null);
 
   state.failed = false;
@@ -194,6 +267,7 @@ export function warmViewer(deliberate = false): Promise<ViewerIndex | null> {
         if (!isViewerDocV1(parsed, tenant || undefined)) throw new Error('Viewer schema mismatch');
         state.viewer = buildViewerIndex(parsed as ViewerDocV1);
         state.browse = viewerToBrowseIndex(state.viewer);
+        if (vHash) memoViewer(tenant, vHash, state.viewer);
         return state.viewer;
       }
       const b = parsed as Partial<BrowseDoc>;

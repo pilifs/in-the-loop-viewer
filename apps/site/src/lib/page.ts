@@ -4,12 +4,14 @@
  */
 import { env } from 'cloudflare:workers';
 import type { CopyDoc, Freshness, MetaDoc, OgDoc, SnapshotDoc } from '@loop/contract';
-import { doc, maybeDoc, snapshot } from './store.ts';
+import { doc, maybeDoc, pointer, snapshot } from './store.ts';
 import { liveModels, type LiveModels } from './live.ts';
 import type { TimingSpan } from '../env.d.ts';
 
 export interface Chrome {
   tenant: string;
+  epoch: string | null;
+  generation: number;
   snap: SnapshotDoc;
   meta: MetaDoc;
   copy: CopyDoc['blocks'];
@@ -71,16 +73,20 @@ export async function chromeFromSnapshot(
   tenant: string,
   snap: SnapshotDoc,
   timings?: TimingSpan[],
+  ptr?: { epoch?: string | null; generation?: number },
 ): Promise<Chrome> {
-  const [meta, copy, og] = await measure(timings, 'chrome', () =>
+  const [meta, copy, og, resolvedPtr] = await measure(timings, 'chrome', () =>
     Promise.all([
       doc(tenant, 'meta', 'meta', snap),
       doc(tenant, 'copy', 'copy', snap),
       maybeDoc(tenant, 'og', 'og', snap),
+      ptr ? Promise.resolve(ptr) : pointer(tenant).catch(() => null),
     ]),
   );
   return {
     tenant,
+    epoch: resolvedPtr?.epoch ?? snap.epoch ?? null,
+    generation: resolvedPtr?.generation ?? snap.generation ?? 1,
     snap,
     meta,
     copy: copy.blocks,
@@ -99,15 +105,17 @@ export async function chromeFromSnapshot(
 
 /** Snapshot-only page chrome: zero live RPC on the critical path. */
 export async function chrome(tenant: string, timings?: TimingSpan[]): Promise<Chrome> {
-  const snap = await measure(timings, 'snap', () => snapshot(tenant));
-  return chromeFromSnapshot(tenant, snap, timings);
+  const ptr = await measure(timings, 'ptr', () => pointer(tenant));
+  const snap = await measure(timings, 'snap', () => snapshot(tenant, ptr.snapshot));
+  return chromeFromSnapshot(tenant, snap, timings, ptr);
 }
 
 /** Full live chrome for routes that need live Durable Object state on SSR (/live, /queue). */
 export async function liveChrome(tenant: string, timings?: TimingSpan[]): Promise<Chrome & { live: LiveModels }> {
-  const snap = await measure(timings, 'snap', () => snapshot(tenant));
+  const ptr = await measure(timings, 'ptr', () => pointer(tenant));
+  const snap = await measure(timings, 'snap', () => snapshot(tenant, ptr.snapshot));
   const [base, live] = await Promise.all([
-    chromeFromSnapshot(tenant, snap, timings),
+    chromeFromSnapshot(tenant, snap, timings, ptr),
     measure(timings, 'live', () => liveModels(tenant)),
   ]);
   return {

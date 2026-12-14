@@ -3,7 +3,16 @@ import type { FactoryRecords } from './records.ts';
 
 export interface ProjectionParams {
   tenant: string;
+  /** Optional 32-hex stream epoch (undefined/null for legacy v1 fixture). */
+  epoch?: string | null;
+  /** Target complete sequence boundary. */
   upTo: number;
+  /** Monotonic publication generation for equal-sequence compiler reruns. */
+  generation?: number;
+  /** Unique workflow run identifier so FactoryRecords can reject superseded callbacks. */
+  runId?: string;
+  /** Schema version used to produce the raw stream (e.g. "in-the-loop@2" or "in-the-loop@1"). */
+  schema?: string;
 }
 
 export interface Env {
@@ -16,10 +25,27 @@ export interface Env {
   INGEST_KEYS: string;
   ADMIN_TOKEN: string;
   ENVIRONMENT: string;
+  /** Configured destination slug for v2 receipts (defaults to ENVIRONMENT or "local"). */
+  DESTINATION?: string;
+  /** Allowed epochs: JSON map {"in-the-loop":["<32hex>"]} or comma-separated 32-hex list. */
+  ALLOWED_EPOCHS?: string;
+  /** Live log retention duration in milliseconds (defaults to 24 hours). */
+  LIVE_RETENTION_MS?: string;
   STRICT_COPY: string;
   /** "strip" (production): drop dev-only raw fields at ingest. Anything else keeps them. */
   DEV_FIELDS: string;
 }
 
-export const recordsStub = (env: Env, tenant: string) => env.FACTORY_RECORDS.get(env.FACTORY_RECORDS.idFromName(tenant));
-export const liveStub = (env: Env, tenant: string) => env.FACTORY_LIVE.get(env.FACTORY_LIVE.idFromName(tenant));
+export function destinationOf(env: Pick<Env, 'DESTINATION' | 'ENVIRONMENT'>): string {
+  return (env.DESTINATION || env.ENVIRONMENT || 'local').toLowerCase();
+}
+
+export function doName(tenant: string, epoch?: string | null): string {
+  return epoch ? `${tenant}:e:${epoch}` : tenant;
+}
+
+export const recordsStub = (env: Env, tenant: string, epoch?: string | null) =>
+  env.FACTORY_RECORDS.get(env.FACTORY_RECORDS.idFromName(doName(tenant, epoch)));
+
+export const liveStub = (env: Env, tenant: string, epoch?: string | null) =>
+  env.FACTORY_LIVE.get(env.FACTORY_LIVE.idFromName(doName(tenant, epoch)));

@@ -1,17 +1,40 @@
 /**
- * <agent-log session="…" last="N" first="M" min="K"> around a server- or client-rendered log.
+ * <agent-log stream="…" session="…" last="N" first="M" min="K" target="T" dropped="D" resume-cutoff="ISO">
  *
- *  - Appends new events when the state document says the session moved on, from the closed range
- *    /live/log/<session>/<from>-<to> (immutable).
- *  - Aborts obsolete range fetches on disconnect or route change; guards late arrivals by session.
- *  - Follows the end while the reader is at the bottom; scrolling up pauses following without
- *    resetting an active reader's scroll position.
- *  - "Load earlier events" prepends older ranges, keeping reading position.
- *  - ↑ ↓ step through inputs and replies; All / Input-Reply updates locally without a reload.
+ * Hardened read-only live terminal stream viewer:
+ *  - Fetches uncached (no-store) ranges from /live/log/<stream>/<from>-<to>.
+ *  - Aborts obsolete range fetches on stream switch, pause, disconnect, or newer request.
+ *  - Verifies returned headers and actual row sequence positions; NEVER advances `last` past an
+ *    empty response.
+ *  - Enforces log pause immediately (clears visible rows, aborts in-flight fetches, keeps status
+ *    live) and rejects delayed text from before the active resume cutoff.
+ *  - Shows activity gap notices when sequence jumps or dropped counts are reported.
+ *  - Bounds DOM history and preserves exact reading scroll position when Follow is off.
  */
+import { escHtml, hhmm, int } from '@loop/contract/format';
+import type { LiveStateDoc, LiveStreamSummary } from '@loop/contract/live';
 import { store } from './store.ts';
 
-const MAX_RANGE = 500;
+const MAX_RANGE = 250;
+const INITIAL_WINDOW = 80;
+const MAX_DOM_ROWS_FOLLOW = 500;
+const MAX_DOM_ROWS_PAUSED = 1200;
+
+interface ParsedRange {
+  paused: boolean;
+  resumeCutoff: string | null;
+  serverFirst: number;
+  serverLast: number;
+  dropped: number;
+  html: string;
+}
+
+function rowBounds(el: Element): { first: number; last: number } | null {
+  const s = Number(el.getAttribute('data-seq') || '0');
+  if (!s) return null;
+  const l = Number(el.getAttribute('data-last') || String(s)) || s;
+  return { first: s, last: l };
+}
 
 class AgentLog extends HTMLElement {
   private off: (() => void) | null = null;
@@ -19,7 +42,14 @@ class AgentLog extends HTMLElement {
   private follow = true;
   private cursor = -1;
   private abort: AbortController | null = null;
+  private fetchGen = 0;
+  private pendingTarget = 0;
+  private resumeCutoff: string | null = null;
+  private paused = false;
 
+  private get streamKey(): string {
+    return this.getAttribute('stream') || this.getAttribute('session') || '';
+  }
   private get scroller() {
     return this.querySelector<HTMLElement>('.log-scroll');
   }
@@ -31,25 +61,205 @@ class AgentLog extends HTMLElement {
   }
 
   connectedCallback() {
-    const session = this.getAttribute('session');
+    this.resumeCutoff = this.getAttribute('resume-cutoff') || null;
+    this.paused = this.hasAttribute('paused') && this.getAttribute('paused') !== '0';
     this.toBottom();
     this.addEventListener('click', this.onClick);
     this.scroller?.addEventListener('scroll', this.onScroll, { passive: true });
-    if (!session) return;
-    this.off = store.subscribe((s) => {
-      if (!this.isConnected || this.getAttribute('session') !== session || navigator.onLine === false) return;
-      const last = s.sessions[session];
-      if (last && last > this.num('last')) void this.appendRange(session, last);
-    });
+    window.addEventListener('online', this.onOnline);
+    window.addEventListener('offline', this.onOffline);
+
+    const dropped = this.num('dropped');
+    if (dropped > 0 && !this.paused) this.updateGapBanner(dropped);
+
+    const key = this.streamKey;
+    if (!key) return;
+
+    this.off = store.subscribe((s) => this.onState(s));
+
+    // Kick off initial tail fetch immediately if SSR shell already knows events exist.
+    const target = this.num('target');
+    if (!this.paused && navigator.onLine !== false && target > 0 && this.num('last') === 0) {
+      void this.loadInitialOrAppend(key, this.num('min') || 1, target);
+    }
   }
 
   disconnectedCallback() {
     this.off?.();
     this.off = null;
-    this.abort?.abort();
-    this.abort = null;
+    this.cancelInflight();
     this.removeEventListener('click', this.onClick);
     this.scroller?.removeEventListener('scroll', this.onScroll);
+    window.removeEventListener('online', this.onOnline);
+    window.removeEventListener('offline', this.onOffline);
+  }
+
+  private cancelInflight() {
+    this.fetchGen += 1;
+    this.abort?.abort();
+    this.abort = null;
+    this.loading = false;
+    this.pendingTarget = 0;
+  }
+
+  private onOnline = () => {
+    const s = store.state;
+    if (s) this.onState(s);
+  };
+
+  private onOffline = () => {
+    this.cancelInflight();
+    this.updateTail(false, null, true);
+  };
+
+  private resolveStream(s: LiveStateDoc, key: string): LiveStreamSummary | null {
+    if (s.streams?.[key]) return s.streams[key]!;
+    if (s.streams) {
+      for (const info of Object.values(s.streams)) {
+        if (info.streamId === key || info.streamId.startsWith(key) || info.session === key) return info;
+      }
+    }
+    const seq = s.sessions[key];
+    if (typeof seq === 'number') {
+      return {
+        streamId: key,
+        session: this.getAttribute('session') || key,
+        entry: s.now.run,
+        phase: s.now.step,
+        firstSeq: this.num('min') || 1,
+        lastSeq: seq,
+        lastAt: s.asOf,
+        since: null,
+        endedAt: null,
+        dropped: 0,
+        running: !s.now.idle,
+        headless: false,
+        model: null,
+        effort: null,
+        client: null,
+      };
+    }
+    return null;
+  }
+
+  private onState(s: LiveStateDoc) {
+    if (!this.isConnected) return;
+    const key = this.streamKey;
+    if (!key) return;
+
+    const info = this.resolveStream(s, key);
+    this.updateTail(Boolean(info?.running), info?.lastAt ?? s.asOf, navigator.onLine === false);
+
+    // Enforce resume cutoff before processing any rows.
+    const nextCutoff = s.resumeCutoff ?? null;
+    if (nextCutoff && (!this.resumeCutoff || nextCutoff > this.resumeCutoff)) {
+      this.resumeCutoff = nextCutoff;
+      this.setAttribute('resume-cutoff', nextCutoff);
+      this.prunePreCutoffRows(nextCutoff);
+    }
+
+    // Pause enforcement: immediately abort fetches, clear visible rows, keep safe status running.
+    if (s.logsPaused) {
+      this.enterPausedState();
+      return;
+    }
+
+    if (this.paused) {
+      this.paused = false;
+      this.removeAttribute('paused');
+      this.scroller?.querySelector('[data-log-note]')?.remove();
+    }
+
+    if (!info) return;
+    if (info.firstSeq > 0) this.setAttribute('min', String(info.firstSeq));
+    if (info.dropped > 0) {
+      this.setAttribute('dropped', String(info.dropped));
+      this.updateGapBanner(info.dropped);
+    }
+
+    if (navigator.onLine === false) return;
+    const target = info.lastSeq;
+    if (target > 0 && target > this.num('last')) {
+      void this.loadInitialOrAppend(key, info.firstSeq || 1, target);
+    }
+  }
+
+  private enterPausedState() {
+    this.paused = true;
+    this.setAttribute('paused', '1');
+    this.cancelInflight();
+    this.rows?.remove();
+    this.scroller?.querySelector('[data-earlier]')?.remove();
+    this.scroller?.querySelector('[data-gap-banner]')?.remove();
+    this.setAttribute('last', '0');
+    this.setAttribute('first', '0');
+    this.cursor = -1;
+    const navCount = this.querySelector('.nav-count');
+    if (navCount) navCount.textContent = '';
+
+    let note = this.scroller?.querySelector<HTMLElement>('[data-log-note]');
+    if (!note && this.scroller) {
+      note = document.createElement('p');
+      note.className = 'note pad';
+      note.setAttribute('data-log-note', '');
+      this.scroller.prepend(note);
+    }
+    if (note) note.textContent = 'Publishing of agent logs is paused. Status still updates.';
+  }
+
+  private prunePreCutoffRows(cutoff: string) {
+    const rows = this.rows;
+    if (!rows) return;
+    for (const child of [...rows.children]) {
+      const at = child.getAttribute('data-at');
+      if (at && at < cutoff) {
+        child.remove();
+        continue;
+      }
+      if (child.classList.contains('lg-fold')) {
+        for (const inner of [...child.querySelectorAll('.lg-tool')]) {
+          const innerAt = inner.getAttribute('data-at');
+          if (innerAt && innerAt < cutoff) inner.remove();
+        }
+        if (!child.querySelector('.lg-tool')) child.remove();
+      }
+    }
+    const remaining = [...rows.children].map(rowBounds).filter((x): x is { first: number; last: number } => Boolean(x));
+    if (remaining.length === 0) {
+      rows.remove();
+      this.setAttribute('first', '0');
+      this.setAttribute('last', '0');
+    } else {
+      this.setAttribute('first', String(remaining[0]!.first));
+      this.setAttribute('last', String(remaining[remaining.length - 1]!.last));
+    }
+  }
+
+  private updateTail(running: boolean, lastAt: string | null, offline: boolean) {
+    const tail = this.querySelector<HTMLElement>('[data-tail-label]');
+    if (!tail) return;
+    if (offline) {
+      tail.innerHTML = '<span class="dot"></span>OFFLINE';
+      return;
+    }
+    if (lastAt) {
+      tail.innerHTML = `<span class="dot${running ? ' on' : ''}"></span><time datetime="${escHtml(lastAt)}">${hhmm(lastAt)}</time> · ${running ? 'WORKING' : 'ENDED'}`;
+    } else {
+      tail.innerHTML = `<span class="dot${running ? ' on' : ''}"></span>${running ? 'WORKING · WAITING FOR EVENTS' : 'WAITING FOR EVENTS'}`;
+    }
+  }
+
+  private updateGapBanner(dropped: number) {
+    if (dropped <= 0 || !this.scroller) return;
+    let banner = this.scroller.querySelector<HTMLElement>('[data-gap-banner]');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.className = 'lg-gap';
+      banner.setAttribute('role', 'note');
+      banner.setAttribute('data-gap-banner', '');
+      this.scroller.prepend(banner);
+    }
+    banner.innerHTML = `<span></span><span>··· ${int(dropped)} ${dropped === 1 ? 'activity event' : 'activity events'} dropped before retained log</span>`;
   }
 
   private toBottom() {
@@ -69,66 +279,263 @@ class AgentLog extends HTMLElement {
     this.querySelector('[data-follow]')?.setAttribute('aria-pressed', String(on));
   }
 
-  private async fetchRange(session: string, from: number, to: number, signal: AbortSignal): Promise<string | null> {
+  private async fetchRange(stream: string, from: number, to: number, signal: AbortSignal): Promise<ParsedRange | null> {
     try {
-      const r = await fetch(`/live/log/${encodeURIComponent(session)}/${from}-${to}`, { signal });
-      return r.ok ? r.text() : null;
+      const r = await fetch(`/live/log/${encodeURIComponent(stream)}/${from}-${to}`, {
+        signal,
+        cache: 'no-store',
+        headers: { accept: 'text/html' },
+      });
+      if (!r.ok) return null;
+      const paused = r.headers.get('x-loop-log-paused') === '1';
+      const resumeCutoff = r.headers.get('x-loop-resume-cutoff') || null;
+      const serverFirst = Number(r.headers.get('x-loop-log-first') || '0') || 0;
+      const serverLast = Number(r.headers.get('x-loop-log-last') || '0') || 0;
+      const dropped = Number(r.headers.get('x-loop-log-dropped') || '0') || 0;
+      const html = await r.text();
+      return { paused, resumeCutoff, serverFirst, serverLast, dropped, html };
     } catch {
       return null;
     }
   }
 
-  private async appendRange(session: string, newLast: number) {
-    if (this.loading) return;
+  /**
+   * Parse fetched HTML offline, reject delayed rows older than resumeCutoff, deduplicate sequences,
+   * and extract the exact min/max sequence numbers present in the accepted elements.
+   */
+  private sanitizeRangeHtml(
+    html: string,
+    opts: { minExclusive?: number; maxExclusive?: number; cutoff: string | null },
+  ): { fragment: DocumentFragment; minSeq: number; maxSeq: number; count: number } {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    const frag = document.createDocumentFragment();
+    let minSeq = Infinity;
+    let maxSeq = 0;
+    let count = 0;
+
+    for (const node of [...tpl.content.children]) {
+      // Pass through server-generated gap markers safely.
+      if (node.classList.contains('lg-gap')) {
+        frag.appendChild(node);
+        continue;
+      }
+      if (opts.cutoff) {
+        const at = node.getAttribute('data-at');
+        if (at && at < opts.cutoff) continue;
+        if (node.classList.contains('lg-fold')) {
+          for (const inner of [...node.querySelectorAll('.lg-tool')]) {
+            const innerAt = inner.getAttribute('data-at');
+            if (innerAt && innerAt < opts.cutoff) inner.remove();
+          }
+          const remaining = [...node.querySelectorAll('.lg-tool')];
+          if (remaining.length === 0) continue;
+          const f = remaining[0]!.getAttribute('data-seq');
+          const l = remaining[remaining.length - 1]!.getAttribute('data-seq');
+          if (f) node.setAttribute('data-seq', f);
+          if (l) node.setAttribute('data-last', l);
+        }
+      }
+      const b = rowBounds(node);
+      if (!b) continue;
+      if (opts.minExclusive !== undefined && b.last <= opts.minExclusive) continue;
+      if (opts.maxExclusive !== undefined && b.first >= opts.maxExclusive) continue;
+      if (b.first < minSeq) minSeq = b.first;
+      if (b.last > maxSeq) maxSeq = b.last;
+      count += 1;
+      frag.appendChild(node);
+    }
+
+    return { fragment: frag, minSeq: minSeq === Infinity ? 0 : minSeq, maxSeq, count };
+  }
+
+  private ensureRowsContainer(): HTMLElement | null {
+    let rows = this.rows;
+    if (rows) return rows;
+    if (!this.scroller) return null;
+    this.scroller.querySelector('[data-log-note]')?.remove();
+    rows = document.createElement('div');
+    rows.className = 'lg-rows';
+    const tail = this.scroller.querySelector('.tail');
+    if (tail) this.scroller.insertBefore(rows, tail);
+    else this.scroller.appendChild(rows);
+    return rows;
+  }
+
+  private ensureEarlierButton() {
+    if (!this.scroller) return;
+    const first = this.num('first');
+    const min = this.num('min');
+    const existing = this.scroller.querySelector<HTMLButtonElement>('[data-earlier]');
+    if (first > min && min > 0) {
+      if (!existing) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'earlier';
+        btn.setAttribute('data-earlier', '');
+        btn.textContent = 'Load earlier events';
+        const rows = this.rows;
+        if (rows) this.scroller.insertBefore(btn, rows);
+        else this.scroller.prepend(btn);
+      }
+    } else if (existing) {
+      existing.remove();
+    }
+  }
+
+  private trimDomHistory() {
+    const rows = this.rows;
+    const s = this.scroller;
+    if (!rows || !s) return;
+    const limit = this.follow ? MAX_DOM_ROWS_FOLLOW : MAX_DOM_ROWS_PAUSED;
+    if (rows.children.length <= limit) return;
+    const prevHeight = s.scrollHeight;
+    const prevScroll = s.scrollTop;
+    while (rows.children.length > limit) {
+      rows.firstElementChild?.remove();
+    }
+    const firstRow = [...rows.children].map(rowBounds).find((x): x is { first: number; last: number } => Boolean(x));
+    if (firstRow) this.setAttribute('first', String(firstRow.first));
+    this.ensureEarlierButton();
+    if (!this.follow) {
+      const delta = prevHeight - s.scrollHeight;
+      s.scrollTop = Math.max(0, prevScroll - delta);
+    }
+  }
+
+  private async loadInitialOrAppend(stream: string, minSeq: number, newLast: number) {
+    if (this.paused) return;
+    if (this.loading) {
+      this.pendingTarget = Math.max(this.pendingTarget, newLast);
+      return;
+    }
     this.loading = true;
+    const gen = ++this.fetchGen;
     this.abort?.abort();
     const ac = new AbortController();
     this.abort = ac;
+
     try {
-      let from = this.num('last') + 1;
-      while (from <= newLast) {
-        if (ac.signal.aborted || !this.isConnected || this.getAttribute('session') !== session) break;
-        const to = Math.min(newLast, from + MAX_RANGE - 1);
-        const html = await this.fetchRange(session, from, to, ac.signal);
-        if (html === null || ac.signal.aborted || !this.isConnected || this.getAttribute('session') !== session) break;
-        let rows = this.rows;
-        if (!rows) {
-          this.scroller?.querySelector('.note.pad')?.remove();
-          rows = document.createElement('div');
-          rows.className = 'lg-rows';
-          this.scroller?.prepend(rows);
+      const currentLast = this.num('last');
+      let from = currentLast === 0 ? Math.max(minSeq || 1, newLast - INITIAL_WINDOW + 1) : currentLast + 1;
+      let target = newLast;
+
+      while (from <= target) {
+        if (gen !== this.fetchGen || ac.signal.aborted || !this.isConnected || this.streamKey !== stream || this.paused) break;
+        const to = Math.min(target, from + MAX_RANGE - 1);
+        const res = await this.fetchRange(stream, from, to, ac.signal);
+        if (!res || gen !== this.fetchGen || ac.signal.aborted || !this.isConnected || this.streamKey !== stream) break;
+
+        if (res.paused) {
+          this.enterPausedState();
+          break;
         }
-        rows.insertAdjacentHTML('beforeend', html);
-        this.setAttribute('last', String(to));
-        from = to + 1;
+        // Reject delayed text response generated before the active resume cutoff!
+        if (this.resumeCutoff && (!res.resumeCutoff || res.resumeCutoff < this.resumeCutoff)) {
+          break;
+        }
+        if (res.serverFirst > 0) this.setAttribute('min', String(res.serverFirst));
+        if (res.dropped > 0) {
+          this.setAttribute('dropped', String(res.dropped));
+          this.updateGapBanner(res.dropped);
+        }
+
+        const prevLast = this.num('last');
+        const parsed = this.sanitizeRangeHtml(res.html, {
+          minExclusive: prevLast > 0 ? prevLast : undefined,
+          cutoff: this.resumeCutoff,
+        });
+
+        // CRITICAL: Never advance `last` past an empty response!
+        if (parsed.count === 0) {
+          break;
+        }
+
+        const rows = this.ensureRowsContainer();
+        if (!rows) break;
+
+        // Cross-range gap detection when returned sequences jump past prevLast + 1.
+        if (prevLast > 0 && parsed.minSeq > prevLast + 1) {
+          const gap = document.createElement('div');
+          gap.className = 'lg-gap';
+          gap.setAttribute('role', 'note');
+          gap.setAttribute('data-gap-from', String(prevLast + 1));
+          gap.setAttribute('data-gap-to', String(parsed.minSeq - 1));
+          const missing = parsed.minSeq - prevLast - 1;
+          gap.innerHTML = `<span></span><span>··· ${int(missing)} ${missing === 1 ? 'event' : 'events'} unavailable (activity gap)</span>`;
+          rows.appendChild(gap);
+        }
+
+        const prevScroll = this.scroller?.scrollTop ?? 0;
+        rows.appendChild(parsed.fragment);
+
+        if (this.num('first') === 0 || parsed.minSeq < this.num('first')) {
+          this.setAttribute('first', String(parsed.minSeq));
+        }
+        this.setAttribute('last', String(parsed.maxSeq));
+        this.ensureEarlierButton();
+        this.trimDomHistory();
+
+        if (this.follow) {
+          this.toBottom();
+        } else if (this.scroller) {
+          this.scroller.scrollTop = prevScroll;
+        }
+
+        from = parsed.maxSeq + 1;
+        if (this.pendingTarget > target) {
+          target = this.pendingTarget;
+          this.pendingTarget = 0;
+        }
       }
-      if (this.follow && !ac.signal.aborted) this.toBottom();
     } finally {
-      this.loading = false;
-      if (this.abort === ac) this.abort = null;
+      if (gen === this.fetchGen) {
+        this.loading = false;
+        if (this.abort === ac) this.abort = null;
+        if (this.pendingTarget > this.num('last') && !this.paused && this.isConnected) {
+          const next = this.pendingTarget;
+          this.pendingTarget = 0;
+          void this.loadInitialOrAppend(stream, this.num('min') || 1, next);
+        }
+      }
     }
   }
 
   private async earlier(button: HTMLButtonElement) {
-    const session = this.getAttribute('session');
-    if (!session) return;
+    const stream = this.streamKey;
+    if (!stream || this.paused) return;
     const first = this.num('first');
     const min = this.num('min');
-    if (first <= min) return button.remove();
-    const from = Math.max(min, first - 200);
+    if (first <= min || first <= 1) return button.remove();
+    const from = Math.max(min || 1, first - 200);
+    const to = first - 1;
+    const gen = ++this.fetchGen;
+    this.abort?.abort();
     const ac = new AbortController();
     this.abort = ac;
     button.disabled = true;
-    const html = await this.fetchRange(session, from, first - 1, ac.signal);
+    const res = await this.fetchRange(stream, from, to, ac.signal);
     button.disabled = false;
-    if (html === null || !this.rows || ac.signal.aborted || !this.isConnected || this.getAttribute('session') !== session) return;
+    if (!res || gen !== this.fetchGen || ac.signal.aborted || !this.isConnected || this.streamKey !== stream) return;
+    if (res.paused) {
+      this.enterPausedState();
+      return;
+    }
+    if (this.resumeCutoff && (!res.resumeCutoff || res.resumeCutoff < this.resumeCutoff)) return;
+
+    const parsed = this.sanitizeRangeHtml(res.html, { maxExclusive: first, cutoff: this.resumeCutoff });
+    if (parsed.count === 0) {
+      if (from <= (res.serverFirst || min)) button.remove();
+      return;
+    }
+    const rows = this.ensureRowsContainer();
     const s = this.scroller;
-    if (!s) return;
+    if (!rows || !s) return;
     const before = s.scrollHeight;
-    this.rows.insertAdjacentHTML('afterbegin', html);
+    rows.prepend(parsed.fragment);
     s.scrollTop += s.scrollHeight - before;
-    this.setAttribute('first', String(from));
-    if (from <= min) button.remove();
+    this.setAttribute('first', String(parsed.minSeq));
+    if (parsed.minSeq <= (res.serverFirst || min)) button.remove();
   }
 
   private io(): HTMLElement[] {

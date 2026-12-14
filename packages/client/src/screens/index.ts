@@ -7,6 +7,7 @@ import '../filter-count.ts';
 import '../copy-button.ts';
 import '../live-fragment.ts';
 import '../agent-log.ts';
+import '../live-workspace.ts';
 
 import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
 import { renderHomeScreen } from './home.ts';

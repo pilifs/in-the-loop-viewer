@@ -2,15 +2,16 @@
  * The live tier, read side. FactoryLive (in the ingest Worker) holds the live view model; the site owns
  * rendering, so it derives each live section's input from the live view and the current snapshot,
  * hashes it, and serves the HTML at /f/<section>/<hash>, immutable. Pages poll /live/state.json and
- * fetch a fragment only when its hash moves.
+ * fetch a fragment only when its hash moves — or atomically adopt a newer published snapshot.
  */
 import { env } from 'cloudflare:workers';
 import {
   contentHash, freshness, LIVE_PROTOCOL_VERSION,
-  type CaseDoc, type FactoryLiveRpc, type Freshness, type LiveSection, type LiveStateDoc, type LiveView, type QueueDoc, type RecentDoc,
+  type CaseDoc, type FactoryLiveRpc, type Freshness, type LiveSection, type LiveStateDoc,
+  type LiveStreamSummary, type LiveView, type Pointer, type QueueDoc, type RecentDoc,
   type SnapshotDoc, type StepState,
 } from '@loop/contract';
-import { maybeDoc, doc, snapshot as currentSnapshot } from './store.ts';
+import { activeEpoch, doc, maybeDoc, pointer, snapshot as currentSnapshot } from './store.ts';
 
 const VIEW_TIMEOUT_MS = 1500;
 
@@ -18,23 +19,28 @@ function namespace(): DurableObjectNamespace | null {
   return ((env as unknown as { FACTORY_LIVE?: DurableObjectNamespace }).FACTORY_LIVE) ?? null;
 }
 
-export function liveStub(tenant: string): FactoryLiveRpc | null {
+export function liveStub(tenant: string, epoch?: string | null): FactoryLiveRpc | null {
   const ns = namespace();
   if (!ns) return null;
   try {
-    return ns.get(ns.idFromName(tenant)) as unknown as FactoryLiveRpc;
+    const name = epoch ? `${tenant}:e:${epoch}` : tenant;
+    return ns.get(ns.idFromName(name)) as unknown as FactoryLiveRpc;
   } catch {
     return null;
   }
 }
 
 /** The live view, or null when FactoryLive can't be reached (pages then show an unknown live status). */
-export async function liveView(tenant: string, opts: { viewer?: boolean } = {}): Promise<LiveView | null> {
-  const stub = liveStub(tenant);
+export async function liveView(
+  tenant: string,
+  opts: { viewer?: boolean; epoch?: string | null } = {},
+): Promise<LiveView | null> {
+  const epoch = opts.epoch === undefined ? await activeEpoch(tenant) : opts.epoch;
+  const stub = liveStub(tenant, epoch);
   if (!stub) return null;
   try {
     return await Promise.race([
-      stub.view(opts),
+      stub.view({ viewer: opts.viewer }),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), VIEW_TIMEOUT_MS)),
     ]);
   } catch {
@@ -45,6 +51,7 @@ export async function liveView(tenant: string, opts: { viewer?: boolean } = {}):
 // ---- section models -----------------------------------------------------------------------------------
 
 export interface RunningAgent {
+  streamId?: string;
   step: string;
   run: string;
   session: string | null;
@@ -71,6 +78,9 @@ export interface NowModel {
 
 export interface JobsModel {
   jobs: RecentDoc['jobs'];
+  /** Whether jobs come from live telemetry or the last-known snapshot; never mislabel snapshot jobs as live. */
+  source: 'live' | 'snapshot';
+  asOf: string | null;
 }
 
 export interface QueueHeadModel {
@@ -86,6 +96,8 @@ export interface LiveModels {
   jobs: JobsModel;
   queueHead: QueueHeadModel;
   snapshot: SnapshotDoc;
+  pointer: Pointer;
+  epoch: string | null;
 }
 
 /** A run's display label: the member label from its family ("Commons Pool #452"), else its title. */
@@ -96,23 +108,42 @@ function runLabel(c: CaseDoc | null, runId: string): string {
 }
 
 export async function liveModels(tenant: string, view?: LiveView | null): Promise<LiveModels> {
-  const snap = await currentSnapshot(tenant);
-  const v = view === undefined ? await liveView(tenant) : view;
+  const ptr = await pointer(tenant);
+  const [snap, epoch] = await Promise.all([
+    currentSnapshot(tenant, ptr.snapshot),
+    ptr.epoch ? Promise.resolve(ptr.epoch) : activeEpoch(tenant),
+  ]);
+  const v = view === undefined ? await liveView(tenant, { epoch }) : view;
   const state = v?.state ?? null;
   const agents: RunningAgent[] = (state?.agents ?? []).map((a) => ({ ...a }));
   const primary = agents.find((a) => !a.headless) ?? agents[0] ?? null;
   const c = primary ? await maybeDoc(tenant, 'case', `cases/${primary.run}`, snap) : null;
   const label = primary ? runLabel(c, primary.run) : null;
-  const queue = await doc(tenant, 'queue', 'queue', snap);
-  const recent = await doc(tenant, 'recent', 'recent', snap);
+  const [queue, recent] = await Promise.all([
+    doc(tenant, 'queue', 'queue', snap),
+    doc(tenant, 'recent', 'recent', snap),
+  ]);
   const parentTitle = c?.parent?.title;
+  const steps: Array<{ name: string; state: StepState }> = c?.steps
+    ? c.steps.map((s) => ({
+        name: s.name,
+        state: agents.some((a) => a.run === primary?.run && a.step === s.name) ? 'running' : s.state,
+      }))
+    : primary
+      ? [{ name: primary.step, state: 'running' }]
+      : [];
   const now: NowModel = {
     idle: agents.length === 0,
     run: primary
-      ? { id: primary.run, title: parentTitle && label ? `${shortTitle(parentTitle)} · ${label}` : (c?.title ?? primary.run), label: label ?? primary.run, brief: c?.parent?.run ?? primary.run }
+      ? {
+          id: primary.run,
+          title: parentTitle && label ? `${shortTitle(parentTitle)} · ${label}` : (c?.title ?? primary.run),
+          label: label ?? primary.run,
+          brief: c?.parent?.run ?? primary.run,
+        }
       : null,
     label: primary && label ? `${primary.step} · ${label}`.toUpperCase() : null,
-    steps: c?.steps ?? [],
+    steps,
     current: primary?.step ?? null,
     agents,
     since: primary?.since ?? null,
@@ -122,14 +153,38 @@ export async function liveModels(tenant: string, view?: LiveView | null): Promis
   };
   const running: Record<string, string> = {};
   for (const a of agents) running[a.run] = a.step;
+
+  // Report live vs last-known snapshot jobs accurately; never claim snapshot jobs are current from a server clock.
+  const liveJobIds = state?.recentJobs ?? [];
+  const hasLiveJobs = liveJobIds.length > 0;
+  const recentById = new Map(recent.jobs.map((j) => [j.id, j]));
+  const jobs: JobsModel = hasLiveJobs
+    ? {
+        source: 'live',
+        asOf: state!.asOf ?? v?.asOf ?? null,
+        jobs: liveJobIds.slice(0, 5).map((id) => {
+          const snapJob = recentById.get(id);
+          return snapJob
+            ? { ...snapJob }
+            : { id, kind: 'job', subject: id, status: 'live (pending snapshot)', at: null };
+        }),
+      }
+    : {
+        source: 'snapshot',
+        asOf: snap.createdFrom.at,
+        jobs: recent.jobs.slice(0, 5),
+      };
+
   return {
     view: v,
     freshness: freshness(v?.asOf ?? null, Date.now()),
     asOf: v?.asOf ?? null,
     now,
-    jobs: { jobs: recent.jobs.slice(0, 5) },
+    jobs,
     queueHead: { active: queue.active, running },
     snapshot: snap,
+    pointer: ptr,
+    epoch: epoch ?? v?.epoch ?? null,
   };
 }
 
@@ -141,9 +196,9 @@ function shortTitle(t: string): string {
 /** Section inputs: what each fragment renders from. Hashing them names the fragment. */
 export function sectionInputs(m: LiveModels): Partial<Record<LiveSection, unknown>> {
   return {
-    now: { s: m.snapshot.id, now: m.now },
-    jobs: { s: m.snapshot.id, jobs: m.jobs },
-    'queue-head': { s: m.snapshot.id, q: m.queueHead },
+    now: { s: m.snapshot.id, g: m.pointer.generation ?? 1, now: m.now },
+    jobs: { s: m.snapshot.id, g: m.pointer.generation ?? 1, jobs: m.jobs },
+    'queue-head': { s: m.snapshot.id, g: m.pointer.generation ?? 1, q: m.queueHead },
   };
 }
 
@@ -155,19 +210,97 @@ export async function sectionHashes(m: LiveModels): Promise<Partial<Record<LiveS
 
 export async function stateDoc(tenant: string, m: LiveModels): Promise<LiveStateDoc> {
   const sessions: Record<string, number> = {};
-  for (const [id, s] of Object.entries(m.view?.sessions ?? {})) sessions[id] = s.lastSeq;
+  const streams: Record<string, LiveStreamSummary> = {};
+  const runningByStream = new Map<string, RunningAgent>();
+  const runningBySession = new Map<string, RunningAgent>();
+
+  for (const a of m.now.agents) {
+    if (a.streamId) runningByStream.set(a.streamId, a);
+    if (a.session) runningBySession.set(a.session, a);
+  }
+
+  for (const [id, s] of Object.entries(m.view?.sessions ?? {})) {
+    const key = s.streamId || id;
+    const match = runningByStream.get(key) ?? (s.session ? runningBySession.get(s.session) : undefined);
+    sessions[key] = s.lastSeq;
+    if (s.session && s.session !== key && !(s.session in sessions)) {
+      sessions[s.session] = s.lastSeq;
+    }
+    streams[key] = {
+      streamId: key,
+      session: s.session ?? match?.session ?? null,
+      entry: s.entry ?? match?.run ?? null,
+      phase: s.step ?? match?.step ?? null,
+      firstSeq: s.firstSeq,
+      lastSeq: s.lastSeq,
+      lastAt: s.lastAt,
+      since: s.since ?? match?.since ?? null,
+      endedAt: s.endedAt ?? null,
+      dropped: s.dropped ?? 0,
+      running: Boolean(match ?? s.running),
+      headless: match?.headless ?? s.headless ?? false,
+      model: match?.model ?? s.model ?? null,
+      effort: match?.effort ?? s.effort ?? null,
+      client: match?.client ?? s.client ?? null,
+    };
+  }
+
+  // Include active agents from live-state even before their first log event arrives (idle -> first run).
+  for (const a of m.now.agents) {
+    const key = a.streamId ?? a.session ?? `${a.run}:${a.step}${a.headless ? ':h' : ''}`;
+    if (!streams[key]) {
+      streams[key] = {
+        streamId: key,
+        session: a.session,
+        entry: a.run,
+        phase: a.step,
+        firstSeq: 0,
+        lastSeq: 0,
+        lastAt: a.since,
+        since: a.since,
+        endedAt: null,
+        dropped: 0,
+        running: true,
+        headless: a.headless,
+        model: a.model,
+        effort: a.effort,
+        client: a.client,
+      };
+    }
+  }
+
   return {
     v: LIVE_PROTOCOL_VERSION,
     tenant,
+    epoch: m.epoch,
+    generation: m.pointer.generation ?? m.snapshot.generation ?? 1,
     asOf: m.asOf,
+    snapshotAt: m.snapshot.createdFrom.at,
     servedAt: new Date().toISOString(),
     snapshot: m.snapshot.id,
+    viewerHash: m.snapshot.documents.viewer ?? null,
+    browseHash: m.snapshot.documents.browse ?? null,
     liveSeq: m.view?.liveSeq ?? 0,
     sections: await sectionHashes(m),
     sessions,
-    now: { label: m.now.label, run: m.now.run?.id ?? null, step: m.now.current, agents: m.now.agents.length, idle: m.now.idle },
+    streams,
+    now: {
+      label: m.now.label,
+      run: m.now.run?.id ?? null,
+      step: m.now.current,
+      agents: m.now.agents.length,
+      idle: m.now.idle,
+    },
     counters: { queued: m.now.queued },
+    liveJobs:
+      m.jobs.source === 'live' && m.jobs.asOf
+        ? {
+            asOf: m.jobs.asOf,
+            ids: m.jobs.jobs.map((j) => j.id),
+          }
+        : null,
     logsPaused: m.view?.logsPaused ?? false,
+    resumeCutoff: m.view?.resumeCutoff ?? null,
   };
 }
 

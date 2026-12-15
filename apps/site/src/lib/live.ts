@@ -6,7 +6,7 @@
  */
 import { env } from 'cloudflare:workers';
 import {
-  contentHash, freshness, LIVE_PROTOCOL_VERSION,
+  activityLabel, contentHash, freshness, type PooledActivity, LIVE_PROTOCOL_VERSION,
   type CaseDoc, type FactoryLiveRpc, type Freshness, type LiveSection, type LiveStateDoc,
   type LiveStreamSummary, type LiveView, type Pointer, type QueueDoc, type RecentDoc,
   type SnapshotDoc, type StepState,
@@ -63,6 +63,7 @@ export interface RunningAgent {
 }
 
 export interface NowModel {
+  activity?: PooledActivity;
   idle: boolean;
   run: { id: string; title: string; label: string; brief: string | null } | null;
   /** "DOMAIN · COMMONS POOL #452": the menu and the chip's label. */
@@ -132,8 +133,10 @@ export async function liveModels(tenant: string, view?: LiveView | null): Promis
     : primary
       ? [{ name: primary.step, state: 'running' }]
       : [];
+  const activity = state?.activity;
   const now: NowModel = {
-    idle: agents.length === 0,
+    ...(activity && { activity }),
+    idle: !activity && agents.length === 0,
     run: primary
       ? {
           id: primary.run,
@@ -142,7 +145,7 @@ export async function liveModels(tenant: string, view?: LiveView | null): Promis
           brief: c?.parent?.run ?? primary.run,
         }
       : null,
-    label: primary && label ? `${primary.step} · ${label}`.toUpperCase() : null,
+    label: activity ? activityLabel(activity) : primary && label ? `${primary.step} · ${label}`.toUpperCase() : null,
     steps,
     current: primary?.step ?? null,
     agents,
@@ -219,7 +222,7 @@ export async function stateDoc(tenant: string, m: LiveModels): Promise<LiveState
     if (!a.streamId && a.session) runningBySession.set(a.session, a);
   }
 
-  for (const [id, s] of Object.entries(m.view?.sessions ?? {})) {
+  for (const [id, s] of Object.entries(m.now.activity ? {} : m.view?.sessions ?? {})) {
     const key = s.streamId || id;
     const match = runningByStream.get(key) ?? (!s.streamId && s.session ? runningBySession.get(s.session) : undefined);
     sessions[key] = s.lastSeq;
@@ -271,6 +274,7 @@ export async function stateDoc(tenant: string, m: LiveModels): Promise<LiveState
 
   return {
     v: LIVE_PROTOCOL_VERSION,
+    ...(m.now.activity && { activity: m.now.activity }),
     tenant,
     epoch: m.epoch,
     generation: m.pointer.generation ?? m.snapshot.generation ?? 1,

@@ -6,7 +6,7 @@ type Visible = FindingRecord & { status: FindingSection };
 // append an older, assessment-relative path to the root of a different tree.
 function evidenceLinks(f: Visible, base: string, traces: FactoryRecords['traceIndex']) {
   const blob = (path: string | null) => {
-    if (!path || !/^(verification|jobs|examples|llm-dlc\/loops)\//.test(path) || /[\\?#%:\x00-\x1f]/.test(path)) return null;
+    if (f.publication?.gitAvailable === false || !path || !/^(verification|jobs|examples|llm-dlc\/loops)\//.test(path) || /[\\?#%:\x00-\x1f]/.test(path)) return null;
     if (path.split('/').some(p => !p || p.startsWith('.'))) return null;
     return base + path.split('/').map(encodeURIComponent).join('/');
   };
@@ -99,6 +99,7 @@ export function compileFindings(records: FactoryRecords, keyOf: (id: string) => 
     details[f.id] = {
       v,
       issue: {
+        ...(f.publication && { publication: f.publication }),
         ...row(f), statement: f.statement, why: f.why,
         beforeRev: f.before?.rev ?? null, afterRev: f.after?.rev ?? null, note: null,
         change: c ? { title: c.title, summary: c.summary, assessments: c.assessments } : null,

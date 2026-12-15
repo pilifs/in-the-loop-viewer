@@ -8,6 +8,8 @@
  * no view needs: metrics and summaries, not transcripts; claim text and outcomes, not proof artefacts.
  */
 
+import type { PooledActivity, Publication } from '@loop/contract';
+
 export const RAW_SCHEMA_VERSION = 2;
 export const SUPPORTED_RAW_SCHEMA_VERSIONS = [1, 2] as const;
 
@@ -131,6 +133,7 @@ export interface RawExample {
  * one pull request is one change however many records verified it, and dates come from git history.
  */
 export interface RawChange {
+  publication?: Publication;
   id: string; // "pr:github.com/apache/commons-pool#452" | "commit:github.com/…@sha" | "example:001"
   origin: 'open-source' | 'constructed';
   upstream: {
@@ -151,6 +154,7 @@ export interface RawChange {
 
 /** A review candidate: something a review found beyond the PR's own question (verification/review-candidates). */
 export interface RawIssue {
+  publication?: Publication;
   assessment?: import('@loop/contract').FindingAssessment;
   id: string; // "RC-06f827b619"
   pr: { url: string; org: string; repo: string; number: number } | null;
@@ -206,6 +210,7 @@ export interface RawFamily {
 
 /** A queue entry: one brief or case with its settings and progress. */
 export interface RawCase {
+  publication?: Publication;
   lifecycle?: import('@loop/contract').BriefLifecycle;
   name: string;
   kind: string | null; // "pull-requests" | "product" | …
@@ -292,6 +297,7 @@ export interface RawTraceArchive {
 
 /** What the factory is doing now: published continuously by the live lane, sampled once by the pull. */
 export interface RawLiveState {
+  activity?: PooledActivity;
   asOf: Iso;
   hold: { since: Iso; reason: string } | null;
   turn: { family: string | null; since: Iso | null };

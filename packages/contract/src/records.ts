@@ -20,6 +20,13 @@ export interface TraceLocation {
 export type Iso = string;
 export type Day = string;
 
+export interface Publication {
+  v: 1;
+  occurredAt: Iso;
+  publishedAt: Iso;
+  gitAvailable: boolean;
+}
+
 export interface Usage {
   apiCalls: number;
   toolCalls: number;
@@ -90,6 +97,7 @@ export interface ProjectRef {
 
 /** A change the factory verified. */
 export interface ChangeRecord {
+  publication?: Publication;
   id: string;
   source: 'open-source' | 'synthetic';
   /** True when the upstream change is explicitly an open-source pull request. */
@@ -154,6 +162,7 @@ export interface FindingAssessment {
 
 /** Something a verification found beyond the change's own question. */
 export interface FindingRecord {
+  publication?: Publication;
   id: string;
   change: string | null;
   project: ProjectRef;
@@ -187,6 +196,7 @@ export interface StepRecord {
 
 /** A run: one brief or case making its way through the factory's steps. */
 export interface RunRecord {
+  publication?: Publication;
   lifecycle?: import('./portfolio.ts').BriefLifecycle;
   /** Explicit public phase assignments as recorded by the queue. */
   runNames?: string[];
@@ -332,6 +342,7 @@ export interface LiveAgent {
 }
 
 export interface LiveStateRecord {
+  activity?: import('./live.ts').PooledActivity;
   asOf: Iso;
   hold: { since: Iso; reason: string } | null;
   turn: { group: string | null; since: Iso | null };

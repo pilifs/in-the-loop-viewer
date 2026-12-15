@@ -264,6 +264,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
   const rows: ReviewRow[] = r.changes
     .map((c) => ({
       key: changeKeyOf(c.id),
+      ...(c.publication && { publication: c.publication }),
       id: c.id,
       src: c.source === 'open-source' ? ('os' as const) : ('syn' as const),
       isPr: c.isPr,
@@ -292,7 +293,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
         src: c.source === 'open-source' ? 'os' : 'syn',
         name: c.project.name,
         owner: c.project.owner,
-        href: c.source === 'open-source' && c.project.owner
+        href: c.publication?.gitAvailable === false ? '' : c.source === 'open-source' && c.project.owner
           ? `${links.treeBase}verification/projects/${c.project.owner.toLowerCase()}/${c.project.name.toLowerCase()}`
           : `${links.treeBase}examples`,
         changes: 0,
@@ -498,6 +499,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     const caseDoc: CaseDoc = {
       v,
       run: run.id,
+      ...(run.publication && { publication: run.publication }),
       ...(run.briefPending ? { briefPending: true } : {}),
       title: run.title,
       kind: run.kind,
@@ -603,6 +605,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       summary: row.summary,
       assessments: row.assessments,
       path: row.path,
+      ...(row.publication && { publication: row.publication }),
       href: row.href,
       date: row.date,
       outcomes: row.outcomes,
@@ -667,7 +670,12 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     .filter((s) => s.ended && s.work.length)
     .sort((a, b) => (b.ended ?? '').localeCompare(a.ended ?? '') || a.id.localeCompare(b.id))
     .slice(0, 5);
+  const publications = rows.flatMap(({ key, title, publication }) =>
+    publication ? [{ key, title, publishedAt: publication.publishedAt }] : [])
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt) || a.key.localeCompare(b.key))
+    .slice(0, 5);
   const recentDoc: RecentDoc = {
+    ...(publications.length && { publications }),
     v,
     sessions: ended.map((s) => {
       const w = s.work.at(-1)!;

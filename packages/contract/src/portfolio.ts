@@ -56,6 +56,7 @@ export interface BriefLifecycle {
 
 /** A projection of admitted entries only. Never include private identifiers or source payloads. */
 export interface BriefHistory {
+  publication?: import('./records.ts').Publication;
   name: string;
   title: string;
   document: boolean;

@@ -3,7 +3,7 @@
  * Shared across compiler, server routes (apps/site), and browser client (packages/client)
  * so every surface applies one identical predicate for pull requests, outcomes, claims and periods.
  */
-import type { Day, Iso } from './records.ts';
+import type { Day, Iso, Publication } from './records.ts';
 import type { Doc, Period, PeriodWindow, ProjectRow } from './views.ts';
 export type { Period };
 
@@ -20,6 +20,7 @@ export interface BrowseClaim {
 }
 
 export interface BrowseChange {
+  publication?: Publication;
   /** Stable URL-safe route key for /proofs/changes/<key>, independent of sort position. */
   key: string;
   id: string;

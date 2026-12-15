@@ -97,7 +97,7 @@ export function renderProofsAllScreen(route: Extract<ViewerRoute, { kind: 'proof
                 <div class="num pr-stat desk-only"><strong${activeOutcomeKey ? ' class="matched"' : ''}>${int(matchN)}</strong>${activeOutcomeKey ? `<span class="sub-inline">/${int(allN)}</span>` : ''}</div>
                 <div class="num pr-stat desk-only${(r.outcomes.refuted ?? 0) > 0 ? ' ref' : ''}">${r.outcomes.refuted ?? 0}</div>
                 <div class="num pr-date muted">${r.date ? escHtml(dayMonth(r.date)) : '—'}</div>
-                <div class="num pr-ev"><a class="ev-link" href="${escHtml(r.href)}" target="_blank" rel="noopener">GitHub</a></div>
+                <div class="num pr-ev">${r.href ? `<a class="ev-link" href="${escHtml(r.href)}" target="_blank" rel="noopener">GitHub</a>` : ''}</div>
               </li>`;
             })
             .join('')}</ol>
@@ -109,7 +109,7 @@ export function renderProofsAllScreen(route: Extract<ViewerRoute, { kind: 'proof
     ${renderLegend(totals, idx.t, activeOutcomeKey)}
     ${listHtml}
     ${more ? `<a class="btn more" href="${escHtml(more)}">Show ${Math.min(20, left)} more of ${int(left)}</a>` : ''}
-    <p class="note foot-note">${escHtml(idx.t('proofs.footnote'))} <a href="/issues">See ${int(doc.proofs.all.issues.all)} confirmed findings ›</a></p>
+    <p class="note foot-note">Counts cover published results only. ${escHtml(idx.t('proofs.footnote'))} <a href="/issues">See ${int(doc.proofs.all.issues.all)} confirmed findings ›</a></p>
   </div>`;
 
   return {

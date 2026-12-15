@@ -7,7 +7,7 @@
  * sessions/<id>.
  */
 
-import type { ArchiveState, Day, FindingAssessment, FindingKind, Iso, StepState } from './records.ts';
+import type { ArchiveState, Publication, Day, FindingAssessment, FindingKind, Iso, StepState } from './records.ts';
 import type { BrowseDoc, HomeDoc } from './browse.ts';
 import type { ViewerDocV1 } from './viewer.ts';
 import type { CoverageMap } from './wire.ts';
@@ -96,6 +96,7 @@ export interface ProofsDoc extends Doc {
 
 /** One row of the Proofs table. */
 export interface ReviewRow {
+  publication?: Publication;
   /** Stable URL-safe route key for /proofs/changes/<key>. */
   key: string;
   id: string;
@@ -147,6 +148,7 @@ export interface ProjectsDoc extends Doc {
 export type FindingSection = 'confirmed' | 'internal' | 'question' | 'legacy' | 'history';
 
 export interface IssueRow {
+  publication?: Publication;
   /** Missing only in snapshots built before confirmation decisions were available. */
   status?: FindingSection;
   decisionAt?: Day | null;
@@ -286,6 +288,7 @@ export interface AgentSettings {
 
 /** cases/<run>: a case's settings and family, for the Live page's tabs. */
 export interface CaseDoc extends Doc {
+  publication?: Publication;
   briefPending?: boolean;
   run: string;
   title: string;
@@ -346,6 +349,8 @@ export interface SessionDoc extends Doc {
 
 /** recent: the newest sessions and jobs, for idle states and the jobs list. */
 export interface RecentDoc extends Doc {
+  /** Only cleared records. No association to a live stream or pooled activity. */
+  publications?: Array<{ key: string; title: string; publishedAt: Iso }>;
   sessions: Array<{ id: string; run: string | null; step: string | null; label: string; ended: Iso | null }>;
   jobs: Array<{
     id: string;

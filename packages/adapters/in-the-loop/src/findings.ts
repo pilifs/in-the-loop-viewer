@@ -67,6 +67,7 @@ function findingOf(i: RawIssue): FindingRecord {
   const eligible = a ? a.polarity !== 'other' : i.publicStatus === undefined ? null
     : i.publicStatus !== 'not-observed' && !['Maintainer questions', 'Not observed'].includes(i.section);
   return {
+    ...(i.publication && { publication: i.publication }),
     id: i.id, change: detail ? i.change : null, project: project(i.pr),
     ref: i.pr ? { label: `#${i.pr.number}`, number: i.pr.number, url: i.pr.url } : { label: '', number: null, url: null },
     kind: a ? a.origin === 'introduced' ? 'new' : a.origin

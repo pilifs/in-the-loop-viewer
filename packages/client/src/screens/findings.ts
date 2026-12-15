@@ -1,5 +1,6 @@
 /** HTML shared by the server route and in-app navigation. Input is plain text,
  * including the assessment rationale. No draft Markdown is accepted. */
+import { publicationHistory } from './publication.ts';
 import type { FindingKind, FindingSection, IssueRow, MetaDoc, RegressionDoc, RegressionsDoc } from '@loop/contract';
 import { dayMonthYear, escHtml as esc, inline, int } from '@loop/contract/format';
 import { filterIssues, type Filters } from '@loop/contract/viewer';
@@ -111,6 +112,7 @@ export function findingDetail(doc: RegressionDoc, meta: MetaDoc) {
     <a class="back" href="/issues">‹ All findings</a>
     <span class="label kicker">${label} · ${esc(r.id)}</span>
     <h1 class="title big">${esc(r.title)}</h1>
+      ${publicationHistory(r.publication)}
     <p class="by"><span class="mono">${esc(lib)}${r.pr != null ? ` #${r.pr}` : ''}</span> · ${origin}${date ? ' · Decision ' + dayMonthYear(date) : ''}</p>
     <div class="grid">
       <div class="main">

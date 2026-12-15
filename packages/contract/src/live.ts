@@ -38,7 +38,25 @@ export interface LiveStreamSummary {
   dropped: number;
 }
 
+export interface PooledActivity {
+  v: 1;
+  phase: 'preparing' | 'running' | 'checking';
+  tool: 'build' | 'test' | 'proof' | 'mixed';
+  asOf: string;
+}
+
+/** The activity wire type has no text or identity fields. All visible copy is local. */
+export function activityLabel(summary: PooledActivity): string {
+  if (summary.phase === 'preparing') return 'Preparing inputs';
+  if (summary.phase === 'checking') return 'Checking results';
+  if (summary.tool === 'build') return 'Running builds';
+  if (summary.tool === 'test') return 'Running tests';
+  if (summary.tool === 'proof') return 'Running proofs';
+  return 'Running checks';
+}
+
 export interface LiveStateDoc {
+  activity?: PooledActivity;
   v: typeof LIVE_PROTOCOL_VERSION;
   tenant: string;
   /** Active stream epoch (null for legacy v1 fixture). */

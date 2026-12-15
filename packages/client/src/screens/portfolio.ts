@@ -1,4 +1,5 @@
 /** One renderer for server entry, navigation and snapshot replacement. All dates are UTC. */
+import { publicationHistory } from './publication.ts';
 import type { BriefExecution, BriefHistory, MetaDoc, PortfolioDoc } from '@loop/contract';
 import { href, params } from '@loop/contract/canonical';
 import { dayMonthYear, escHtml as h, hhmm, int } from '@loop/contract/format';
@@ -320,6 +321,7 @@ export function renderHistory(r: BriefHistory, meta: MetaDoc): string {
     </div>
     <section><h2>Timeline</h2>
       <p>Submitted ${stamp(lc?.submitted)} · admitted ${stamp(r.added)}${lc?.admission ? ' (' + label(lc.admission) + ')' : ''} · ended ${stamp(r.ended)}</p>
+      ${publicationHistory(r.publication)}
       ${
         stages.length
           ? `<ol class="pf-stages">${stages

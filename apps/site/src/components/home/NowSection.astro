@@ -13,7 +13,12 @@ const n = now.agents.length;
 const primary = now.agents.find((a) => !a.headless) ?? now.agents[0];
 const briefHref = now.run && hasBrief ? `/briefs/${now.run.brief}` : '/live';
 ---
-{now.idle ? (
+{now.activity ? (
+  <div class="now-box">
+    <span class="label">Activity at {hhmm(now.activity.asOf)} UTC</span>
+    <a class="now-title" href="/live">{now.label}</a>
+  </div>
+) : now.idle ? (
   <div class="now-box idle">
     <span class="label">Nothing running</span>
     <b class="now-title">The factory is between briefs</b>

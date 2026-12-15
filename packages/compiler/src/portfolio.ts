@@ -165,6 +165,7 @@ export function buildPortfolio(r: FactoryRecords, changeKeys: Map<string, string
     for (const leg of lc?.executions ?? []) if (leg.model) models.add(leg.model);
     return {
       name: run.id,
+      ...(run.publication && { publication: run.publication }),
       title: run.title,
       status: observed(run),
       family: run.group,

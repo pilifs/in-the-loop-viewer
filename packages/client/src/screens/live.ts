@@ -8,6 +8,7 @@ import { href } from '@loop/contract/canonical';
 import { dayTime, escHtml, hhmm, int } from '@loop/contract/format';
 import type { LiveStreamSummary } from '@loop/contract/live';
 import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
+import { activityPanel } from './publication.ts';
 import { store } from '../store.ts';
 import { PENDING_BRIEF, queueAvailability, usageCoverage } from './coverage.ts';
 import { renderQueueHead } from './shared.ts';
@@ -121,7 +122,10 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
       ? `Stream ${activeStreamId.slice(0, 8)}`
       : 'Agent log';
 
-  const html = !showWorkspace
+  const pooled = Boolean(liveState?.activity || (idle && !want && tab === 'log' && recent.publications?.length));
+  const html = pooled
+    ? `<live-workspace class="pg-live" data-tab="${tab}" data-mode="activity">${activityPanel(liveState?.activity, recent.publications)}</live-workspace>`
+    : !showWorkspace
     ? `<live-workspace class="pg-live" data-tab="${tab}" data-show="${ioOnly ? 'io' : 'all'}" data-selected="" data-explicit="0" data-mode="idle">
         <div class="idle">
           <span class="label" data-live-status>${statusLine}</span>
@@ -325,6 +329,6 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
     canonical: route.canonical,
     ogKey: 'live',
     fastPoll: true,
-    fabAboveFooter: showWorkspace && tab === 'log',
+    fabAboveFooter: !pooled && showWorkspace && tab === 'log',
   };
 }

@@ -4,6 +4,7 @@
  */
 import { findingDetail } from './findings.ts';
 import { outcomeFilterToKey, totalClaims, type OutcomeKey } from '@loop/contract/browse';
+import { publicationHistory } from './publication.ts';
 import { href } from '@loop/contract/canonical';
 import { dayMonthYear, escHtml, hhmm, inline, int } from '@loop/contract/format';
 import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
@@ -38,7 +39,7 @@ export function renderChangeStoryScreen(route: Extract<ViewerRoute, { kind: 'cha
     ? `${change.name} ${change.ref} · ${featured.headline.replace(/\n/g, ' ')}`
     : `${change.name} ${change.ref} · Proof record`;
   const pageDesc = featured ? featured.summary : change.title;
-  const sha = meta.source.sha;
+  const sha = change.publication?.gitAvailable === false ? null : meta.source.sha;
   const commitUrl = sha ? `${meta.tenant.repository.replace(/\/$/, '')}/commit/${sha}` : null;
   const changeUrl = `/proofs/changes/${change.key}`;
 
@@ -60,6 +61,7 @@ export function renderChangeStoryScreen(route: Extract<ViewerRoute, { kind: 'cha
           ${change.src === 'syn' ? '<span class="syn-pill">Synthetic</span>' : ''}
         </div>
         <h1 class="story-h1${featured ? ' editorial' : ''}">${headlineHtml}</h1>
+        ${publicationHistory(change.publication)}
         ${
           featured
             ? `<p class="story-question">${escHtml(featured.question)}</p><p class="story-copy">${escHtml(featured.summary)}</p>`
@@ -68,7 +70,7 @@ export function renderChangeStoryScreen(route: Extract<ViewerRoute, { kind: 'cha
               : ''
         }
         <div class="story-actions">
-          <a class="btn solid" href="${escHtml(change.href)}" target="_blank" rel="noopener">View evidence on GitHub</a>
+          ${change.href ? `<a class="btn solid" href="${escHtml(change.href)}" target="_blank" rel="noopener">View evidence on GitHub</a>` : ''}
           <a class="btn" href="${escHtml(href('/proofs', {}, { project: change.project }))}">All ${escHtml(change.name)} changes</a>
           ${change.issues > 0 ? `<a class="link-inline" href="${escHtml(href('/issues', {}, { project: change.project }))}">${int(change.issues)} confirmed ${change.issues === 1 ? 'finding' : 'findings'} ›</a>` : ''}
         </div>
@@ -165,7 +167,7 @@ export function renderChangeStoryScreen(route: Extract<ViewerRoute, { kind: 'cha
         <p class="note">Snapshot from ${escHtml(dayMonthYear(meta.asOf))} at ${hhmm(meta.asOf)} UTC${commitUrl ? ` · commit <a href="${escHtml(commitUrl)}"><code>${escHtml(sha!.slice(0, 7))}</code></a>` : ''}${change.path ? ` · path <code>${escHtml(change.path)}</code>` : ''}.</p>
       </div>
       <div class="prov-links">
-        <a href="${escHtml(change.href)}" target="_blank" rel="noopener">View evidence on GitHub ›</a>
+        ${change.href ? `<a href="${escHtml(change.href)}" target="_blank" rel="noopener">View evidence on GitHub ›</a>` : ''}
         <a href="${escHtml(href('/proofs', {}, { project: change.project }))}">More from ${escHtml(change.name)} ›</a>
         <a href="/proofs">Full proof board ›</a>
       </div>

@@ -10,6 +10,7 @@ import Icon from '../../../components/Icon.astro';
 import ProofSchematicSvg from '../../../components/ProofSchematicSvg.astro';
 import { outcomeFilterToKey, totalClaims, type OutcomeKey } from '@loop/contract';
 import { chromeFromSnapshot, measure } from '../../../lib/page.ts';
+import { publicationHistory } from '@client/screens/publication.ts';
 import { doc, snapshot } from '../../../lib/store.ts';
 import { href } from '../../../lib/canonical.ts';
 import { inline } from '../../../lib/markdown.ts';
@@ -74,7 +75,7 @@ const pageTitle = featured
 const pageDesc = featured ? featured.summary : change.title;
 const ogKey = c.og?.cards[`changes/${change.key}`] ? `changes/${change.key}` : 'proofs';
 
-const sha = c.meta.source.sha;
+const sha = change.publication?.gitAvailable === false ? null : c.meta.source.sha;
 const commitUrl = sha ? `${c.meta.tenant.repository.replace(/\/$/, '')}/commit/${sha}` : null;
 const shortRev = (rev: string | null) => (rev ? rev.slice(0, 7) : '—');
 const changeUrl = `/proofs/changes/${change.key}`;
@@ -108,6 +109,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, `change:${change.key}`];
             <>{i > 0 && <br />}{line}</>
           ))}
         </h1>
+        <Fragment set:html={publicationHistory(change.publication)} />
 
         {featured ? (
           <>
@@ -123,9 +125,9 @@ Astro.locals.tags = [`s:${c.snap.id}`, `change:${change.key}`];
         )}
 
         <div class="story-actions">
-          <a class="btn solid" href={change.href} target="_blank" rel="noopener">
+          {change.href && <a class="btn solid" href={change.href} target="_blank" rel="noopener">
             View evidence on GitHub
-          </a>
+          </a>}
           <a class="btn" href={href('/proofs', {}, { project: change.project })}>
             All {change.name} changes
           </a>
@@ -280,7 +282,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, `change:${change.key}`];
         </p>
       </div>
       <div class="prov-links">
-        <a href={change.href} target="_blank" rel="noopener">View evidence on GitHub ›</a>
+        {change.href && <a href={change.href} target="_blank" rel="noopener">View evidence on GitHub ›</a>}
         <a href={href('/proofs', {}, { project: change.project })}>More from {change.name} ›</a>
         <a href="/proofs">Full proof board ›</a>
       </div>

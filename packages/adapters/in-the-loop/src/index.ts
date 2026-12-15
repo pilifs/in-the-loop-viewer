@@ -140,6 +140,7 @@ function runOf(c: RawCase, q: RawQueue | undefined, briefs: Map<string, RawBrief
     c.state === 'archived' ? 'archived' : setAside ? 'set-aside' : c.state === 'done' ? 'done' : c.state === 'removed' ? 'removed' : c.state === 'queued' ? 'queued' : 'running';
   return {
     id: c.name,
+    ...(c.publication && { publication: c.publication }),
     kind: c.kind,
     title: brief?.title ?? c.name,
     group: c.family,
@@ -234,9 +235,10 @@ function toRecords(
   const changes: ChangeRecord[] = all<RawChange>(raw, 'change').map((c) => {
     const claims = changeClaims(c);
     const outcomes = Object.fromEntries(OUTCOMES.map((o) => [o, claims.filter((x) => x.outcome === o).length]));
-    const path = recordPath(c);
+    const path = c.publication?.gitAvailable === false ? '' : recordPath(c);
     return {
       id: c.id,
+      ...(c.publication && { publication: c.publication }),
       source: c.origin === 'constructed' ? 'synthetic' : 'open-source',
       isPr: c.origin === 'open-source' && c.upstream?.kind === 'pull-request',
       project: projectOf(c),
@@ -244,7 +246,7 @@ function toRecords(
       title: c.title,
       ...summaryOf(c),
       path,
-      url: `${links.treeBase}${path}`,
+      url: path ? `${links.treeBase}${path}` : '',
       verifiedAt: c.verifiedAt,
       outcomes,
       claims: claims.map((x) => ({
@@ -449,6 +451,7 @@ function toLive(type: string, data: unknown): { state?: LiveStateRecord; event?:
     return {
       state: {
         asOf: s.asOf,
+        ...(s.activity && { activity: s.activity }),
         hold: s.hold,
         turn: { group: s.turn.family, since: s.turn.since },
         agents: s.running.map((r) => ({

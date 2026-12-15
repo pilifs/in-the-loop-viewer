@@ -194,3 +194,56 @@ describe('decisions and public finding routes', () => {
     expect(body).not.toMatch(/confirmation-id|guess-session|cdn.example/);
   });
 });
+
+it('separates disclosure from Git availability and rebuilds every public view on the same pin', async () => {
+  const { activityPanel } = await import('../../client/src/screens/publication.ts');
+  const { renderChangeStoryScreen } = await import('../../client/src/screens/detail.ts');
+  const { projectSnapshot } = await import('../src/project.ts');
+  const occurredAt = '2026-12-15T11:50:00.000Z';
+  const publication = { v: 1 as const, occurredAt, publishedAt: source.at, gitAvailable: false };
+  const state: RawState = new Map();
+  const live = async () => {
+    const p = await projectSnapshot({state, source, tenant, adapter});
+    const viewer = p.blobs.get(p.snapshot.documents.viewer!) as ViewerDocV1;
+    const index = buildViewerIndex(viewer);
+    const row = viewer.changes[0];
+    const html = row && renderChangeStoryScreen({
+      key: row.key, section: 'proofs', kind: 'change', canonical: '/proofs/changes/' + row.key, hash: '',
+    }, index)?.html;
+    return {p, viewer, html, list: activityPanel(undefined, viewer.recent.publications)};
+  };
+  const empty = await live();
+  const title = 'Synthetic check for nested lists';
+  const update = (gitAvailable: boolean) => {
+    const release = { ...publication, gitAvailable };
+    const reviewed = issue(primary, { publication: release, assessment: assessment(primary) });
+    const c = { id: change, origin: 'open-source', title, verifiedAt: occurredAt, examples: [], system: null,
+      publication: release, upstream: {...pr, kind: 'pull-request', commit: null, repository: 'https://github.com/acme/demo'},
+      reviews: [{path:'verification/projects/acme/demo/1/pair', summary:title, claims:[], revisions:{parent:'left',fix:'right'}}] };
+    state.set('change', new Map([[change, c]]));
+    state.set('issue', new Map([[primary, reviewed]]));
+  };
+  update(false);
+  const first = await live();
+  expect(first.p.snapshot.id).not.toBe(empty.p.snapshot.id);
+  expect(first.list).toContain(title);
+  expect(first.html).toContain(occurredAt);
+  expect(first.html).toContain(source.at);
+  expect(first.html).not.toContain('View evidence on GitHub');
+  expect(first.viewer.regressionDetails[primary]?.issue.links.review).toBeNull();
+  expect(JSON.stringify(first.viewer)).not.toContain('verification/projects/acme/demo');
+  update(true);
+  const linked = await live();
+  expect(linked.p.snapshot.id).not.toBe(first.p.snapshot.id);
+  expect(linked.html).toContain('View evidence on GitHub');
+  expect(linked.viewer.regressionDetails[primary]?.issue.links.review).toContain(source.sha);
+  expect(linked.viewer.recent.publications).toEqual(first.viewer.recent.publications);
+  expect((await live()).p.snapshot.id).toBe(linked.p.snapshot.id);
+  for (const [type,key] of [['issue',primary], ['change',change]] as const) {
+    applyEvents(state, [{ ...event(issue(primary)), type, key, deleted:true, data:undefined }]);
+  }
+  const removed = await live();
+  expect(removed.p.snapshot).toEqual(empty.p.snapshot);
+  expect(JSON.stringify([...removed.p.blobs])).not.toContain(title);
+  expect(removed.list).not.toContain(title);
+});

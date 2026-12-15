@@ -10,6 +10,8 @@
 import { href } from '@loop/contract/canonical';
 import { dayTime, escHtml, hhmm, int } from '@loop/contract/format';
 import type { LiveStateDoc, LiveStreamSummary } from '@loop/contract/live';
+import { getViewerIndex } from './browse-store.ts';
+import { activityPanel } from './screens/publication.ts';
 import { store } from './store.ts';
 
 function cap(s: string): string {
@@ -19,11 +21,18 @@ function cap(s: string): string {
 class LiveWorkspace extends HTMLElement {
   private off: (() => void) | null = null;
 
+  private offAdoption: (() => void) | null = null;
+  private panelKey = '';
+
   connectedCallback() {
+    this.offAdoption = store.onSnapshotAdopted(() => {
+      if (store.state) this.sync(store.state);
+    });
     this.off = store.subscribe((s) => this.sync(s));
   }
 
   disconnectedCallback() {
+    this.offAdoption?.();
     this.off?.();
     this.off = null;
   }
@@ -36,9 +45,29 @@ class LiveWorkspace extends HTMLElement {
       .filter((x) => !x.running)
       .sort((a, b) => (b.lastAt ?? '').localeCompare(a.lastAt ?? '') || a.streamId.localeCompare(b.streamId));
 
-    const mode = this.dataset.mode || 'idle';
+    let mode = this.dataset.mode || 'idle';
     const explicit = this.dataset.explicit === '1';
     const selectedStream = this.dataset.selected || '';
+
+    const current = getViewerIndex();
+    const publications = current?.doc.recent.publications;
+    if (s.activity || (s.now.idle && !explicit && publications?.length && this.dataset.tab === 'log')) {
+      // A cold SSR page may still be warming. Retain its authorized results until adoption.
+      if (mode === 'activity' && !current && this.querySelector('h1')?.textContent === s.now.label) return;
+      const key = JSON.stringify([s.activity, publications]);
+      if (key !== this.panelKey || mode !== 'activity') {
+        this.innerHTML = activityPanel(s.activity, publications);
+        this.dataset.mode = 'activity';
+        this.dataset.selected = '';
+        this.dataset.explicit = '0';
+        this.panelKey = key;
+      }
+      return;
+    }
+    if (mode === 'activity') {
+      mode = 'idle';
+      this.mountIdleView(s);
+    }
 
     // Idle → first run transition without reload (even before a case document exists).
     if (mode === 'idle' && running.length > 0 && !explicit) {

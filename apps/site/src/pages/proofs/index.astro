@@ -130,7 +130,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
                 {r.date ? dayMonth(r.date) : '—'}
               </div>
               <div class="num pr-ev">
-                <a class="ev-link" href={r.href} target="_blank" rel="noopener">GitHub</a>
+                {r.href && <a class="ev-link" href={r.href} target="_blank" rel="noopener">GitHub</a>}
               </div>
             </li>
           );
@@ -141,7 +141,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
 
   {more && <a class="btn more" href={more}>Show {Math.min(20, left)} more of {int(left)}</a>}
   <p class="note foot-note">
-    {d.c.t('proofs.footnote')}{' '}
+    Counts cover published results only. {d.c.t('proofs.footnote')}{' '}
     <a href="/issues">See {int(d.all.issues.all)} confirmed findings ›</a>
   </p>
   </div>

@@ -7,6 +7,7 @@
  *  - Contextual slide-over drawer renderer delegating ALL history, Back, Forward, Close, Escape,
  *    and full-page promotion to the single Navigation API owner (viewerNav).
  */
+import { publicationHistory } from './screens/publication.ts';
 import {
   aggregateProjectsFromChanges,
   filterChanges,
@@ -909,7 +910,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
         <p>${escHtml(idx.t(`verdicts.${ok}`, m.desc))}</p>
         ${claimsHtml || '<p>No matching claims on this change.</p>'}
         <div class="ed-actions">
-          <a class="btn solid" href="${escHtml(ch.href)}" target="_blank" rel="noopener">View evidence on GitHub</a>
+          ${ch.href ? `<a class="btn solid" href="${escHtml(ch.href)}" target="_blank" rel="noopener">View evidence on GitHub</a>` : ''}
           <a class="btn" href="${escHtml(canonical)}" data-ed-nav="change" data-key="${escHtml(ch.key)}">All ${int(total)} claims</a>
           <a class="btn" href="${escHtml(subsetHref)}" data-ed-promote="true">Open full Proof story</a>
         </div>
@@ -954,13 +955,14 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     return `
       <div class="label">${escHtml(ch.name)} ${escHtml(ch.ref)}${ch.date ? ` · ${escHtml(ch.date)}` : ''}</div>
       <h2 id="ed-title">${escHtml(featured ? featured.question : ch.title)}</h2>
+      ${publicationHistory(ch.publication)}
       ${featured ? `<p>${escHtml(featured.summary)}</p>` : ch.summary ? `<p>${escHtml(ch.summary)}</p>` : ''}
       ${scopeHtml}
       <h3>${int(total)} ${total === 1 ? 'claim' : 'claims'} across the change</h3>
       ${tilesHtml}
       ${stepsHtml}
       <div class="ed-actions">
-        <a class="btn solid" href="${escHtml(ch.href)}" target="_blank" rel="noopener">View evidence on GitHub</a>
+        ${ch.href ? `<a class="btn solid" href="${escHtml(ch.href)}" target="_blank" rel="noopener">View evidence on GitHub</a>` : ''}
         <a class="btn" href="${escHtml(canonical)}" data-ed-promote="true">Open full Proof story</a>
       </div>
       ${

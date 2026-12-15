@@ -205,6 +205,27 @@ class ViewerNavigationController {
     return Boolean(route && (route.kind === 'change' || route.kind === 'issue'));
   }
 
+  /** A confirmed withdrawal takes effect even when the screen bundle cannot load. */
+  clearWithdrawals(version: SnapshotVersion, nextIndex: ViewerIndex): boolean {
+    const route = parseViewerRoute(new URL(location.href));
+    if ((route?.kind === 'issue' || route?.kind === 'brief') && !routeExistsInIndex(route, nextIndex)) {
+      this.applySnapshotUpdate(version, nextIndex, { force: true });
+      return true;
+    }
+    // Server-rendered lists and related findings may be visible before there
+    // is an old in-memory index to diff. Remove just the affected rows until
+    // the new screen is ready to render all its links and totals together.
+    if (route?.section === 'issues' && (!this.screens || !getViewerIndex())) {
+      for (const link of document.querySelectorAll<HTMLAnchorElement>('main a[href^="/issues/"]')) {
+        const target = parseViewerRoute(new URL(link.href));
+        if (target?.kind === 'issue' && !routeExistsInIndex(target, nextIndex)) {
+          (link.closest('li') ?? link).remove();
+        }
+      }
+    }
+    return false;
+  }
+
   /**
    * Atomically adopt a prefetched ViewerIndex for a newer snapshot, or defer when the user is
    * actively reading a proof mid-scroll so we offer its updated assessment instead.

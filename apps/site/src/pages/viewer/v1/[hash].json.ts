@@ -5,10 +5,32 @@
  */
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { isViewerDocV1 } from '@loop/contract/viewer';
+import { contentHash, type RegressionDoc } from '@loop/contract';
+import { isViewerDocV1, type ViewerDocV1 } from '@loop/contract/viewer';
 import { snapshot } from '../../../lib/store.ts';
 
 const HASH = /^[0-9a-f]{64}$/;
+
+/** Compare historical display bytes without expiring an otherwise identical
+ * finding merely because the factory pin in its evidence links advanced. */
+function atPin(doc: ViewerDocV1, detail: RegressionDoc, pin: string | null): RegressionDoc {
+  const prior = doc.meta.source?.sha;
+  const repository = doc.meta.tenant?.repository;
+  if (!repository || !prior || !pin || prior === pin || !detail.issue?.links) return detail;
+  const base = repository.replace(/\/$/, '') + '/blob/';
+  const old = base + prior + '/';
+  const relink = (url: string) => url.startsWith(old) ? base + pin + '/' + url.slice(old.length) : url;
+  const { issue } = detail;
+  const { review, evidence } = issue.links;
+  return {
+    ...detail,
+    issue: {
+      ...issue,
+      links: {...issue.links, review: review && relink(review), evidence: evidence && relink(evidence)},
+      evidenceLinks: issue.evidenceLinks?.map(link => ({...link, href: relink(link.href)})),
+    },
+  };
+}
 
 export const GET: APIRoute = async ({ params, locals, request }) => {
   const hash = params.hash ?? '';
@@ -27,14 +49,18 @@ export const GET: APIRoute = async ({ params, locals, request }) => {
   if (!isViewerDocV1(parsed, locals.tenant)) {
     return new Response('Not found', { status: 404 });
   }
-  // A reader can have an old hash bookmarked. Refuse the whole document
-  // if a detail or alias has since disappeared. Never redact bytes in place
-  // under an existing content hash. This checks one memoized manifest only.
+  // Only the current manifest authorizes findings. A withdrawn ID can
+  // reappear with different content, without authorizing the original text.
+  // Compare the compiler's per-detail hashes without fetching another viewer.
   const ids = Object.keys(parsed.regressionDetails);
   if (ids.length) {
     const current = await snapshot(locals.tenant);
-    if (ids.some(id => !Object.hasOwn(current.documents, `regressions/${id}`))) {
-      return new Response('Unavailable', { status: 410, headers: { 'cache-control': 'no-store' } });
+    for (const id of ids) {
+      const authorized = current.documents[`regressions/${id}`];
+      if (!authorized || (current.documents.viewer !== hash &&
+        authorized !== await contentHash(atPin(parsed, parsed.regressionDetails[id]!, current.createdFrom?.sha)))) {
+        return new Response('Unavailable', { status: 410, headers: { 'cache-control': 'no-store' } });
+      }
     }
   }
   locals.tags = [`viewer:${hash.slice(0, 12)}`];

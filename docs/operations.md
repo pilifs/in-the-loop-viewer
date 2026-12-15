@@ -42,9 +42,11 @@ paths and preserves both sides. Discovery and confirmation session links require
 and resolve through `/live/trace/<session>?go=1` on every visit. Never infer either from who classified
 the result. Deleting a record or sending a withdrawn decision removes it and its unresolved aliases.
 A new snapshot with a removal replaces the open finding immediately, including a page mid-scroll.
+A delayed screen bundle cannot hold up withdrawal of the page or its links on a server-rendered list.
 The HTML routes use `no-store`. The viewer JSON retains its original hash and bytes. A document
 containing findings revalidates against the current manifest before returning data or a 304.
-An older hash with a removed ID returns 410. The pointer has a two-second local cache.
+An older hash with a missing or changed finding returns 410, including after republication of that ID.
+The comparison allows a new factory pin in otherwise identical evidence links. The pointer has a two-second local cache.
 Viewer documents with no findings keep their immutable cache policy. Previously downloaded
 bytes, externally cached images and earlier immutable responses cannot be recalled.
 

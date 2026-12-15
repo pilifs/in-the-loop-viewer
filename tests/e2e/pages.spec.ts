@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const PAGES = ['/', '/live', '/proofs', '/proofs?source=open-source&outcome=refuted', '/proofs/projects', '/issues', '/issues/RC-06f827b619', '/factory', '/trends', '/queue', '/briefs', '/throughput', '/about'];
@@ -118,13 +118,13 @@ test('historical findings have dated explanations on direct loads and warm navig
   await expect(page.locator('.pg-issues .figures .n').first()).toHaveText('0');
 });
 
-test('a withdrawn finding disappears on refresh while reading the original route', async ({ page, request }) => {
-  const id = 'RC-06f827b619';
-  await page.goto('/issues/' + id);
-  await page.waitForFunction(() => performance.getEntriesByName('viewer:ready').length > 0);
+const withdrawn = 'RC-06f827b619';
+
+async function withdrawFinding(page: Page, request: APIRequestContext) {
   const init = await page.evaluate(() => ({ ...document.documentElement.dataset }));
   const doc = await (await request.get(init.viewerUrl!)).json();
-  delete doc.regressionDetails[id];
+  delete doc.regressionDetails[withdrawn];
+  doc.regressions.sections.history = doc.regressions.sections.history.filter((row: {id:string}) => row.id !== withdrawn);
   const viewerHash = '6'.repeat(64);
   await page.route('**/viewer/v1/' + viewerHash + '.json', route => route.fulfill({ json: doc }));
   await page.route('**/live/state.json', route => route.fulfill({ json: {
@@ -134,6 +134,13 @@ test('a withdrawn finding disappears on refresh while reading the original route
     now: {label:null,run:null,step:null,agents:0,idle:true}, generation: Number(init.generation) + 1,
     viewerHash, snapshot: 's1-' + viewerHash.slice(-16),
   } }));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+}
+
+test('a withdrawn finding disappears on refresh while reading the original route', async ({ page, request }) => {
+  await page.goto('/issues/' + withdrawn);
+  await page.waitForFunction(() => performance.getEntriesByName('viewer:ready').length > 0);
+  await withdrawFinding(page, request);
   await expect.poll(() => page.evaluate(() => {
     document.dispatchEvent(new Event('visibilitychange'));
     return document.title;
@@ -142,3 +149,26 @@ test('a withdrawn finding disappears on refresh while reading the original route
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'Finding unavailable');
   await expect(page.locator('.snap-refresh [data-apply-snapshot]')).toHaveCount(0);
 });
+
+
+for (const path of ['/issues/' + withdrawn, '/issues']) {
+  test(`withdrawal clears ${path} even if the screen bundle is delayed`, async ({ page, request }) => {
+    // Skip background warmup to exercise the original server-rendered DOM.
+    await page.addInitScript(() => Object.defineProperty(navigator, 'connection', {value:{saveData:true}}));
+    await page.goto(path);
+    const detail = page.locator('.pg-issue');
+    const link = page.locator('main a[href="/issues/' + withdrawn + '"]');
+    const target = path === '/issues' ? link : detail;
+    await expect(target).toBeVisible();
+    await page.waitForFunction(() => !!Reflect.get(globalThis, Symbol.for('loop.viewerNav')));
+    await page.evaluate(() => {
+      const nav = Reflect.get(globalThis, Symbol.for('loop.viewerNav'));
+      nav.ensureScreens = () => new Promise(() => {});
+    });
+    await withdrawFinding(page, request);
+    await expect(target).toHaveCount(0);
+    if (path !== '/issues') await expect(page).toHaveTitle('Finding unavailable');
+    await expect(page.locator('.snap-refresh [data-apply-snapshot]')).toHaveCount(0);
+    expect(await page.evaluate(() => performance.getEntriesByName('viewer:ready').length)).toBe(0);
+  });
+}

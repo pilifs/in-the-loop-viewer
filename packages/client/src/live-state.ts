@@ -129,6 +129,7 @@ class LiveState extends HTMLElement {
     this.abort = null;
     this.updateAbort?.abort();
     this.updateAbort = null;
+    this.fetchingVersionKey = '';
     this.inFlight = false;
     this.timer = 0;
     this.ticker = 0;
@@ -230,22 +231,18 @@ class LiveState extends HTMLElement {
     const uac = new AbortController();
     this.updateAbort = uac;
 
-    void Promise.all([
-      fetchViewerForVersion(s.tenant, next.viewerHash, uac.signal),
-      viewerNav.ensureScreens(),
-    ])
-      .then(([idx, screens]) => {
-        if (seq !== this.updateSeq || uac.signal.aborted || !this.isConnected) return;
-        if (!idx || !screens) {
-          // Preserve last good version on transient failure; allow future polls to retry.
-          if (this.fetchingVersionKey === vKey) this.fetchingVersionKey = '';
-          return;
-        }
-        viewerNav.applySnapshotUpdate(next, idx);
-        if (this.fetchingVersionKey === vKey) this.fetchingVersionKey = '';
+    const screens = viewerNav.ensureScreens();
+    const current = () => seq === this.updateSeq && !uac.signal.aborted && this.isConnected;
+    void fetchViewerForVersion(s.tenant, next.viewerHash, uac.signal)
+      .then(async (idx) => {
+        if (!idx || !current() || viewerNav.clearWithdrawals(next, idx)) return;
+        if (await screens && current()) viewerNav.applySnapshotUpdate(next, idx);
       })
       .catch(() => {
-        if (this.fetchingVersionKey === vKey) this.fetchingVersionKey = '';
+        // Preserve the last good version on a transient failure and retry on the next poll.
+      })
+      .finally(() => {
+        if (seq === this.updateSeq) this.fetchingVersionKey = '';
       });
   }
 

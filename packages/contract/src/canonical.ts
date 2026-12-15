@@ -28,7 +28,9 @@ export const RULES: Array<{ match: RegExp; params: RouteRules }> = [
   { match: /^\/(?:briefs|throughput)$/, params: {
     q: { pattern: /^[^\u0000-\u001f\u007f]{1,150}$/ },
     project: FACET, workflow: FACET, model: FACET, status: FACET,
-    from: UTC_DAY, to: UTC_DAY, outcome: FACET, show: SHOW,
+    from: UTC_DAY, to: UTC_DAY, outcome: FACET,
+    early: { values: ['yes', 'no', 'reserved', 'running', 'waiting', 'stopped', 'ready', 'blocked', 'stale', 'consumed', 'cancelled'] },
+    show: SHOW,
   } },
   { match: /^\/proofs$/, params: { ...FILTERS, show: SHOW } },
   { match: /^\/proofs\/projects$/, params: { ...FILTERS, sort: { values: ['reviewed', 'issues', 'az'], default: 'reviewed' }, show: SHOW } },

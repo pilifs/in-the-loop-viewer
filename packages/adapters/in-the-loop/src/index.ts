@@ -16,7 +16,7 @@ import type {
 } from './raw.ts';
 import { changeClaims, OUTCOMES, testsMissed } from './verdicts.ts';
 
-export const ADAPTER = { name: 'in-the-loop', version: '2.1.0' } as const;
+export const ADAPTER = { name: 'in-the-loop', version: '2.2.0' } as const;
 
 function all<T>(raw: RawState, type: string): T[] {
   const m = raw.get(type);
@@ -87,7 +87,10 @@ const STEPS = ['generate', 'setup', 'domain', 'land'] as const;
 
 function effectiveSettings(c: RawCase, q: RawQueue | undefined): Record<string, string> {
   const base = (c.kind && q?.kinds[c.kind]?.settings) || {};
-  return { ...base, ...c.settings };
+  const effective = { ...base, ...c.settings };
+  // Preparation is an explicit choice per brief, never a kind default.
+  if (!Object.hasOwn(c.settings, 'earlySetup')) delete effective.earlySetup;
+  return effective;
 }
 
 /** The agent for each step, from the run's settings in in-the-loop's names. */
@@ -263,6 +266,11 @@ function toRecords(
   const groups: GroupRecord[] = all<RawFamily>(raw, 'family').map((f) => groupOf(f, briefs, runs));
   const queue: QueueRecord = q
     ? {
+        ...(q.earlySetup ? { earlySetup: {
+          maxEarlySetups: q.earlySetup.maxEarlySetups,
+          maxPreparedAhead: q.earlySetup.maxPreparedAhead,
+          paused: q.earlySetup.paused,
+        }} : {}),
         limits: {
           perStep: Object.fromEntries((['generate', 'setup', 'domain'] as const).filter((k) => q.assembly[k] !== null).map((k) => [k, q.assembly[k]!])),
           sessions: q.assembly.sessions,

@@ -225,6 +225,7 @@ export interface RawCase {
 
 /** The queue's own state: assembly limits, the hold, the turn, the landing counter. */
 export interface RawQueue {
+  earlySetup?: import('@loop/contract').EarlySetupLimits;
   assembly: {
     mode: string | null;
     generate: number | null;

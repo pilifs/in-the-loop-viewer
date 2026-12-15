@@ -181,6 +181,7 @@ export interface GroupRecord {
 }
 
 export interface QueueRecord {
+  earlySetup?: import('./portfolio.ts').EarlySetupLimits;
   limits: {
     perStep: Record<string, number>;
     sessions: number | null;

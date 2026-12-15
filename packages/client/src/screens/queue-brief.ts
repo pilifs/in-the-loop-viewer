@@ -3,6 +3,7 @@
  */
 import { PENDING_BRIEF, queueAvailability } from './coverage.ts';
 import { pendingBrief, renderHistory } from './portfolio.ts';
+import { preparationLabel } from './preparation.ts';
 import type { MemberRow, MetaDoc, QueueDoc, BriefHistory, ViewerBriefDoc } from '@loop/contract';
 import { dayTime, escHtml, hhmm, int } from '@loop/contract/format';
 import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
@@ -19,6 +20,27 @@ export function renderQueueScreen(route: Extract<ViewerRoute, { kind: 'queue' }>
     canonical: route.canonical,
     ogKey: 'home',
   };
+}
+
+/** Ahead-of-turn work never changes the order or the foreground family. */
+function earlyQueue(queue: QueueDoc) {
+  const limits = queue.earlySetup;
+  const preparing = queue.preparing ?? [];
+  if (!limits && !preparing.length) return '';
+  const rows = preparing.map((entry) => {
+    const title = /^[a-z0-9][a-z0-9-]{0,120}$/.test(entry.name)
+      ? `<a href="/briefs/${encodeURIComponent(entry.name)}#early-setup">${escHtml(entry.title)}</a>`
+      : escHtml(entry.title);
+    return `<li><span class="pf-badge">${entry.draining ? 'stopping' : escHtml(preparationLabel(entry.state))}</span>${title}</li>`;
+  });
+  return `<section class="qsec q-early" aria-labelledby="h-early">
+    <div class="sec-h"><h2 id="h-early">Early setup</h2><a href="/throughput#early-setup">View timings ›</a></div>
+    <p class="note">Briefs keep their place while their inputs are prepared.
+      ${limits ? `Limits · ${int(limits.maxEarlySetups)} at once · ${int(limits.maxPreparedAhead)} prepared ahead.` : ''}
+      ${preparing.some((r) => r.draining) ? 'A stopping setup still holds a slot.' : ''}
+      ${limits?.paused ? '<strong>New early setups paused.</strong>' : ''}</p>
+    ${rows.length ? `<ul>${rows.join('')}</ul>` : '<p class="note">No queued briefs have early setup recorded.</p>'}
+  </section>`;
 }
 
 /** Server entry and client navigation render exactly the same evidence. */
@@ -88,6 +110,7 @@ export function renderQueueContents(
     <span class="label">${families} ${families === 1 ? 'family' : 'families'} · ${int(queue.startable)} ${queue.startable === 1 ? 'brief' : 'briefs'} startable</span>
     ${queue.hold ? `<div class="banner"><b>The queue is on hold</b><span class="note">Since ${hhmm(queue.hold.since)} UTC: ${escHtml(queue.hold.reason)}</span></div>` : ''}
     ${mainContent}
+    ${earlyQueue(queue)}
     ${
       queue.kinds.length > 0
         ? `<section class="kinds" aria-labelledby="h-kinds"><h2 id="h-kinds">Kinds of work</h2><dl>${queue.kinds.map((k) => `<div><dt>${escHtml(k.id)}</dt><dd>${escHtml(k.about)}</dd></div>`).join('')}</dl></section>`

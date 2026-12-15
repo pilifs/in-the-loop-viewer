@@ -21,6 +21,18 @@ function publishedHistory(lc: BriefLifecycle, jobs: Set<string>): BriefLifecycle
     review,
     history,
     watcherInterventions,
+    preparations: lc.preparations?.map((p) => ({
+      state: p.state,
+      run: p.run,
+      started: p.started,
+      readyAt: p.readyAt,
+      foregroundAt: p.foregroundAt,
+      consumedAt: p.consumedAt,
+      blockedAt: p.blockedAt,
+      invalidatedAt: p.invalidatedAt,
+      cancelledAt: p.cancelledAt,
+      draining: p.draining,
+    })),
     stages: lc.stages.map(({ at, step, source }) => ({ at, step, source })),
     executions: lc.executions.map((e) => ({
       phase: e.phase,

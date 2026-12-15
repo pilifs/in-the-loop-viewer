@@ -6,6 +6,28 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "earlySetup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxEarlySetups": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxPreparedAhead": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "paused": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "maxEarlySetups",
+        "maxPreparedAhead",
+        "paused"
+      ]
+    },
     "assembly": {
       "type": "object",
       "additionalProperties": false,

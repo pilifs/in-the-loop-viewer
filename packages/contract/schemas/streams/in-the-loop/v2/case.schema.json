@@ -143,6 +143,320 @@
           "type": "null"
         }
       ]
+    },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "type": "integer",
+          "const": 1
+        },
+        "submitted": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "admission": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "manual",
+                "auto"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workflow": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "review": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "history": {
+          "type": "string",
+          "enum": [
+            "complete",
+            "partial",
+            "unknown"
+          ]
+        },
+        "watcherInterventions": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "step": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$"
+              },
+              "at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "journal",
+                  "watch",
+                  "queue"
+                ]
+              }
+            },
+            "required": [
+              "step",
+              "at",
+              "source"
+            ]
+          }
+        },
+        "executions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "phase": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$"
+              },
+              "run": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$"
+              },
+              "leg": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "started": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ended": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$"
+              },
+              "client": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "model": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "effort": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "settingsSource": {
+                "type": "string",
+                "enum": [
+                  "recorded",
+                  "configured",
+                  "unknown"
+                ]
+              },
+              "timeSource": {
+                "type": "string",
+                "enum": [
+                  "watch",
+                  "journal",
+                  "queue",
+                  "unknown"
+                ]
+              },
+              "jobs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$"
+                }
+              },
+              "waiting": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "waitingMs": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "usd": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "costSource": {
+                "type": "string",
+                "enum": [
+                  "turns",
+                  "partial",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "phase",
+              "run",
+              "leg",
+              "started",
+              "ended",
+              "status",
+              "client",
+              "model",
+              "effort",
+              "settingsSource",
+              "timeSource",
+              "jobs",
+              "waiting",
+              "usd",
+              "costSource"
+            ]
+          }
+        }
+      },
+      "required": [
+        "v",
+        "submitted",
+        "project",
+        "workflow",
+        "outcome",
+        "review",
+        "history",
+        "stages",
+        "executions"
+      ]
     }
   },
   "required": [

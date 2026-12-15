@@ -734,7 +734,7 @@ class ViewerNavigationController {
       about: '/about',
       issues: '/issues',
       live: '/live',
-      briefs: '',
+      briefs: '/briefs',
     };
     const activeHref = sectionHref[section];
     const wordmark = document.querySelector<HTMLAnchorElement>('header .wordmark');

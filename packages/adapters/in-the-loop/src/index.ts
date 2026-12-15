@@ -16,7 +16,7 @@ import type {
 } from './raw.ts';
 import { changeClaims, OUTCOMES, testsMissed } from './verdicts.ts';
 
-export const ADAPTER = { name: 'in-the-loop', version: '2.0.0' } as const;
+export const ADAPTER = { name: 'in-the-loop', version: '2.1.0' } as const;
 
 function all<T>(raw: RawState, type: string): T[] {
   const m = raw.get(type);
@@ -141,6 +141,9 @@ function runOf(c: RawCase, q: RawQueue | undefined, briefs: Map<string, RawBrief
     state,
     steps: stepStates(c, settings),
     progress: c.done,
+    runNames: Object.values(c.runs),
+    observedState: c.state,
+    ...(c.lifecycle ? { lifecycle: c.lifecycle } : {}),
     added: c.added,
     ended: c.ended,
     member: c.member ? { parent: c.member.parent, position: c.member.position } : null,

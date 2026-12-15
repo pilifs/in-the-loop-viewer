@@ -71,6 +71,7 @@ const PUBLIC_SETTING_NAMES = new Set([
   'proofMode',
   'kind',
   'setup',
+  'setupClient',
   'setupEffort',
   'generate',
   'generateClient',
@@ -320,6 +321,14 @@ export function validateRecordKey(rowType: string, key: unknown, data?: Record<s
   }
 
   if (problems.length || !data) return problems;
+
+  // Enforce the producer's allowlist on new lifecycle-bearing rows. Older
+  // snapshots remain readable and the compiler filters all settings again.
+  if (rowType === 'case' && data.lifecycle && data.settings && typeof data.settings === 'object') {
+    if (Object.entries(data.settings).some(([key, value]) => !isPublicSetting(key, value))) {
+      problems.push('case lifecycle contains a nonpublic setting');
+    }
+  }
 
   if (rowType === 'landing') {
     const [runPart, attPart] = key.split('#');

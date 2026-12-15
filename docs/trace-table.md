@@ -442,7 +442,7 @@ The same, one layer down: fields of the factory records (`packages/contract/src/
 | `changes[].project.url` | — |
 | `changes[].ref.label` | read |
 | `changes[].ref.number` | — |
-| `changes[].ref.url` | — |
+| `changes[].ref.url` | read |
 | `changes[].source` | read |
 | `changes[].summary` | read |
 | `changes[].testsMissed` | read |
@@ -531,7 +531,7 @@ The same, one layer down: fields of the factory records (`packages/contract/src/
 | `jobs[].finishedAt` | read |
 | `jobs[].id` | read |
 | `jobs[].kind` | read |
-| `jobs[].run` | — |
+| `jobs[].run` | read |
 | `jobs[].session` | — |
 | `jobs[].startedAt` | read |
 | `jobs[].status` | read |
@@ -543,10 +543,10 @@ The same, one layer down: fields of the factory records (`packages/contract/src/
 
 | Field | Reaches a view |
 |---|---|
-| `landings[].at` | — |
-| `landings[].outcome` | — |
-| `landings[].run` | — |
-| `landings[].step` | — |
+| `landings[].at` | read |
+| `landings[].outcome` | read |
+| `landings[].run` | read |
+| `landings[].step` | read |
 
 ### queue
 
@@ -593,37 +593,39 @@ The same, one layer down: fields of the factory records (`packages/contract/src/
 | `runs[].added` | read |
 | `runs[].briefPending` | read |
 | `runs[].document` | read |
-| `runs[].ended` | — |
+| `runs[].ended` | read |
 | `runs[].group` | read |
 | `runs[].id` | read |
 | `runs[].kind` | read |
 | `runs[].member` | read |
 | `runs[].member.parent` | read |
 | `runs[].member.position` | read |
-| `runs[].progress[]` | carried |
+| `runs[].observedState` | read |
+| `runs[].progress[]` | read |
+| `runs[].runNames[]` | read |
 | `runs[].setAside` | read |
 | `runs[].settings` | read |
-| `runs[].settings.client` | — |
-| `runs[].settings.cycles` | — |
-| `runs[].settings.effort` | — |
-| `runs[].settings.generate` | — |
-| `runs[].settings.generateClient` | — |
-| `runs[].settings.generateCompactAt` | — |
-| `runs[].settings.generateEffort` | — |
-| `runs[].settings.generateKind` | — |
-| `runs[].settings.generateSession` | — |
+| `runs[].settings.client` | read |
+| `runs[].settings.cycles` | read |
+| `runs[].settings.effort` | read |
+| `runs[].settings.generate` | read |
+| `runs[].settings.generateClient` | read |
+| `runs[].settings.generateCompactAt` | read |
+| `runs[].settings.generateEffort` | read |
+| `runs[].settings.generateKind` | read |
+| `runs[].settings.generateSession` | read |
 | `runs[].settings.handover` | read |
 | `runs[].settings.handoverCompactAt` | read |
 | `runs[].settings.holdAfter` | read |
-| `runs[].settings.kind` | — |
+| `runs[].settings.kind` | read |
 | `runs[].settings.memory` | read |
-| `runs[].settings.model` | — |
+| `runs[].settings.model` | read |
 | `runs[].settings.prompt` | read |
 | `runs[].settings.proofMode` | read |
 | `runs[].settings.session` | read |
-| `runs[].settings.setup` | — |
-| `runs[].settings.setupEffort` | — |
-| `runs[].settings.workspace` | — |
+| `runs[].settings.setup` | read |
+| `runs[].settings.setupEffort` | read |
+| `runs[].settings.workspace` | read |
 | `runs[].state` | read |
 | `runs[].steps[].agent` | read |
 | `runs[].steps[].agent.client` | read |
@@ -710,6 +712,7 @@ Every document one projection of snapshot 0 writes, by kind, with its top-level 
 | `highlights` | 1 | v, slides |
 | `home` | 1 | v, featured, recent |
 | `meta` | 1 | v, tenant, outcomes, started, asOf, source, periods, nav, placeholders, drafts |
+| `portfolio` | 1 | v, entries |
 | `projects` | 1 | v, rows |
 | `prompts` | 1 | v, prompts |
 | `proofs/…` | 4 | v, window, changes, withClaims, withoutClaims, openSource, synthetic, mergedPrs, pullRequests, projects, outcomes, issues |
@@ -721,5 +724,5 @@ Every document one projection of snapshot 0 writes, by kind, with its top-level 
 | `sessions/…` | 28 | v, id, title, client, models, efforts, started, ended, tokensIn, tokensOut, peakContextTokens, work, logUrl |
 | `summary/…` | 4 | v, window, tokensIn, tokensOut, cacheHitRatio, modelCalls, toolCalls, commits, tracedCommits, changesVerified, jobs, traceLogBytes, byModel, apportionedTokensIn |
 | `trends` | 1 | v, from, to, series |
-| `viewer` | 1 | v, schema, tenant, meta, copy, home, summaries, proofs, changes, projectLabels, projects, regressions, regressionDetails, trends, queue, recent, prompts, briefs |
+| `viewer` | 1 | v, schema, tenant, meta, copy, home, summaries, proofs, changes, projectLabels, projects, regressions, regressionDetails, trends, queue, recent, prompts, briefs, portfolio |
 

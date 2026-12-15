@@ -3,15 +3,15 @@
   "stream": "in-the-loop",
   "schema": "in-the-loop@2",
   "envelopeVersion": 1,
-  "bundleSha256": "de4fa49767aadfd7c97570052edbafcbfa2a2366c86f3248b1c8264708478e26",
+  "bundleSha256": "8ea98e69a1d04de4e79ed372c5e09b48e166668777643cdca3238911f8f1209a",
   "files": {
     "brief.schema.json": {
       "bytes": 2040,
       "sha256": "82789fb979bdb71379f6a5b53390584d7add4378529154716aa8759c0017c8c3"
     },
     "case.schema.json": {
-      "bytes": 2824,
-      "sha256": "70640bf4d362340b4e9d58f297170a18026dfd018e3d45091b03355740b0fb74"
+      "bytes": 10523,
+      "sha256": "96da9fde6acbe8944de0870ea1ade38917b6cd877084f0b4f1233bcca4f3e477"
     },
     "change.schema.json": {
       "bytes": 9832,

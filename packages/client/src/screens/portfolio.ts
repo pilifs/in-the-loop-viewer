@@ -1,0 +1,412 @@
+/** One renderer for server entry, navigation and snapshot replacement. All dates are UTC. */
+import type { BriefExecution, BriefHistory, MetaDoc, PortfolioDoc } from '@loop/contract';
+import { href, params } from '@loop/contract/canonical';
+import { dayMonthYear, escHtml as h, hhmm, int } from '@loop/contract/format';
+import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
+import { PENDING_BRIEF, queueAvailability } from './coverage.ts';
+import type { ScreenResult } from './types.ts';
+
+const missing = '—';
+const label = (s?: string | null) => (s ? h(s.replace(/[-_]/g, ' ')) : missing);
+const stamp = (s?: string | null) => (s ? `<time datetime="${h(s)}">${dayMonthYear(s)} · ${hhmm(s)}</time>` : missing);
+const money = (n: number | null) =>
+  n == null
+    ? missing
+    : n.toLocaleString('en-US', {
+        style: 'currency',
+        currency: 'USD',
+        maximumFractionDigits: 3,
+      });
+
+export function elapsed(a?: string | null, b?: string | null): number | null {
+  if (!a || !b) return null;
+  const d = Date.parse(b) - Date.parse(a);
+  return Number.isFinite(d) && d >= 0 ? d : null;
+}
+
+function span(ms: number | null | undefined) {
+  if (ms == null) return missing;
+  if (ms === 0) return '0 s';
+  if (ms < 1000) return '&lt;1 s';
+  if (ms < 60_000) return Math.floor(ms / 1_000) + ' s';
+  const minutes = Math.floor(ms / 60_000);
+  return minutes < 60 ? minutes + ' min' : Math.floor(minutes / 60) + ' h ' + (minutes % 60) + ' m';
+}
+
+function legTime(e: BriefExecution) {
+  const wall = e.timeSource === 'unknown' ? null : elapsed(e.started, e.ended);
+  const wait = e.waitingMs;
+  if (wall == null || wait == null || wait > wall) return { wall, wait: null, active: null };
+  return { wall, wait, active: wall - wait };
+}
+
+function utcDate(at: string | null) {
+  return at && Number.isFinite(Date.parse(at)) ? new Date(at).toISOString().slice(0, 10) : null;
+}
+const completed = (r: BriefHistory) => r.status === 'done';
+const final = (r: BriefHistory) => completed(r) || r.status === 'archived' || r.status === 'removed';
+const entryUrl = (name: string) => '/briefs/' + encodeURIComponent(name);
+const canRoute = (name: string) => /^[a-z0-9][a-z0-9-]{0,120}$/.test(name);
+
+function badge(r: BriefHistory, meta: MetaDoc) {
+  const health = queueAvailability(meta);
+  const expires = !final(r) && health.current && health.until ? ` data-queue-until="${health.until}"` : '';
+  const status = !final(r) && health.notice ? health.notice : label(r.status);
+  return `<span class="pf-badge${completed(r) ? ' closed' : ''}"${expires}>${status}</span>`;
+}
+
+function table(caption: string, headings: string[], rows: string[][]) {
+  if (!rows.length) return '<p class="note">No observations recorded.</p>';
+  return `<div class="pf-scroll" tabindex="0" role="region" aria-label="${h(caption)}"><table class="pf-table">
+    <caption class="sr-only">${h(caption)}</caption>
+    <thead><tr>${headings.map((s) => `<th scope="col">${h(s)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(([head, ...rest]) => `<tr><th scope="row">${head}</th>${rest.map((v) => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table></div>`;
+}
+
+const facets = ['project', 'workflow', 'model', 'status', 'outcome'] as const;
+function values(r: BriefHistory, field: (typeof facets)[number]) {
+  if (field === 'model') return r.models;
+  const v = field === 'workflow' || field === 'status' ? r[field] : r.lifecycle?.[field];
+  return v ? [v] : [];
+}
+
+export function filterPortfolio(entries: BriefHistory[], url: URL) {
+  const p = url.searchParams;
+  const term = p.get('q')?.trim().toLowerCase();
+  const from = p.get('from'),
+    to = p.get('to');
+  return entries.filter((r) => {
+    if (
+      term &&
+      ![r.name, r.title, r.family, r.lifecycle?.project, ...r.models, ...r.jobs.map((j) => j.id)].some((v) =>
+        v?.toLowerCase().includes(term),
+      )
+    )
+      return false;
+    const day = utcDate(url.pathname === '/throughput' ? r.ended : r.added);
+    if ((from && (!day || day < from)) || (to && (!day || day > to))) return false;
+    return facets.every((key) => {
+      const selected = p.get(key);
+      return (
+        !selected ||
+        (selected === 'unknown'
+          ? !values(r, key).length || values(r, key).includes('unknown')
+          : values(r, key).includes(selected))
+      );
+    });
+  });
+}
+
+function form(entries: BriefHistory[], url: URL) {
+  const p = url.searchParams;
+  const options = facets
+    .map((field) => {
+      const labels = new Set(entries.flatMap((r) => values(r, field)));
+      const chosen = p.get(field);
+      if (chosen) labels.add(chosen);
+      labels.add('unknown');
+      return `<label>${field}<select name="${field}"><option value="">All</option>${[...labels]
+        .sort()
+        .map((v) => `<option value="${h(v)}"${chosen === v ? ' selected' : ''}>${h(v)}</option>`)
+        .join('')}</select></label>`;
+    })
+    .join('');
+  const selected = [...facets, 'from', 'to'].filter((key) => p.get(key)).length;
+  const dateLabel = url.pathname === '/throughput' ? 'Ended' : 'Admitted';
+  return `<form action="${h(url.pathname)}" method="get" role="search" class="pf-filter">
+    <label class="pf-find">Search briefs<input name="q" type="search" maxlength="150" placeholder="Title, name or job ID" value="${h(p.get('q'))}"></label>
+    <details${selected ? ' open' : ''}><summary>Filters${selected ? ' · ' + selected : ''}</summary>
+      <div class="pf-facets">${options}
+        <label>${dateLabel} from<input name="from" type="date" value="${h(p.get('from'))}"></label>
+        <label>${dateLabel} to<input name="to" type="date" value="${h(p.get('to'))}"></label>
+      </div>
+    </details>
+    <button class="btn" type="submit">Apply</button><a href="${h(url.pathname)}">Reset</a></form>`;
+}
+
+function catalogue(filtered: BriefHistory[], url: URL, meta: MetaDoc) {
+  const show = url.searchParams.get('show');
+  const limit = show === 'all' ? filtered.length : Math.max(20, Number(show) || 20);
+  const items = filtered.slice(0, limit).map((r) => {
+    const lc = r.lifecycle;
+    const detail = [lc?.project, r.workflow, ...r.models].filter(Boolean).map(h).join(' · ');
+    const title = canRoute(r.name) ? `<a href="${entryUrl(r.name)}">${h(r.title)}</a>` : h(r.title);
+    return `<li>
+      <div class="pf-date">${r.added ? dayMonthYear(r.added) : 'Date unknown'}<br> ${hhmm(r.added)}</div>
+      <div class="pf-title"><h2>${title}</h2>
+        ${r.title === r.name ? '' : `<span class="pf-id">${h(r.name)}</span>`}
+        ${detail ? `<p>${detail}</p>` : ''}
+        ${!r.document ? `<span class="note">${PENDING_BRIEF}</span>` : ''}
+      </div>
+      <div>${badge(r, meta)}<p class="small">${lc?.outcome ? label(lc.outcome) : 'Outcome unknown'}</p></div>
+      <div class="pf-duration">${span(elapsed(r.added, r.ended))}</div>
+    </li>`;
+  });
+  return `<div class="pf-colheads"><span>Admitted</span><span>Brief · project and models</span><span>Status · outcome</span><span>Elapsed</span></div>
+    <ol class="pf-list">${items.join('')}</ol>
+    ${limit < filtered.length ? `<a class="link-row" href="${h(href('/briefs', params(url), { show: 'all' }))}">Show all ${int(filtered.length)} entries ›</a>` : ''}`;
+}
+
+function sum(xs: number[]) {
+  return xs.length ? xs.reduce((n, x) => n + x, 0) : null;
+}
+function median(xs: number[]) {
+  if (!xs.length) return null;
+  xs.sort((x, y) => x - y);
+  return (xs[Math.floor(xs.length / 2)]! + xs[Math.floor((xs.length - 1) / 2)]!) / 2;
+}
+const known = (v: number | null | undefined): v is number => v != null && Number.isFinite(v);
+function grouped<T>(xs: T[], group: (x: T) => string) {
+  const groups = new Map<string, T[]>();
+  for (const x of xs) {
+    const key = group(x);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(x);
+  }
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+/** Never treat missing leg cost, time or pauses as zero. Show a sample size for every subtotal. */
+export function throughput(rows: BriefHistory[]) {
+  const done = rows.filter(completed);
+  const legs = rows.flatMap((r) => r.lifecycle?.executions ?? []);
+  const completedTimes = done.map((r) => elapsed(r.added, r.ended)).filter(known);
+  const interventions = rows.map((r) => r.lifecycle?.watcherInterventions).filter(known);
+  const setup = rows.map((r) => r.lifecycle?.executions.filter((e) => e.phase === 'setup') ?? []).filter((es) => es.length > 0);
+  const repeats = setup.filter((es) => es.length > 1);
+  const days = grouped(
+    done.filter((r) => utcDate(r.ended)),
+    (r) => utcDate(r.ended)!,
+  );
+  const phases = grouped(legs, (e) => e.phase).map(([phase, es]) => {
+    const timings = es.map(legTime);
+    const active = timings.map((t) => t.active).filter(known);
+    const waits = timings.map((t) => t.wait).filter(known);
+    const wall = timings.map((t) => t.wall).filter(known);
+    return [
+      h(phase),
+      int(es.length),
+      int(wall.length),
+      span(median(wall)),
+      int(active.length),
+      span(sum(waits)),
+      span(sum(active)),
+    ];
+  });
+  const groups = grouped(rows, (r) => r.workflow ?? 'unknown').map(([name, rs]) => {
+    const finished = rs.filter(completed);
+    const times = finished.map((r) => elapsed(r.added, r.ended)).filter(known);
+    const outcomes = grouped(rs, (r) => r.lifecycle?.outcome ?? 'unknown')
+      .map(([outcome, matches]) => `${label(outcome)} × ${int(matches.length)}`)
+      .join(' · ');
+    return [h(name), int(rs.length), int(finished.length), span(median(times)), int(times.length), outcomes];
+  });
+  const models = grouped(
+    legs.filter((e) => e.model && e.settingsSource === 'recorded'),
+    (e) => e.model!,
+  ).map(([name, es]) => {
+    const costs = es
+      .filter((e) => e.costSource === 'turns')
+      .map((e) => e.usd)
+      .filter(known);
+    const statuses = grouped(es, (e) => e.status)
+      .map(([k, xs]) => `${label(k)} × ${xs.length}`)
+      .join(' · ');
+    return [h(name), int(es.length), statuses, int(costs.length), money(sum(costs)), money(median(costs))];
+  });
+  const max = Math.max(1, ...days.map(([, rs]) => rs.length));
+  return `<div class="pf-stats">
+    <div><b>${int(done.length)}</b>Completed<span>${int(done.filter((r) => !r.ended).length)} without a recorded end</span></div>
+    <div><b>${span(median(completedTimes))}</b>Median elapsed<span>${completedTimes.length} dated completions</span></div>
+    <div><b>${setup.length ? int(repeats.length) : missing}</b>Repeated setup<span>Multiple legs in ${repeats.length} of ${setup.length} observed setups</span></div>
+    <div><b>${sum(interventions) ?? missing}</b>Watcher interventions<span>${interventions.length} briefs with counts</span></div>
+  </div>
+  <section><h2>Completions over time</h2>
+    <p>UTC end dates. Days without dated completions are omitted.</p>
+    ${days.length ? `<ol class="pf-bars" tabindex="0" aria-label="Daily completions">${days.map(([day, rs]) => `<li><time>${dayMonthYear(day)}</time><meter min="0" max="${max}" value="${rs.length}" aria-label="Completions"></meter><strong>${int(rs.length)}</strong></li>`).join('')}</ol>` : '<p>No dated completions.</p>'}
+  </section>
+  <section><h2>Stage timing</h2><p>Each execution leg counts once. Elapsed includes pauses. The split covers only legs with both timestamps and a measured wait. Concurrent legs can overlap.</p>
+    ${table('Stage timing', ['Phase', 'Legs', 'Timed', 'Median elapsed', 'Split known', 'Waiting', 'Outside waits'], phases)}</section>
+  <section><h2>Workflow outcomes</h2><p>Elapsed runs from admission to recorded completion. Job status alone cannot establish a proof outcome.</p>
+    ${table('Workflow outcomes', ['Workflow', 'Entries', 'Done', 'Median elapsed', 'Timed', 'Recorded outcomes'], groups)}</section>
+  <section><h2>Model use</h2><p>Observed models only. Cost covers execution legs with attributable turn costs in USD. A partial bill is excluded.</p>
+    ${table('Observed model use', ['Model', 'Legs', 'Execution status', 'Priced', 'Total', 'Median per priced leg'], models)}</section>`;
+}
+
+export function renderPortfolio(url: URL, meta: MetaDoc, portfolio?: PortfolioDoc) {
+  const mode = url.pathname === '/throughput';
+  const entries = portfolio?.entries ?? [];
+  const filtered = filterPortfolio(entries, url);
+  const count = filtered.filter((r) => r.lifecycle?.history === 'complete').length;
+  const q = queueAvailability(meta);
+  const nav = `<nav class="pf-nav" aria-label="Brief views">
+    <a href="${h(href('/briefs', params(url), { show: null }))}"${mode ? '' : ' aria-current="page"'}>Catalogue</a>
+    <a href="${h(href('/throughput', params(url), { show: null }))}"${mode ? ' aria-current="page"' : ''}>Throughput</a>
+    <a href="/queue">Current queue</a></nav>`;
+  return `<div class="pf">
+    ${nav}
+    <div class="pf-top"><h1>${mode ? 'Factory throughput' : 'Briefs'}</h1><span class="label">Snapshot · ${stamp(meta.asOf)} UTC</span></div>
+    <p class="lead">${mode ? 'Where the factory spent time, by stage and by model.' : 'Follow an admitted brief from its first queue entry through execution and landing.'}</p>
+    ${
+      !portfolio || q.unavailable
+        ? '<p class="note">Brief inventory unavailable in this snapshot.</p>'
+        : `
+      ${form(entries, url)}
+      <p class="pf-count">${int(filtered.length)} ${q.partial ? 'observed ' : ''}entries · ${int(count)} with complete execution history · times in UTC</p>
+      ${q.notice ? `<p class="note">${q.notice}. Showing the recorded history as of ${stamp(meta.asOf)}.</p>` : ''}
+      ${filtered.length ? (mode ? throughput(filtered) : catalogue(filtered, url, meta)) : '<p>No matching entries.</p>'}
+    `
+    }
+  </div>`;
+}
+
+export function renderPortfolioScreen(
+  route: Extract<ViewerRoute, { kind: 'catalogue' | 'throughput' }>,
+  idx: ViewerIndex,
+): ScreenResult {
+  const title = route.kind === 'catalogue' ? 'Briefs' : 'Factory throughput';
+  return {
+    html: renderPortfolio(route.url, idx.doc.meta, idx.doc.portfolio),
+    section: 'briefs',
+    title,
+    fullTitle: `${title} · ${idx.doc.meta.tenant.name}`,
+    description: title,
+    canonical: route.canonical,
+    ogKey: 'factory',
+  };
+}
+
+/** History is timestamped separately from the current queue. Never infer the
+ * result of a job, landing, or review from the state of its parent. */
+export function renderHistory(r: BriefHistory, meta: MetaDoc): string {
+  const lc = r.lifecycle;
+  const executions = lc?.executions ?? [];
+  const stages = lc?.stages.length ? lc.stages : r.progress.map((step) => ({ step, at: null, source: 'queue' }));
+  const named = (count: number) => (count ? int(count) : missing);
+  const usd = executions
+    .filter((e) => e.costSource === 'turns')
+    .map((e) => e.usd)
+    .filter(known);
+  const byPhase = grouped(executions, (e) => e.phase);
+  const repeated = byPhase
+    .filter(([, es]) => es.length > 1)
+    .map(([phase, es]) => {
+      const runs = new Set(es.map((e) => e.run)).size;
+      return `${h(phase)} · ${es.length} legs across ${runs} ${runs === 1 ? 'run' : 'runs'}`;
+    });
+  return `<article class="pf pf-record" aria-label="Brief history">
+    <div class="pf-top"><h2>Execution history</h2>${badge(r, meta)}</div>
+    <p>${h(lc?.project ?? 'Project unknown')} · ${h(r.workflow ?? 'Workflow unknown')} · ${label(lc?.history ?? 'unknown')} history · observed ${stamp(meta.asOf)} UTC</p>
+    <div class="pf-stats">
+      <div><b>${span(elapsed(r.added, r.ended))}</b>Elapsed<span>Admission to end</span></div>
+      <div><b>${money(sum(usd))}</b>Recorded spend<span>${executions.length ? usd.length + ' of ' + executions.length + ' legs fully priced' : 'No leg evidence'}</span></div>
+      <div><b>${named(r.sessions)}</b>Associated sessions<span>From public work records</span></div>
+      <div><b>${named(r.jobs.length)}</b>Linked jobs<span>From public job records</span></div>
+    </div>
+    <section><h2>Timeline</h2>
+      <p>Submitted ${stamp(lc?.submitted)} · admitted ${stamp(r.added)}${lc?.admission ? ' (' + label(lc.admission) + ')' : ''} · ended ${stamp(r.ended)}</p>
+      ${
+        stages.length
+          ? `<ol class="pf-stages">${stages
+              .map(
+                (e) =>
+                  `<li><time>${e.at ? h(dayTimeText(e.at)) : 'Time unknown'}</time><b>${label(e.step)}</b><span>${label(e.source)}</span></li>`,
+              )
+              .join('')}</ol>`
+          : '<p>No phase observations recorded.</p>'
+      }
+      ${repeated.length ? `<p>Repeated activity · ${repeated.join(' · ')}</p>` : ''}
+      <p>Review · ${label(lc?.review ?? 'unknown')} &nbsp; Watcher interventions · ${lc?.watcherInterventions ?? missing}</p>
+    </section>
+    <section><h2>Settings and agents</h2>
+      ${r.sessionsByPhase.length ? `<p>Sessions per phase · ${r.sessionsByPhase.map(({ phase, count }) => label(phase) + ' × ' + int(count)).join(' · ')}. A session can work across phases.</p>` : ''}
+      <div class="pf-pair"><div><h3>Configured settings</h3>
+        ${table(
+          'Configured settings',
+          ['Setting', 'Value'],
+          r.planned.map((p) => [h(p.setting), h(p.value)]),
+        )}
+      </div><div><h3>Recorded executions</h3>
+        ${table(
+          'Execution settings',
+          ['Phase', 'Leg', 'Client and model', 'Effort', 'Source'],
+          executions.map((e) => [
+            label(e.phase),
+            String(e.leg ?? missing),
+            [e.client, e.model].filter(Boolean).map(h).join(' · ') || missing,
+            h(e.effort ?? missing),
+            label(e.settingsSource),
+          ]),
+        )}
+      </div></div><p>Configuration reflects the public settings in this snapshot. Only recorded settings identify the model used on a leg.</p>
+    </section>
+    <section><h2>Legs and waits</h2>
+      ${table(
+        'Legs and waits',
+        ['Run', 'Leg', 'Status', 'Start', 'End', 'Elapsed', 'Waiting', 'Cost · USD', 'Clock', 'Jobs'],
+        executions.map((e) => {
+          const timing = legTime(e);
+          return [
+            h(e.run),
+            String(e.leg ?? missing),
+            label(e.status),
+            stamp(e.started),
+            stamp(e.ended),
+            span(timing.wall),
+            timing.wait !== null ? span(timing.wait) : e.waiting ? 'Observed' : missing,
+            money(e.usd) + (e.costSource === 'partial' ? ' (partial)' : ''),
+            label(e.timeSource),
+            e.jobs.map(h).join(', ') || missing,
+          ];
+        }),
+      )}
+    </section>
+    <section><h2>Jobs and landings</h2>
+      <h3>Job results</h3>
+      ${table(
+        'Linked jobs',
+        ['Job', 'Kind', 'Execution status', 'Fulfillment'],
+        r.jobs.map((j) => [h(j.id), label(j.kind), label(j.status), label(j.fulfillment)]),
+      )}
+      <h3>Landing attempts</h3>
+      ${table(
+        'Landing attempts',
+        ['Run', 'Stage', 'Observed', 'Outcome'],
+        r.landings.map((l) => [h(l.run), label(l.step), stamp(l.at), label(l.outcome)]),
+      )}
+    </section>
+    <section><h2>Outcome and limits</h2>
+      <p>Recorded outcome · ${label(lc?.outcome ?? 'unknown')}. A completed run or a passed job alone establishes no proof.</p>
+      ${
+        r.relatedChanges.length
+          ? `<h3>Assessments for changes named in this brief</h3>
+      <p>These counts cover published assessments for the exact pull requests in the brief. The assessments can come from other runs.</p>
+      ${table(
+        'Related assessments',
+        ['Change', 'Published claim outcomes'],
+        r.relatedChanges.map((c) => [
+          `<a href="/proofs/changes/${encodeURIComponent(c.key)}">${h(c.label)}</a>`,
+          Object.entries(c.outcomes)
+            .filter(([, n]) => n > 0)
+            .map(([name, n]) => label(name) + ' × ' + int(n))
+            .join(' · ') || 'No assessed claims',
+        ]),
+      )}`
+          : ''
+      }
+      <p>Missing measurements are shown as ${missing}. Time spent waiting is reported only when measured.
+        ${lc?.history !== 'complete' ? 'Earlier or incomplete history can omit legs, jobs and costs.' : ''}
+        No change or proof is attributed without a confirmed association.</p>
+    </section>
+  </article>`;
+}
+
+function dayTimeText(iso: string): string {
+  return `${dayMonthYear(iso)} · ${hhmm(iso)}`;
+}
+
+export function pendingBrief(r: BriefHistory, meta: MetaDoc): string {
+  return `<div class="pg-brief"><a class="back" href="/briefs">‹ All briefs</a>
+    <h1 class="title big">${h(r.title)}</h1><p class="note">${PENDING_BRIEF}</p></div>${renderHistory(r, meta)}`;
+}

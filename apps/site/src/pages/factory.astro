@@ -103,7 +103,8 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:factory'];
       <div class="sec-h"><h2 id="h-around">Around the factory</h2></div>
       <ul>
         <li><a class="link-row" href="/live"><span><b>Live activity</b> <span class="muted" data-queue-until={until}>{health.notice || (queue.active ? (queue.active.title ?? queue.active.id).replace(/^\d+\s·\s/, '') : 'View live status')}</span></span><span class="ar">›</span></a></li>
-        <li><a class="link-row" href="/queue"><span><b>Queue</b> <span class="muted" data-queue-until={until}>{health.notice || `${int(queue.startable)} briefs queued · ${families} families`}</span></span><span class="ar">›</span></a></li>
+        <li><a class="link-row" href="/throughput"><span><b>Throughput</b> <span class="muted">Brief completions, timing and cost</span></span><span class="ar">›</span></a></li>
+          <li><a class="link-row" href="/queue"><span><b>Queue</b> <span class="muted" data-queue-until={until}>{health.notice || `${int(queue.startable)} briefs queued · ${families} families`}</span></span><span class="ar">›</span></a></li>
         {calls && <li><a class="link-row" href="/trends#modelCalls"><span><b>Trends</b> <span class="muted">Peak {int(calls.peak.value)} model calls on {dayMonth(calls.peak.day)}</span></span><span class="ar">›</span></a></li>}
         <li><a class="link-row" href="/proofs?source=pull-requests"><span><b>Proofs</b> <span class="muted">{int(prCount)} pull requests checked</span></span><span class="ar">›</span></a></li>
       </ul>

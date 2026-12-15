@@ -9,6 +9,7 @@ export * from './browse.ts';
 export * from './canonical.ts';
 export * from './format.ts';
 export * from './viewer.ts';
+export * from './portfolio.ts';
 export * from './live.ts';
 export * from './devonly.ts';
 export * from './wire.ts';

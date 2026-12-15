@@ -2,7 +2,8 @@
  * Queue (/queue) and Brief (/briefs/<name>) SPA screens rendered synchronously from ViewerIndex.
  */
 import { PENDING_BRIEF, queueAvailability } from './coverage.ts';
-import type { MemberRow, MetaDoc, QueueDoc } from '@loop/contract';
+import { pendingBrief, renderHistory } from './portfolio.ts';
+import type { MemberRow, MetaDoc, QueueDoc, BriefHistory, ViewerBriefDoc } from '@loop/contract';
 import { dayTime, escHtml, hhmm, int } from '@loop/contract/format';
 import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
 import { renderQueueHead } from './shared.ts';
@@ -37,6 +38,7 @@ export function renderQueueContents(
       .join(' · ') || `${e.total} in all`;
   const header = `<h1 class="title page-h">Queue</h1>
     <p class="lead">${escHtml(intro)}</p>
+    <div class="pf-nav"><a href="/briefs">All briefs</a><a href="/throughput">Factory throughput</a></div>
     <span class="label">Observed <time datetime="${escHtml(queue.asOf)}">${escHtml(dayTime(queue.asOf))}</time> UTC</span>`;
   if (!availability.current) {
     const observed = !availability.unavailable && !availability.stale
@@ -108,30 +110,43 @@ function stepOf(m: MemberRow): { text: string; cls: string } {
 
 export function renderBriefScreen(route: Extract<ViewerRoute, { kind: 'brief' }>, idx: ViewerIndex): ScreenResult | null {
   const b = idx.briefsByName.get(route.name);
-  if (!b) return null;
-  const availability = queueAvailability(idx.doc.meta);
-  const running = b.status.label === 'Running' || b.status.label === 'Has the turn';
+  const entry = idx.doc.portfolio?.entries.find((r) => r.name === route.name);
+  if (!b && !entry) return null;
+  const title = b?.title ?? entry!.title;
+  return {
+    html: b ? renderBriefContents(b, idx.doc.meta, entry) : pendingBrief(entry!, idx.doc.meta),
+    section: 'briefs',
+    title,
+    fullTitle: `${title} · ${idx.doc.meta.tenant.name}`,
+    description: b?.lead[0]?.slice(0, 200) ?? idx.doc.meta.tenant.tagline,
+    canonical: route.canonical,
+    ogKey: 'home',
+  };
+}
+
+export function renderBriefContents(b: ViewerBriefDoc, meta: MetaDoc, record?: BriefHistory): string {
+  const availability = queueAvailability(meta);
   const slotsT = b.cohort.filter((m) => /^T\d/.test(m.slot)).map((m) => m.slot);
   const slotsX = b.cohort.filter((m) => /^X\d/.test(m.slot)).map((m) => m.slot);
 
-  const html = `<div class="pg-brief">
-    <a class="back" href="/queue">‹ Queue</a>
+  return `<div class="pg-brief">
+    <a class="back" href="/briefs">‹ All briefs</a>
     <span class="label">Brief · ${escHtml(b.name)}</span>
     <h1 class="title big">${escHtml(b.title)}</h1>
     ${b.byline ? `<p class="by">${escHtml(b.byline)}</p>` : ''}
     <div class="grid">
       <div class="main">
-        ${availability.current || b.status.label === 'Archived' ? `<dl class="facts status"${availability.until && b.status.label !== 'Archived' ? ` data-queue-until="${availability.until}"` : ''}>
-          <div><dt>Status</dt><dd>${escHtml(running ? 'Running now' : b.status.label)}</dd></div>
+        ${availability.current || ['Archived', 'Done', 'Withdrawn'].includes(b.status.label) ? `<dl class="facts status"${availability.until && !['Archived', 'Done', 'Withdrawn'].includes(b.status.label) ? ` data-queue-until="${availability.until}"` : ''}>
+          <div><dt>Status</dt><dd>${escHtml(b.status.label)}</dd></div>
           ${b.status.since ? `<div><dt>Since</dt><dd><time datetime="${escHtml(b.status.since)}">${escHtml(dayTime(b.status.since))}</time></dd></div>` : ''}
           ${b.status.total > 0 ? `<div><dt>Cases started</dt><dd>${b.status.started} of ${b.status.total}</dd></div>` : ''}
-          ${b.status.agent ? `<div><dt>Domain agent</dt><dd class="mono">${escHtml(b.status.agent)}</dd></div>` : ''}
+          ${b.status.agent ? `<div><dt>Configured domain agent</dt><dd class="mono">${escHtml(b.status.agent)}</dd></div>` : ''}
         </dl>` : `<p class="note">${availability.notice}</p>`}
         ${b.lead.map((p) => `<p class="body">${escHtml(p)}</p>`).join('')}
         ${b.sections.length > 0 ? `<section><h2 class="small sh">In the full brief</h2><ul class="toc">${b.sections.map((s) => `<li>${escHtml(s.heading)}</li>`).join('')}</ul></section>` : ''}
         <ul class="links">
           <li><a class="link-row" href="${escHtml(b.url)}"><span>Read the whole brief on GitHub · ${int(b.words)} words</span><span class="ar">›</span></a></li>
-          ${b.hasCase ? '<li><a class="link-row" href="/live?tab=settings"><span>Its settings and agents</span><span class="ar">›</span></a></li>' : ''}
+          ${record ? '<li><a class="link-row" href="#execution"><span>Timeline and agent settings</span><span class="ar">↓</span></a></li>' : ''}
           <li><a class="link-row" href="/live"><span>Watch it live</span><span class="ar">›</span></a></li>
         </ul>
       </div>
@@ -150,15 +165,5 @@ export function renderBriefScreen(route: Extract<ViewerRoute, { kind: 'brief' }>
           : ''
       }
     </div>
-  </div>`;
-
-  return {
-    html,
-    section: 'briefs',
-    title: b.title,
-    fullTitle: `${b.title} · ${idx.doc.meta.tenant.name}`,
-    description: b.lead[0]?.slice(0, 200) ?? idx.doc.meta.tenant.tagline,
-    canonical: route.canonical,
-    ogKey: 'home',
-  };
+  </div>${record ? `<div id="execution">${renderHistory(record,meta)}</div>` : '<p class="note">Execution history unavailable in this snapshot.</p>'}`;
 }

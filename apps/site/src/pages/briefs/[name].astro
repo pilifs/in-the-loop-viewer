@@ -1,83 +1,26 @@
 ---
-/** One brief: its status, lead, sections, and the cohort of cases with where each stands. */
-import { queueAvailability } from '@client/screens/coverage.ts';
+import { renderBriefContents } from '@client/screens/queue-brief.ts';
+import { pendingBrief } from '@client/screens/portfolio.ts';
 import Base from '../../layouts/Base.astro';
 import { chrome } from '../../lib/page.ts';
 import { maybeDoc } from '../../lib/store.ts';
-import { dayTime, int } from '../../lib/format.ts';
 import { POLICIES } from '../../lib/cache.ts';
 
 const name = Astro.params.name ?? '';
+if (!/^[a-z0-9][a-z0-9-]{0,120}$/.test(name)) return new Response(null, { status: 404 });
 const c = await chrome(Astro.locals.tenant, Astro.locals.timings);
-const b = /^[a-z0-9][a-z0-9-]{0,120}$/.test(name) ? await maybeDoc(c.tenant, 'brief', `briefs/${name}`, c.snap) : null;
-if (!b) {
-  Astro.locals.cache = POLICIES.page;
-  return new Response(null, { status: 404 });
-}
-const availability = queueAvailability(c.meta);
-const running = b.status.label === 'Running' || b.status.label === 'Has the turn';
-const caseDoc = `cases/${b.name}` in c.snap.documents;
-const stepOf = (m: (typeof b.cohort)[number]) => {
-  if (m.stands === 'archived') return { text: 'archived', cls: 'archived' };
-  if (!availability.current) return { text: 'unknown', cls: 'waiting' };
-  if (m.stands === 'done') return { text: 'done', cls: 'done' };
-  if (m.stands === 'set-aside') return { text: 'set aside', cls: 'aside' };
-  const cur = Object.entries(m.steps).find(([, s]) => s === 'running');
-  if (cur) return { text: cur[0], cls: 'running' };
-  const next = Object.entries(m.steps).find(([, s]) => s === 'next');
-  if (next) return { text: `${next[0]} next`, cls: 'next' };
-  return { text: 'waiting', cls: 'waiting' };
-};
-const slotsT = b.cohort.filter((m) => /^T\d/.test(m.slot)).map((m) => m.slot);
-const slotsX = b.cohort.filter((m) => /^X\d/.test(m.slot)).map((m) => m.slot);
-Astro.locals.cache = running ? POLICIES.live : POLICIES.page;
-Astro.locals.tags = [`s:${c.snap.id}`, `brief:${b.name}`];
+const [b, portfolio] = await Promise.all([
+  maybeDoc(c.tenant, 'brief', `briefs/${name}`, c.snap),
+  maybeDoc(c.tenant, 'portfolio', 'portfolio', c.snap),
+]);
+const entry = portfolio?.entries.find((e) => e.name === name);
+if (!b && !entry) return new Response(null, { status: 404 });
+const title = b?.title ?? entry!.title;
+const html = b ? renderBriefContents({...b, hasCase: `cases/${name}` in c.snap.documents}, c.meta, entry) :
+  pendingBrief(entry!, c.meta);
+Astro.locals.cache = POLICIES.page;
+Astro.locals.tags = [`s:${c.snap.id}`, `brief:${name}`];
 ---
-<Base c={c} section="briefs" title={b.title} description={b.lead[0]?.slice(0, 200)}>
-  <div class="pg-brief">
-  <a class="back" href="/queue">‹ Queue</a>
-  <span class="label">Brief · {b.name}</span>
-  <h1 class="title big">{b.title}</h1>
-  {b.byline && <p class="by">{b.byline}</p>}
-  <div class="grid">
-    <div class="main">
-      {availability.current || b.status.label === 'Archived' ? <dl class="facts status" data-queue-until={b.status.label === 'Archived' ? undefined : availability.until}>
-        <div><dt>Status</dt><dd>{running ? 'Running now' : b.status.label}</dd></div>
-        {b.status.since && <div><dt>Since</dt><dd><time datetime={b.status.since}>{dayTime(b.status.since)}</time></dd></div>}
-        {b.status.total > 0 && <div><dt>Cases started</dt><dd>{b.status.started} of {b.status.total}</dd></div>}
-        {b.status.agent && <div><dt>Domain agent</dt><dd class="mono">{b.status.agent}</dd></div>}
-      </dl> : <p class="note">{availability.notice}</p>}
-      {b.lead.map((p) => <p class="body">{p}</p>)}
-      {b.sections.length > 0 && (
-        <section>
-          <h2 class="small sh">In the full brief</h2>
-          <ul class="toc">{b.sections.map((s) => <li>{s.heading}</li>)}</ul>
-        </section>
-      )}
-      <ul class="links">
-        <li><a class="link-row" href={b.url}><span>Read the whole brief on GitHub · {int(b.words)} words</span><span class="ar">›</span></a></li>
-        {caseDoc && <li><a class="link-row" href="/live?tab=settings"><span>Its settings and agents</span><span class="ar">›</span></a></li>}
-        <li><a class="link-row" href="/live"><span>Watch it live</span><span class="ar">›</span></a></li>
-      </ul>
-    </div>
-    {b.cohort.length > 0 && (
-      <section class="side" aria-labelledby="h-cohort">
-        <div class="sec-h"><h2 id="h-cohort">The cohort</h2><span class="small">{b.cohort.length} {b.cohort.length === 1 ? 'case' : 'cases'}</span></div>
-        <ol class="cohort">
-          {b.cohort.map((m) => {
-            const st = stepOf(m);
-            return (
-              <li>
-                <span class="slot">{m.slot}</span>
-                <span class="who">{m.url ? <a href={m.url}>{m.label}</a> : m.label}{m.title && <span class="small">{m.title}</span>}</span>
-                <span class:list={['st', st.cls]} data-queue-until={availability.current && m.stands !== 'archived' ? availability.until : undefined}>{st.text}</span>
-              </li>
-            );
-          })}
-        </ol>
-        {slotsT.length > 0 && slotsX.length > 0 && <p class="note">{slotsT[0]}–{slotsT.at(-1)} test transfer of the existing proof methods. {slotsX[0]}–{slotsX.at(-1)} look for where the abstraction breaks down.</p>}
-      </section>
-    )}
-  </div>
-  </div>
+<Base c={c} section="briefs" title={title} description={b?.lead[0]?.slice(0, 200) ?? c.meta.tenant.tagline}>
+  <Fragment set:html={html} />
 </Base>

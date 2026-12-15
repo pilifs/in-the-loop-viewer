@@ -19,6 +19,8 @@ const cur = (s: string) => (s === section ? 'page' : undefined);
     <a href="/proofs" aria-current={cur('proofs')}>Proofs<span class="meta">{int(c.meta.nav.mergedPrs)} PRS</span></a>
     <a href="/factory" aria-current={cur('factory')}>Factory</a>
     <a href="/trends" aria-current={cur('trends')}>Trends</a>
+    <a href="/briefs" aria-current={cur('briefs')}>Briefs</a>
+    <a href="/throughput">Throughput</a>
     <a href="/queue" aria-current={cur('queue')}>Queue</a>
     <a href="/live" aria-current={cur('live')}>Live activity{liveLabel && <span class="meta live-part"><span class="dot"></span>{liveLabel}</span>}</a>
     <a href="/issues" aria-current={cur('issues')}>Confirmed findings</a>

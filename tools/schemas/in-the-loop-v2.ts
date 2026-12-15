@@ -32,6 +32,40 @@ const obj = (props: Record<string, S>, optional: string[] = []): S => ({
   required: Object.keys(props).filter((k) => !optional.includes(k) && !props[k]!['x-dev-only']),
 });
 
+// Optional, read-compatible extension. The public timeline only accepts named
+// observations and opaque run/job keys. No prose, private session bindings or payloads.
+const label: S = { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$' };
+const lifecycle = obj({
+  v: { type: 'integer', const: 1 },
+  submitted: nul(iso),
+  admission: nul(enumOf('manual', 'auto')),
+  project: nul(label),
+  workflow: nul(label),
+  outcome: nul(label),
+  review: nul(label),
+  history: enumOf('complete', 'partial', 'unknown'),
+  watcherInterventions: nul(int),
+  stages: arr(obj({ step: label, at: nul(iso), source: enumOf('journal', 'watch', 'queue') })),
+  executions: arr(obj({
+    phase: label,
+    run: label,
+    leg: nul({ type: 'integer', minimum: 1 }),
+    started: nul(iso),
+    ended: nul(iso),
+    status: label,
+    client: nul(label),
+    model: nul(label),
+    effort: nul(label),
+    settingsSource: enumOf('recorded', 'configured', 'unknown'),
+    timeSource: enumOf('watch', 'journal', 'queue', 'unknown'),
+    jobs: arr(label),
+    waiting: nul(bool),
+    waitingMs: nul(int),
+    usd: nul({ type: 'number', minimum: 0 }),
+    costSource: enumOf('turns', 'partial', 'unknown'),
+  }, ['waitingMs'])),
+}, ['watcherInterventions', 'admission']);
+
 const tokens = obj({
   input: int,
   output: int,
@@ -239,7 +273,8 @@ export const ELEMENTS_V2: Record<string, { lane: 'records' | 'live'; description
       landed: dev(map(str)),
       deadLetter: bool,
       flagged: nul(str),
-    }),
+      lifecycle,
+    }, ['lifecycle']),
   },
   queue: {
     lane: 'records',

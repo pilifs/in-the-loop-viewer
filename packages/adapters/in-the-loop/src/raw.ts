@@ -205,6 +205,7 @@ export interface RawFamily {
 
 /** A queue entry: one brief or case with its settings and progress. */
 export interface RawCase {
+  lifecycle?: import('@loop/contract').BriefLifecycle;
   name: string;
   kind: string | null; // "pull-requests" | "product" | …
   state: string; // "done" | "setup" | "domain" | "queued" | …

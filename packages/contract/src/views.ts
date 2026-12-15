@@ -340,6 +340,7 @@ export interface OgDoc {
 }
 
 export interface DocTypes {
+  portfolio: import('./portfolio.ts').PortfolioDoc;
   og: OgDoc;
   meta: MetaDoc;
   copy: CopyDoc;

@@ -16,6 +16,8 @@ export const FILTERS: RouteRules = {
   kind: { values: ['new', 'pre-existing'] },
   verified: { values: ['1d', '7d', '30d'] },
 };
+const FACET: Rule = { pattern: /^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$/ };
+const UTC_DAY: Rule = { pattern: /^\d{4}-\d{2}-\d{2}$/ };
 const PERIOD: Rule = { values: ['day', 'week', 'month', 'all'], default: 'all' };
 const SHOW: Rule = { pattern: /^(?:[1-9]\d{0,3}|all)$/, default: '20' };
 
@@ -23,6 +25,11 @@ const SHOW: Rule = { pattern: /^(?:[1-9]\d{0,3}|all)$/, default: '20' };
 export const RULES: Array<{ match: RegExp; params: RouteRules }> = [
   { match: /^\/$/, params: { period: PERIOD } },
   { match: /^\/factory$/, params: { period: PERIOD } },
+  { match: /^\/(?:briefs|throughput)$/, params: {
+    q: { pattern: /^[^\u0000-\u001f\u007f]{1,150}$/ },
+    project: FACET, workflow: FACET, model: FACET, status: FACET,
+    from: UTC_DAY, to: UTC_DAY, outcome: FACET, show: SHOW,
+  } },
   { match: /^\/proofs$/, params: { ...FILTERS, show: SHOW } },
   { match: /^\/proofs\/projects$/, params: { ...FILTERS, sort: { values: ['reviewed', 'issues', 'az'], default: 'reviewed' }, show: SHOW } },
   { match: /^\/proofs\/changes\/[a-z0-9][a-z0-9-]{0,120}$/, params: { outcome: { values: ['formal', 'observed', 'refuted', 'open'] } } },

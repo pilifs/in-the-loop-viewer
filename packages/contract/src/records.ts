@@ -147,6 +147,10 @@ export interface StepRecord {
 
 /** A run: one brief or case making its way through the factory's steps. */
 export interface RunRecord {
+  lifecycle?: import('./portfolio.ts').BriefLifecycle;
+  /** Explicit public phase assignments as recorded by the queue. */
+  runNames?: string[];
+  observedState?: string;
   id: string;
   kind: string | null;
   title: string;

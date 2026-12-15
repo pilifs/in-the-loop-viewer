@@ -16,7 +16,9 @@ import {
 import { assertReleaseReady, placeholdersIn } from './editorial.ts';
 export { placeholdersIn } from './editorial.ts';
 
-export const COMPILER = { version: '1.1.0' } as const;
+import { buildPortfolio } from './portfolio.ts';
+
+export const COMPILER = { version: '1.2.0' } as const;
 
 function pinnedLinks(tenant: TenantManifest, sha: string | null): TenantManifest['links'] {
   if (!sha || !isHex40(sha)) return tenant.links;
@@ -465,6 +467,8 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       .filter((k) => k.about),
   };
   docs.set('queue', queueDoc);
+  const portfolio = buildPortfolio(r, cKeys);
+  docs.set('portfolio', portfolio);
 
   const sortedRuns = [...r.runs].sort((a, b) => a.id.localeCompare(b.id));
   for (const d of [...r.documents].sort((a, b) => a.id.localeCompare(b.id))) {
@@ -479,12 +483,12 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       : [];
     const status =
       run?.state === 'archived' ? 'Archived'
-      : group && group.id === r.queue.turn.group ? 'Has the turn'
       : run?.state === 'done' ? 'Done'
+      : run?.state === 'removed' ? 'Withdrawn'
+      : group && group.id === r.queue.turn.group ? 'Has the turn'
       : run?.state === 'running' ? 'Running'
       : run?.state === 'queued' ? 'Waiting its turn'
       : run?.state === 'set-aside' ? 'Set aside'
-      : run?.state === 'removed' ? 'Withdrawn'
       : 'Not queued';
     const brief: BriefDoc = {
       v,
@@ -497,7 +501,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       url: d.url,
       status: {
         label: status,
-        since: group?.id === r.queue.turn.group ? r.queue.turn.since : (run?.added ?? null),
+        since: status === 'Has the turn' ? r.queue.turn.since : null,
         started: cohort.filter((m) => m.stands !== 'waiting').length,
         total: cohort.length,
         agent: domainAgent(run),
@@ -711,7 +715,8 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
         at: j.finishedAt ?? j.startedAt ?? j.submittedAt,
         ...(j.executionStatus !== undefined ? { executionStatus: j.executionStatus } : {}),
         ...(j.fulfillmentStatus !== undefined ? { fulfillmentStatus: j.fulfillmentStatus } : {}),
-        ...(j.conclusion !== undefined ? { conclusion: j.conclusion } : {}),
+        // A producer can fall back to a free-text job summary here. The public
+        // recent list needs only the execution and fulfillment statuses.
         ...(j.derived !== undefined ? { derived: j.derived } : {}),
       })),
   };
@@ -753,6 +758,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     recent: recentDoc,
     prompts,
     briefs: viewerBriefs,
+    portfolio,
   };
   docs.set('viewer', viewerDoc);
 
@@ -799,7 +805,7 @@ function caseSettings(run: RunRecord): Array<{ label: string; value: string }> {
   }
   if (s.handover === 'compact' && s.handoverCompactAt) out.push({ label: 'Handover', value: `Before a step starts, a session past ${s.handoverCompactAt} tokens is compacted first` });
   if (s.memory) out.push({ label: 'Memory cap', value: `${s.memory} per run` });
-  if (s.prompt) out.push({ label: 'Prompts', value: s.prompt });
+  // Legacy settings may include executable prompts. They never belong in a public case.
   out.push({ label: 'Hold the queue after', value: s.hold === 'true' || s.holdAfter === 'true' ? 'Yes' : 'No' });
   return out;
 }

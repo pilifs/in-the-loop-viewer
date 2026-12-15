@@ -8,9 +8,30 @@ The viewer repository owns the published v2 schema bundle and byte test vectors:
 
 - Bundle directory: `packages/contract/schemas/streams/in-the-loop/v2/`
 - Digest inventory: `packages/contract/schemas/streams/in-the-loop/v2/digests.json`
-- Bundle SHA-256: `de4fa49767aadfd7c97570052edbafcbfa2a2366c86f3248b1c8264708478e26`
+- Bundle SHA-256: `8ea98e69a1d04de4e79ed372c5e09b48e166668777643cdca3238911f8f1209a`
 - 222-byte interop vector (`vectors/commit-day-interop.ndjson`):
   - SHA-256: `5506dd795ff5d592b0c5eb0236399be8a8f3fae476a95fd2fc43c72b87640874`
+
+The v2 case row now accepts an optional `lifecycle` object at version 1. Its schema is closed.
+Update the ingest validator, compiler and site **before** enabling lifecycle emission in the factory.
+The previous validator rejects the additional property. The new one still accepts existing v2 rows
+and the original interop vector. Compare both repositories' digest inventories before rollout.
+Before reverting the validator, stop emission and select an epoch readable by the previous version.
+
+The compiler projects admitted queue entries to `portfolio` and embeds the same data in `viewer`.
+The catalogue at `/briefs` filters by UTC admission day. `/throughput` uses UTC end day.
+Open an entry to see the published brief or its pending notice, phase observations, configuration
+and measured execution legs. Models used in filters include configured and observed models.
+Model spend aggregates only recorded models with attributable turn costs. Partial costs appear
+only on the relevant leg. Repeated setup counts entries with multiple observed setup legs.
+Overlapping legs cannot be added to measure total factory wall time. Missing time, wait, intervention
+and cost evidence stays unknown. Completion and job status carry no independent proof verdict.
+
+Keep intake notes, prompts, session bindings and attachment contents out of the stream. The history
+projection counts public session work and joins jobs and landings by explicit unambiguous identifiers.
+Assessments link only when the public cohort and the recorded change share an exact PR URL.
+The projection never allocates a shared session's total bill or constructs change links by proximity. Older snapshots
+without a portfolio remain readable and report when the history is unavailable.
 
 Use the synthetic fixture for a local smoke test. It cannot authorize activation.
 

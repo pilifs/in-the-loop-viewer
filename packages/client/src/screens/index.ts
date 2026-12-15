@@ -16,6 +16,7 @@ import { renderChangeStoryScreen, renderIssueDetailScreen } from './detail.ts';
 import { renderFactoryScreen } from './factory.ts';
 import { renderAboutScreen, renderTrendsScreen } from './trends-about.ts';
 import { renderBriefScreen, renderQueueScreen } from './queue-brief.ts';
+import { renderPortfolioScreen } from './portfolio.ts';
 import { renderLiveScreen } from './live.ts';
 import type { ScreenRenderContext, ScreenResult } from './types.ts';
 
@@ -41,6 +42,9 @@ export function renderScreen(route: ViewerRoute, idx: ViewerIndex, ctx: ScreenRe
       return renderAboutScreen(route, idx);
     case 'queue':
       return renderQueueScreen(route, idx);
+    case 'catalogue':
+    case 'throughput':
+      return renderPortfolioScreen(route, idx);
     case 'brief':
       return renderBriefScreen(route, idx);
     case 'live':

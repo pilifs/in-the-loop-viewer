@@ -1,0 +1,16 @@
+---
+import Base from '../layouts/Base.astro';
+import { renderPortfolio } from '@client/screens/portfolio.ts';
+import { chrome } from '../lib/page.ts';
+import { maybeDoc } from '../lib/store.ts';
+import { POLICIES } from '../lib/cache.ts';
+
+const c = await chrome(Astro.locals.tenant, Astro.locals.timings);
+const portfolio = await maybeDoc(c.tenant, 'portfolio', 'portfolio', c.snap);
+const title = Astro.url.pathname === '/throughput' ? 'Factory throughput' : 'Briefs';
+Astro.locals.cache = POLICIES.page;
+Astro.locals.tags = [`s:${c.snap.id}`, 'p:briefs'];
+---
+<Base c={c} section="briefs" title={title} description={title} og="factory">
+  <Fragment set:html={renderPortfolio(Astro.url, c.meta, portfolio ?? undefined)} />
+</Base>

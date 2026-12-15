@@ -65,6 +65,7 @@ export interface ViewerDocV1 extends Doc {
   recent: RecentDoc;
   prompts: PromptsDoc['prompts'];
   briefs: Record<string, ViewerBriefDoc>;
+  portfolio?: import('./portfolio.ts').PortfolioDoc;
 }
 
 export interface ViewerIndex {
@@ -260,6 +261,7 @@ export type ViewerRoute =
   | { kind: 'trends'; section: 'trends'; canonical: string; hash: string }
   | { kind: 'about'; section: 'about'; canonical: string; hash: string }
   | { kind: 'queue'; section: 'queue'; canonical: string; hash: string }
+  | { kind: 'catalogue' | 'throughput'; section: 'briefs'; url: URL; canonical: string; hash: string }
   | { kind: 'brief'; section: 'briefs'; name: string; canonical: string; hash: string }
   | { kind: 'live'; section: 'live'; agent?: string; tab: 'log' | 'family' | 'settings'; show: 'all' | 'io'; canonical: string; hash: string; url: URL };
 
@@ -352,6 +354,9 @@ export function parseViewerRoute(input: URL | string, origin = 'https://viewer.l
   if (path === '/queue') {
     return { kind: 'queue', section: 'queue', canonical: canon, hash };
   }
+  if (path === '/briefs' || path === '/throughput') {
+    return { kind: path === '/briefs' ? 'catalogue' : 'throughput', section: 'briefs', url: u, canonical: canon, hash };
+  }
   const brMatch = /^\/briefs\/([a-z0-9][a-z0-9-]{0,120})$/.exec(path);
   if (brMatch) {
     return { kind: 'brief', section: 'briefs', name: brMatch[1]!, canonical: canon, hash };
@@ -378,6 +383,6 @@ export function parseViewerRoute(input: URL | string, origin = 'https://viewer.l
 export function routeExistsInIndex(route: ViewerRoute, idx: ViewerIndex): boolean {
   if (route.kind === 'change') return idx.byKey.has(route.key);
   if (route.kind === 'issue') return idx.regressionsById.has(route.id);
-  if (route.kind === 'brief') return idx.briefsByName.has(route.name);
+  if (route.kind === 'brief') return idx.briefsByName.has(route.name) || Boolean(idx.doc.portfolio?.entries.some((b) => b.name === route.name));
   return true;
 }

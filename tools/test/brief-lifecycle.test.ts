@@ -1,0 +1,267 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  STREAM_SCHEMAS,
+  StreamValidator,
+  WIRE_SCHEMA_V2,
+  WIRE_STREAM,
+  canonicalPath,
+  type BriefExecution,
+  type BriefLifecycle,
+  type MetaDoc,
+  type PortfolioDoc,
+  type RawState,
+  type TenantManifest,
+} from '../../packages/contract/src/index.ts';
+import adapter from '../../packages/adapters/in-the-loop/src/index.ts';
+import { compile } from '../../packages/compiler/src/index.ts';
+import {
+  elapsed,
+  filterPortfolio,
+  renderHistory,
+  renderPortfolio,
+  throughput,
+} from '../../packages/client/src/screens/portfolio.ts';
+
+const tenant = JSON.parse(
+  readFileSync(new URL('../../tenants/in-the-loop/tenant.json', import.meta.url), 'utf8'),
+) as TenantManifest;
+const at = '2026-12-14T23:59:00.000Z';
+const ended = '2026-12-14T20:02:00-04:00';
+const source = { seq: 1, sha: 'a'.repeat(40), at };
+const entry = {
+  name: 'demo',
+  kind: 'proof',
+  state: 'done',
+  done: ['setup-start'],
+  runs: { setup: 'demo-setup' },
+  settings: { setup: 'plan', effort: 'high' },
+  added: at,
+  ended,
+  family: 'demo',
+  member: null,
+  brief: 'briefs/accepted/demo.md',
+  deadLetter: false,
+  flagged: null,
+};
+const leg: BriefExecution = {
+  phase: 'setup',
+  run: 'demo-setup',
+  leg: 1,
+  started: at,
+  ended,
+  status: 'finished',
+  timeSource: 'watch',
+  client: 'codex',
+  model: 'observed',
+  effort: 'high',
+  settingsSource: 'recorded',
+  jobs: ['job-a', 'absent'],
+  waiting: null,
+  waitingMs: 3000,
+  usd: 0.75,
+  costSource: 'turns',
+};
+const history: BriefLifecycle = {
+  v: 1,
+  submitted: at,
+  admission: 'auto',
+  project: 'example/project',
+  workflow: 'proof',
+  outcome: 'done',
+  review: 'waived',
+  watcherInterventions: 0,
+  history: 'partial',
+  stages: [
+    { step: 'submitted', at, source: 'queue' },
+    { step: 'setup-start', at: null, source: 'queue' },
+  ],
+  executions: [leg, { ...leg, leg: 2, status: 'waiting', waitingMs: null, waiting: true, usd: 2.25, costSource: 'partial' }],
+};
+const url = (path: string) => new URL(path, 'https://viewer.invalid');
+
+function fixture() {
+  const job = {
+    id: 'job-a',
+    title: 'Setup',
+    capabilities: [],
+    run: 'demo-setup',
+    session: null,
+    status: 'passed',
+    fulfillmentStatus: 'unfulfilled',
+    conclusion: 'private-summary',
+  };
+  const state: RawState = new Map();
+  state.set(
+    'case',
+    new Map<string, unknown>([
+      [
+        'demo',
+        { ...entry, lifecycle: history, settings: { ...entry.settings, session: 'private-binding', prompt: 'private-note' } },
+      ],
+      ['legacy', { ...entry, name: 'legacy', runs: {}, state: 'archived' }],
+    ]),
+  );
+  state.set(
+    'job',
+    new Map([
+      ['job-a', job],
+      ['job-b', { ...job, id: 'job-b', run: 'unrelated' }],
+    ]),
+  );
+  state.set('landing', new Map([['demo-setup#one', { run: 'demo-setup', stage: 'setup', closed: ended, outcome: 'landed' }]]));
+  state.set(
+    'session',
+    new Map([
+      [
+        'private-id',
+        {
+          id: 'private-id',
+          tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          models: [],
+          efforts: [],
+          queue: { worked: ['setup', 'setup', 'domain'].map((phase) => ({ entry: 'demo', phase, started: at })) },
+        },
+      ],
+    ]),
+  );
+  const records = adapter.toRecords(state, { tenant, source });
+  const docs = compile(records, tenant);
+  return { portfolio: docs.get('portfolio') as PortfolioDoc, meta: docs.get('meta') as MetaDoc, docs };
+}
+
+describe('public brief history', () => {
+  it('keeps old v2 rows readable and rejects private fields or invalid leg evidence', () => {
+    const validator = new StreamValidator(STREAM_SCHEMAS[WIRE_SCHEMA_V2]!);
+    const check = (fields: object) =>
+      validator.check(
+        {
+          v: 1,
+          stream: WIRE_STREAM,
+          seq: 1,
+          at,
+          source: { sha: source.sha },
+          type: 'case',
+          key: 'demo',
+          data: { ...entry, ...fields },
+        },
+        { forbidDevOnly: true },
+      );
+    expect(check({})).toEqual([]);
+    expect(check({ lifecycle: history, settings: { setupClient: 'codex' } })).toEqual([]);
+    expect(check({ lifecycle: history, settings: { session: 'private' } })).toContain(
+      'case lifecycle contains a nonpublic setting',
+    );
+    for (const bad of [
+      { prompt: 'private' },
+      { session: 'binding' },
+      { attachments: [] },
+      { project: '/local/path' },
+      { v: 2 },
+      { executions: [{ ...leg, waitingMs: -1 }] },
+      { executions: [{ ...leg, note: 'private' }] },
+    ]) {
+      expect(check({ lifecycle: { ...history, ...bad } }).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('projects the same public history for the standalone and warm pages', () => {
+    const { portfolio, meta, docs } = fixture();
+    const [row, legacy] = portfolio.entries;
+    expect(row).toMatchObject({
+      name: 'demo',
+      models: ['observed', 'plan'],
+      document: false,
+      jobs: [{ id: 'job-a', fulfillment: 'unfulfilled' }],
+      landings: [{ outcome: 'landed' }],
+    });
+    expect(row?.sessions).toBe(1);
+    expect(row?.sessionsByPhase).toEqual([
+      { phase: 'domain', count: 1 },
+      { phase: 'setup', count: 1 },
+    ]);
+    expect(JSON.stringify(portfolio)).not.toMatch(/private-|absent|job-b/);
+    expect(JSON.stringify(docs.get('cases/demo'))).not.toMatch(/private-(note|binding|summary)/);
+    expect(JSON.stringify(docs.get('viewer'))).not.toMatch(/private-(note|binding|summary)/);
+    expect(legacy).toMatchObject({ status: 'archived', lifecycle: null, jobs: [], landings: [] });
+    expect(renderHistory(row!, meta)).toContain('2 legs across 1 run');
+    expect(renderHistory(row!, meta)).toContain('$2.25 (partial)');
+    expect(renderPortfolio(url('/briefs'), meta, portfolio)).toContain('Brief pending publication');
+    expect(renderPortfolio(url('/briefs'), meta)).toContain('inventory unavailable');
+  });
+
+  it('links assessments by exact published PR URL and keeps them separate from this run’s outcome', () => {
+    const state: RawState = new Map();
+    const url = 'https://github.com/acme/demo/pull/1';
+    state.set('case', new Map([['demo', { ...entry, lifecycle: history }]]));
+    state.set(
+      'brief',
+      new Map([
+        [
+          'demo',
+          {
+            name: 'demo',
+            title: 'Demo',
+            path: entry.brief,
+            byline: '',
+            sections: [],
+            lead: [],
+            words: 5,
+            cohort: [{ case: 'T1', prLabel: 'demo #1', prUrl: url, title: 'Feature' }],
+          },
+        ],
+      ]),
+    );
+    state.set(
+      'change',
+      new Map(
+        [1, 10].map((n) => [
+          String(n),
+          {
+            id: 'pr:github.com/acme/demo#' + n,
+            origin: 'open-source',
+            title: 'Feature',
+            upstream: { url: url.slice(0, -1) + n, org: 'acme', repo: 'demo', number: n, kind: 'pull-request' },
+            examples: [],
+            reviews: [],
+            verifiedAt: at,
+          },
+        ]),
+      ),
+    );
+    const docs = compile(adapter.toRecords(state, { tenant, source }), tenant);
+    const row = (docs.get('portfolio') as PortfolioDoc).entries[0]!;
+    expect(row.relatedChanges.map((c) => c.label)).toEqual(['demo #1']);
+    expect(renderHistory(row, docs.get('meta') as MetaDoc)).toContain('No assessed claims');
+  });
+
+  it('filters admissions and completions on their own UTC dates, keeping unknowns searchable', () => {
+    const {
+      portfolio: { entries },
+    } = fixture();
+    const names = (path: string) => filterPortfolio(entries, url(path)).map((r) => r.name);
+    expect(
+      names('/briefs?q=JOB-A&project=example%2Fproject&workflow=proof&model=observed&status=done&outcome=done&to=2026-12-14'),
+    ).toEqual(['demo']);
+    expect(names('/briefs?from=2026-12-15')).toEqual([]);
+    expect(names('/throughput?from=2026-12-15&model=plan&status=done')).toEqual(['demo']);
+    expect(names('/briefs?project=unknown')).toEqual(['legacy']);
+    expect(canonicalPath(url('/briefs?secret=none&status=done&q=job'))).toBe('/briefs?q=job&status=done');
+  });
+
+  it('splits only evidenced waits, excludes partial bills and preserves measured zero', () => {
+    const {
+      portfolio: { entries },
+    } = fixture();
+    const report = throughput(entries);
+    expect(report).toContain('15 Dec 2026');
+    expect(report).toContain('<b>1</b>Repeated setup');
+    expect(report).toContain('<b>0</b>Watcher interventions');
+    expect(report).toContain('<td>1</td><td>3 s</td><td>2 min</td>');
+    expect(report).toContain('$0.75');
+    expect(report).not.toContain('$2.25');
+    expect(elapsed(ended, at)).toBeNull();
+    expect(elapsed(null, at)).toBeNull();
+    expect(elapsed(at, at)).toBe(0);
+  });
+});

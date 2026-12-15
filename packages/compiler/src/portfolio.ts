@@ -130,7 +130,7 @@ export function buildPortfolio(r: FactoryRecords, changeKeys: Map<string, string
     const assignments = new Map<string, Set<string>>();
     for (const { run, step } of session.work) {
       if (!assignments.has(run)) assignments.set(run, new Set());
-      if (['generate', 'setup', 'domain', 'review'].includes(step)) assignments.get(run)!.add(step);
+      if (['generate', 'setup', 'domain', 'review', 'final'].includes(step)) assignments.get(run)!.add(step);
     }
     for (const [name, steps] of assignments) {
       sessions.set(name, (sessions.get(name) ?? 0) + 1);

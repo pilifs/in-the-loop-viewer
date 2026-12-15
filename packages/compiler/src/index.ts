@@ -464,6 +464,7 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
       run?.state === 'archived' ? 'Archived'
       : run?.state === 'done' ? 'Done'
       : run?.state === 'removed' ? 'Withdrawn'
+      : run?.state === 'running' && run.observedState === 'final' && !run.progress.includes('domain-land') ? 'Final review'
       : group && group.id === r.queue.turn.group ? 'Has the turn'
       : run?.state === 'running' ? 'Running'
       : run?.state === 'queued' ? 'Waiting its turn'

@@ -135,7 +135,7 @@ function fixture() {
           tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
           models: [],
           efforts: [],
-          queue: { worked: ['setup', 'setup', 'domain'].map((phase) => ({ entry: 'demo', phase, started: at })) },
+          queue: { worked: ['setup', 'setup', 'domain', 'final', 'final'].map((phase) => ({ entry: 'demo', phase, started: at })) },
         },
       ],
     ]),
@@ -163,6 +163,12 @@ describe('public brief history', () => {
         { forbidDevOnly: true },
       );
     expect(check({})).toEqual([]);
+    expect(check({
+      state: 'final',
+      done: ['domain-start', 'review-start', 'final-start'],
+      runs: { domain: 'demo', review: 'demo-review', final: 'demo-final' },
+      lifecycle: { ...history, executions: [{ ...leg, phase: 'final', run: 'demo-final' }] },
+    })).toEqual([]);
     expect(check({ lifecycle: history, settings: { setupClient: 'codex' } })).toEqual([]);
     expect(check({ lifecycle: { ...history, preparations: [prep] }, settings: { earlySetup: 'yes' } })).toEqual([]);
     expect(check({ lifecycle: history, settings: { earlySetup: 'private' } })).not.toEqual([]);
@@ -197,6 +203,7 @@ describe('public brief history', () => {
     expect(row?.sessions).toBe(1);
     expect(row?.sessionsByPhase).toEqual([
       { phase: 'domain', count: 1 },
+      { phase: 'final', count: 1 },
       { phase: 'setup', count: 1 },
     ]);
     expect(JSON.stringify(portfolio)).not.toMatch(/private-|absent|job-b/);
@@ -204,9 +211,38 @@ describe('public brief history', () => {
     expect(JSON.stringify(docs.get('viewer'))).not.toMatch(/private-(note|binding|summary)/);
     expect(legacy).toMatchObject({ status: 'archived', lifecycle: null, jobs: [], landings: [] });
     expect(renderHistory(row!, meta)).toContain('2 legs across 1 run');
+    expect(renderHistory(row!, meta)).toContain('final × 1');
     expect(renderHistory(row!, meta)).toContain('$2.25 (partial)');
     expect(renderPortfolio(url('/briefs'), meta, portfolio)).toContain('Brief pending publication');
     expect(renderPortfolio(url('/briefs'), meta)).toContain('inventory unavailable');
+  });
+
+  it('shows the return to the domain agent while it is active, even for the family with the turn', () => {
+    const state: RawState = new Map();
+    const current = {
+      ...entry,
+      state: 'final',
+      ended: null,
+      done: ['domain-start', 'review-start', 'final-start'],
+      runs: { domain: 'demo', review: 'demo-review', final: 'demo-final' },
+    };
+    const brief = { name: 'demo', path: entry.brief, title: 'Demo', byline: null, lead: [], sections: [], words: 1, cohort: [] };
+    const family = { name: 'demo', order: 1, state: 'active', since: at, why: null, entries: ['demo'], rounds: [] };
+    state.set('brief', new Map([['demo', brief]]));
+    state.set('family', new Map([['demo', family]]));
+    state.set('queue', new Map([['queue', { assembly: {}, turn: { family: 'demo', since: at }, kinds: {}, landings: { n: 0 } }]]));
+    state.set('case', new Map([['demo', current]]));
+    const project = () => compile(adapter.toRecords(state, { tenant, source }), tenant);
+    const docs = project();
+    expect(docs.get('briefs/demo')).toMatchObject({ status: { label: 'Final review', since: null } });
+    expect(docs.get('viewer')).toMatchObject({ briefs: { demo: { status: { label: 'Final review' } } } });
+    expect(docs.get('portfolio')).toMatchObject({ entries: [{ status: 'final' }] });
+
+    const landed = { ...current, done: [...current.done, 'domain-land'] };
+    state.get('case')!.set('demo', landed);
+    expect(project().get('briefs/demo')).toMatchObject({ status: { label: 'Has the turn' } });
+    state.get('case')!.set('demo', { ...landed, state: 'done', ended });
+    expect(project().get('briefs/demo')).toMatchObject({ status: { label: 'Done' } });
   });
 
   it('matches the loop scope on jobs, keeps landing names exact and omits ambiguous or absent ownership', () => {

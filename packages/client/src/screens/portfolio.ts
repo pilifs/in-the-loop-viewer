@@ -4,9 +4,12 @@ import { href, params } from '@loop/contract/canonical';
 import { dayMonthYear, escHtml as h, hhmm, int } from '@loop/contract/format';
 import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
 import { PENDING_BRIEF, queueAvailability } from './coverage.ts';
+import { elapsed, optedIn, preparationLabel, preparationTiming, withdrawnWork } from './preparation.ts';
+export { elapsed } from './preparation.ts';
 import type { ScreenResult } from './types.ts';
 
 const missing = '—';
+const units = (n: number, what: string) => `${int(n)} ${what}${n === 1 ? '' : 's'}`;
 const label = (s?: string | null) => (s ? h(s.replace(/[-_]/g, ' ')) : missing);
 const stamp = (s?: string | null) => (s ? `<time datetime="${h(s)}">${dayMonthYear(s)} · ${hhmm(s)}</time>` : missing);
 const money = (n: number | null) =>
@@ -17,12 +20,6 @@ const money = (n: number | null) =>
         currency: 'USD',
         maximumFractionDigits: 3,
       });
-
-export function elapsed(a?: string | null, b?: string | null): number | null {
-  if (!a || !b) return null;
-  const d = Date.parse(b) - Date.parse(a);
-  return Number.isFinite(d) && d >= 0 ? d : null;
-}
 
 function span(ms: number | null | undefined) {
   if (ms == null) return missing;
@@ -64,9 +61,13 @@ function table(caption: string, headings: string[], rows: string[][]) {
     </table></div>`;
 }
 
-const facets = ['project', 'workflow', 'model', 'status', 'outcome'] as const;
+const facets = ['project', 'workflow', 'model', 'status', 'outcome', 'early'] as const;
 function values(r: BriefHistory, field: (typeof facets)[number]) {
   if (field === 'model') return r.models;
+  if (field === 'early') {
+    const state = r.lifecycle?.preparations?.at(-1)?.state;
+    return [optedIn(r) ? 'yes' : 'no', ...(state ? [state] : [])];
+  }
   const v = field === 'workflow' || field === 'status' ? r[field] : r.lifecycle?.[field];
   return v ? [v] : [];
 }
@@ -105,8 +106,10 @@ function form(entries: BriefHistory[], url: URL) {
       const labels = new Set(entries.flatMap((r) => values(r, field)));
       const chosen = p.get(field);
       if (chosen) labels.add(chosen);
-      labels.add('unknown');
-      return `<label>${field}<select name="${field}"><option value="">All</option>${[...labels]
+      if (field !== 'early') labels.add('unknown');
+      return `<label>${field === 'early' ? 'Early setup' : field}<select name="${field}"><option value="">All</option>${[
+        ...labels,
+      ]
         .sort()
         .map((v) => `<option value="${h(v)}"${chosen === v ? ' selected' : ''}>${h(v)}</option>`)
         .join('')}</select></label>`;
@@ -128,15 +131,25 @@ function form(entries: BriefHistory[], url: URL) {
 function catalogue(filtered: BriefHistory[], url: URL, meta: MetaDoc) {
   const show = url.searchParams.get('show');
   const limit = show === 'all' ? filtered.length : Math.max(20, Number(show) || 20);
+  const health = queueAvailability(meta);
   const items = filtered.slice(0, limit).map((r) => {
     const lc = r.lifecycle;
     const detail = [lc?.project, r.workflow, ...r.models].filter(Boolean).map(h).join(' · ');
+    const latest = lc?.preparations?.at(-1);
+    const active =
+      latest?.draining || (latest && ['reserved', 'running', 'waiting', 'ready', 'stopped', 'blocked'].includes(latest.state));
+    const until = active && health.current && health.until ? ` data-queue-until="${health.until}"` : '';
+    const early =
+      latest || optedIn(r)
+        ? `<p class="pf-early"${until}>Early setup · ${active && !health.current ? 'see recorded history' : latest?.draining ? 'stopping' : h(preparationLabel(latest?.state))}</p>`
+        : '';
     const title = canRoute(r.name) ? `<a href="${entryUrl(r.name)}">${h(r.title)}</a>` : h(r.title);
     return `<li>
       <div class="pf-date">${r.added ? dayMonthYear(r.added) : 'Date unknown'}<br> ${hhmm(r.added)}</div>
       <div class="pf-title"><h2>${title}</h2>
         ${r.title === r.name ? '' : `<span class="pf-id">${h(r.name)}</span>`}
         ${detail ? `<p>${detail}</p>` : ''}
+        ${early}
         ${!r.document ? `<span class="note">${PENDING_BRIEF}</span>` : ''}
       </div>
       <div>${badge(r, meta)}<p class="small">${lc?.outcome ? label(lc.outcome) : 'Outcome unknown'}</p></div>
@@ -218,10 +231,11 @@ export function throughput(rows: BriefHistory[]) {
   const max = Math.max(1, ...days.map(([, rs]) => rs.length));
   return `<div class="pf-stats">
     <div><b>${int(done.length)}</b>Completed<span>${int(done.filter((r) => !r.ended).length)} without a recorded end</span></div>
-    <div><b>${span(median(completedTimes))}</b>Median elapsed<span>${completedTimes.length} dated completions</span></div>
+    <div><b>${span(median(completedTimes))}</b>Median elapsed<span>${units(completedTimes.length, 'dated completion')}</span></div>
     <div><b>${setup.length ? int(repeats.length) : missing}</b>Repeated setup<span>Multiple legs in ${repeats.length} of ${setup.length} observed setups</span></div>
-    <div><b>${sum(interventions) ?? missing}</b>Watcher interventions<span>${interventions.length} briefs with counts</span></div>
+    <div><b>${sum(interventions) ?? missing}</b>Watcher interventions<span>${units(interventions.length, 'brief')} with counts</span></div>
   </div>
+  ${preparationSummary(rows)}
   <section><h2>Completions over time</h2>
     <p>UTC end dates. Days without dated completions are omitted.</p>
     ${days.length ? `<ol class="pf-bars" tabindex="0" aria-label="Daily completions">${days.map(([day, rs]) => `<li><time>${dayMonthYear(day)}</time><meter min="0" max="${max}" value="${rs.length}" aria-label="Completions"></meter><strong>${int(rs.length)}</strong></li>`).join('')}</ol>` : '<p>No dated completions.</p>'}
@@ -253,7 +267,7 @@ export function renderPortfolio(url: URL, meta: MetaDoc, portfolio?: PortfolioDo
         ? '<p class="note">Brief inventory unavailable in this snapshot.</p>'
         : `
       ${form(entries, url)}
-      <p class="pf-count">${int(filtered.length)} ${q.partial ? 'observed ' : ''}entries · ${int(count)} with complete execution history · times in UTC</p>
+      <p class="pf-count">${int(filtered.length)} ${q.partial ? 'observed ' : ''}${filtered.length === 1 ? 'entry' : 'entries'} · ${int(count)} with complete execution history · times in UTC</p>
       ${q.notice ? `<p class="note">${q.notice}. Showing the recorded history as of ${stamp(meta.asOf)}.</p>` : ''}
       ${filtered.length ? (mode ? throughput(filtered) : catalogue(filtered, url, meta)) : '<p>No matching entries.</p>'}
     `
@@ -319,6 +333,7 @@ export function renderHistory(r: BriefHistory, meta: MetaDoc): string {
       ${repeated.length ? `<p>Repeated activity · ${repeated.join(' · ')}</p>` : ''}
       <p>Review · ${label(lc?.review ?? 'unknown')} &nbsp; Watcher interventions · ${lc?.watcherInterventions ?? missing}</p>
     </section>
+    ${preparationDetails(r)}
     <section><h2>Settings and agents</h2>
       ${r.sessionsByPhase.length ? `<p>Sessions per phase · ${r.sessionsByPhase.map(({ phase, count }) => label(phase) + ' × ' + int(count)).join(' · ')}. A session can work across phases.</p>` : ''}
       <div class="pf-pair"><div><h3>Configured settings</h3>
@@ -409,4 +424,69 @@ function dayTimeText(iso: string): string {
 export function pendingBrief(r: BriefHistory, meta: MetaDoc): string {
   return `<div class="pg-brief"><a class="back" href="/briefs">‹ All briefs</a>
     <h1 class="title big">${h(r.title)}</h1><p class="note">${PENDING_BRIEF}</p></div>${renderHistory(r, meta)}`;
+}
+
+function preparationSummary(rows: BriefHistory[]) {
+  const attempts = rows.flatMap((r) => r.lifecycle?.preparations ?? []);
+  const enabled = rows.filter(optedIn).length;
+  const attempted = rows.filter((row) => row.lifecycle?.preparations?.length).length;
+  if (!enabled && !attempts.length) return '';
+  const used = attempts.filter((p) => p.state === 'consumed');
+  const timed = used.map(preparationTiming);
+  const before = timed.map((t) => t.before).filter(known);
+  const remaining = timed.map((t) => t.remaining).filter(known);
+  const handoff = timed.map((t) => t.handoff).filter(known);
+  const unused = withdrawnWork(rows);
+  const billed = unused.map((e) => e.usd).filter(known);
+  const elapsedLegs = unused.map((e) => e.duration).filter(known);
+  const count = (state: string) => attempts.filter((p) => p.state === state).length;
+  return `<section class="pf-ahead" id="early-setup"><h2>Early setup</h2>
+    <p>${units(attempts.length, 'attempt')} across ${units(attempted, 'brief')} · ${int(used.length)} consumed · ${int(count('blocked'))} blocked · ${int(count('stale'))} invalidated · ${int(count('cancelled'))} cancelled</p>
+    <p>Enabled for ${units(enabled, 'brief')} in this snapshot. Earlier attempts still count after a brief opts out.</p>
+    <div class="pf-stats">
+      <div><b>${span(sum(before))}</b>Before the turn<span>${units(before.length, 'timed setup')}</span></div>
+      <div><b>${span(median(remaining))}</b>Median wait for readiness<span>${remaining.length ? int(remaining.filter((v) => v > 0).length) + ' of ' + int(remaining.length) + ' required a wait' : 'No measured waits'}</span></div>
+      <div><b>${span(median(handoff))}</b>Median handoff delay<span>${units(handoff.length, 'measured handoff')}</span></div>
+      <div><b>${money(sum(billed))}</b>Unused attempt costs<span>${units(billed.length, 'priced leg')} · ${span(sum(elapsedLegs))} across ${units(elapsedLegs.length, 'timed leg')}</span></div>
+    </div>
+    <p>Only setups used by a brief count toward timing. We split reservation to readiness at the start of the brief’s turn.
+    Handoff measures how long it took to use the inputs once the brief had both its turn and a ready setup.</p>
+    <p>Unused costs cover fully priced legs of cancelled or invalidated attempts. These figures cannot establish time saved or delays to other briefs.</p>
+  </section>`;
+}
+
+function preparationDetails(row: BriefHistory) {
+  const attempts = row.lifecycle?.preparations ?? [];
+  if (!attempts.length && !optedIn(row)) return '';
+  const items = attempts.map((p) => {
+    const t = preparationTiming(p);
+    const fields = [
+      ['Reserved', p.started],
+      ['Ready', p.readyAt],
+      ['Turn', p.foregroundAt],
+      ['Consumed', p.consumedAt],
+      ['Blocked', p.blockedAt],
+      ['Invalidated', p.invalidatedAt],
+      ['Cancelled', p.cancelledAt],
+    ].flatMap(([title, at]) => (at ? [`<div><dt>${title}</dt><dd>${stamp(at)}</dd></div>`] : []));
+    if (p.readyAt || p.foregroundAt || p.consumedAt) {
+      fields.push(
+        `<div><dt>Before turn</dt><dd>${span(t.before)}</dd></div>`,
+        `<div><dt>Remaining wait</dt><dd>${span(t.remaining)}</dd></div>`,
+        `<div><dt>Handoff</dt><dd>${span(t.handoff)}</dd></div>`,
+      );
+    }
+    return `<li><h3>${h(p.run ?? 'Run unknown')} <span class="pf-badge">${h(preparationLabel(p.state))}${p.draining ? ' · stopping' : ''}</span></h3>
+      ${fields.length ? `<dl>${fields.join('')}</dl>` : '<p>No timing recorded.</p>'}</li>`;
+  });
+  return `<section id="early-setup"><h2>Early setup</h2>
+    <p>${optedIn(row) ? 'Enabled' : 'Disabled'} for this brief · ${units(attempts.length, 'recorded attempt')}. The turn begins when the brief reaches the front of the queue.</p>
+    ${
+      items.length
+        ? `<ol class="pf-attempts">${items.join('')}</ol>
+    <p>Preparation starts at reservation. Any wait after the turn ends at readiness. Handoff ends when the brief uses the inputs.
+    See the setup legs below for costs.</p>`
+        : ''
+    }
+  </section>`;
 }

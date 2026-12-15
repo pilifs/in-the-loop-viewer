@@ -10,11 +10,15 @@ import {
   type BriefLifecycle,
   type MetaDoc,
   type PortfolioDoc,
+  type Preparation,
+  type QueueDoc,
   type RawState,
   type TenantManifest,
 } from '../../packages/contract/src/index.ts';
 import adapter from '../../packages/adapters/in-the-loop/src/index.ts';
 import { compile } from '../../packages/compiler/src/index.ts';
+import { preparationTiming, withdrawnWork } from '../../packages/client/src/screens/preparation.ts';
+import { renderQueueContents } from '../../packages/client/src/screens/queue-brief.ts';
 import {
   elapsed,
   filterPortfolio,
@@ -77,6 +81,17 @@ const history: BriefLifecycle = {
     { step: 'setup-start', at: null, source: 'queue' },
   ],
   executions: [leg, { ...leg, leg: 2, status: 'waiting', waitingMs: null, waiting: true, usd: 2.25, costSource: 'partial' }],
+};
+const prep: Preparation = {
+  run: leg.run,
+  state: 'consumed',
+  started: at,
+  readyAt: ended,
+  foregroundAt: '2026-12-15T00:01:00Z',
+  consumedAt: '2026-12-15T00:03:00Z',
+  blockedAt: null,
+  invalidatedAt: null,
+  cancelledAt: null,
 };
 const url = (path: string) => new URL(path, 'https://viewer.invalid');
 
@@ -149,11 +164,15 @@ describe('public brief history', () => {
       );
     expect(check({})).toEqual([]);
     expect(check({ lifecycle: history, settings: { setupClient: 'codex' } })).toEqual([]);
+    expect(check({ lifecycle: { ...history, preparations: [prep] }, settings: { earlySetup: 'yes' } })).toEqual([]);
+    expect(check({ lifecycle: history, settings: { earlySetup: 'private' } })).not.toEqual([]);
     expect(check({ lifecycle: history, settings: { session: 'private' } })).toContain(
       'case lifecycle contains a nonpublic setting',
     );
     for (const bad of [
       { prompt: 'private' },
+      { preparations: [{ ...prep, reason: 'private' }] },
+      { preparations: [{ ...prep, state: 'private' }] },
       { session: 'binding' },
       { attachments: [] },
       { project: '/local/path' },
@@ -289,5 +308,117 @@ describe('public brief history', () => {
     expect(elapsed(ended, at)).toBeNull();
     expect(elapsed(null, at)).toBeNull();
     expect(elapsed(at, at)).toBe(0);
+  });
+});
+
+describe('preparing a brief while it waits', () => {
+  it('shows the early run independently of the active family and never inherits a kind opt-in', () => {
+    const state: RawState = new Map();
+    const latest = { ...prep, state: 'ready', foregroundAt: null, consumedAt: null, reason: 'private' };
+    const early = {
+      ...entry,
+      state: 'queued',
+      runs: {},
+      done: [],
+      ended: null,
+      settings: { earlySetup: 'yes' },
+      lifecycle: { ...history, preparations: [latest], outcome: null, executions: [leg] },
+    };
+    state.set(
+      'case',
+      new Map<string, unknown>([
+        ['demo', early],
+        ['other', { ...entry, state: 'domain', name: 'other', family: 'other', runs: {} }],
+      ]),
+    );
+    state.set(
+      'family',
+      new Map(
+        ['other', 'demo'].map((name, i) => [
+          name,
+          {
+            name,
+            order: i + 1,
+            state: i ? 'ready' : 'active',
+            since: at,
+            why: null,
+            entries: [name],
+            rounds: [],
+          },
+        ]),
+      ),
+    );
+    state.set(
+      'queue',
+      new Map([
+        [
+          'queue',
+          {
+            earlySetup: { maxEarlySetups: 1, maxPreparedAhead: 2, paused: true, note: 'private' },
+            assembly: {},
+            turn: { family: 'other', since: at },
+            landings: { n: 0 },
+            kinds: { proof: { for: 'Proof', settings: { earlySetup: 'yes' } } },
+          },
+        ],
+      ]),
+    );
+    const docs = compile(adapter.toRecords(state, { tenant, source }), tenant);
+    const queue = docs.get('queue') as QueueDoc;
+    const meta = docs.get('meta') as MetaDoc;
+    const portfolio = docs.get('portfolio') as PortfolioDoc;
+    expect(queue.active?.id).toBe('other');
+    expect(queue.waiting[0]?.entries).toMatchObject({ startable: 1, running: 0 });
+    expect(queue.preparing).toEqual([{ name: 'demo', title: 'demo', state: 'ready' }]);
+    expect(JSON.stringify([portfolio, queue])).not.toContain('private');
+    expect(renderQueueContents(queue, meta, '', () => false)).toContain('New early setups paused');
+    expect(renderPortfolio(url('/briefs?early=ready'), meta, portfolio)).toContain('Early setup · ready');
+    expect(filterPortfolio(portfolio.entries, url('/briefs?early=yes')).map((r) => r.status)).toEqual(['queued']);
+  });
+
+  it('separates time before the turn, remaining wait and handoff, including zero and missing clocks', () => {
+    expect(preparationTiming(prep)).toEqual({ before: 120_000, remaining: 60_000, handoff: 60_000 });
+    expect(preparationTiming({ ...prep, foregroundAt: prep.consumedAt })).toEqual({ before: 180_000, remaining: 0, handoff: 0 });
+    for (const partial of [
+      { foregroundAt: null },
+      { foregroundAt: '2026-12-14T23:58:00.000Z' },
+      { started: null },
+      { readyAt: null },
+      { consumedAt: at },
+    ]) {
+      expect(preparationTiming({ ...prep, ...partial })).toEqual({ before: null, remaining: null, handoff: null });
+    }
+  });
+
+  it('reports only attributable spend on invalidated or cancelled work', () => {
+    const { portfolio, meta } = fixture();
+    const stale: Preparation = { ...prep, state: 'stale', run: 'abandoned', invalidatedAt: ended, consumedAt: null };
+    const unnamed: Preparation = { ...stale, run: null };
+    const row = {
+      ...portfolio.entries[0]!,
+      lifecycle: {
+        ...history,
+        preparations: [stale, prep],
+        executions: [
+          { ...leg, run: 'abandoned', usd: 0.5 },
+          { ...leg, run: 'abandoned', leg: 2, usd: 8, costSource: 'partial' as const },
+          leg,
+        ],
+      },
+    };
+    expect(throughput([row])).toContain('2 attempts across 1 brief · 1 consumed · 0 blocked · 1 invalidated');
+    expect(throughput([row])).toContain('Enabled for 0 briefs');
+    const stopping = { ...row, lifecycle: { ...row.lifecycle, preparations: [{ ...stale, draining: true }] } };
+    expect(withdrawnWork([stopping])).toEqual([]);
+    const missingRun = {
+      ...row,
+      lifecycle: { ...row.lifecycle, preparations: [unnamed], executions: [{ ...leg, run: null as unknown as string, usd: 9 }] },
+    };
+    expect(withdrawnWork([missingRun])).toEqual([]);
+    expect(withdrawnWork([row]).map((e) => e.usd)).toEqual([0.5, null]);
+    expect(withdrawnWork([row, row])).toEqual([]);
+    expect(throughput([row])).toContain('$0.50</b>Unused attempt costs');
+    expect(renderHistory(row, meta)).toContain('Invalidated');
+    expect(renderHistory(row, meta)).toContain('Before turn');
   });
 });

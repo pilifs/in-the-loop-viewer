@@ -45,6 +45,20 @@ const lifecycle = obj({
   review: nul(label),
   history: enumOf('complete', 'partial', 'unknown'),
   watcherInterventions: nul(int),
+  // Oldest first. Attempts reference setup runs, whose legs and costs appear
+  // exactly once in executions. Generation tokens and reasons stay private.
+  preparations: arr(obj({
+    state: enumOf('reserved', 'running', 'waiting', 'stopped', 'ready', 'blocked', 'stale', 'consumed', 'cancelled'),
+    run: nul({ type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,47}$' }),
+    started: nul(iso),
+    readyAt: nul(iso),
+    foregroundAt: nul(iso),
+    consumedAt: nul(iso),
+    blockedAt: nul(iso),
+    invalidatedAt: nul(iso),
+    cancelledAt: nul(iso),
+    draining: bool,
+  }, ['draining'])),
   stages: arr(obj({ step: label, at: nul(iso), source: enumOf('journal', 'watch', 'queue') })),
   executions: arr(obj({
     phase: label,
@@ -64,7 +78,7 @@ const lifecycle = obj({
     usd: nul({ type: 'number', minimum: 0 }),
     costSource: enumOf('turns', 'partial', 'unknown'),
   }, ['waitingMs'])),
-}, ['watcherInterventions', 'admission']);
+}, ['watcherInterventions', 'admission', 'preparations']);
 
 // Only the approved public decision travels in this extension. Drafts and the assessor's
 // working notes have no representation on the wire.
@@ -323,6 +337,7 @@ export const ELEMENTS_V2: Record<string, { lane: 'records' | 'live'; description
     lane: 'records',
     description: "The queue's own state: assembly limits, hold, turn, landing counter, kinds and turn order.",
     schema: obj({
+      earlySetup: obj({ maxEarlySetups: { type: 'integer', minimum: 1 }, maxPreparedAhead: { type: 'integer', minimum: 1 }, paused: bool }),
       assembly: obj({
         mode: nul(str),
         generate: nul(int),
@@ -340,7 +355,7 @@ export const ELEMENTS_V2: Record<string, { lane: 'records' | 'live'; description
       landings: obj({ n: int, at: nul(iso), run: nul(str), commit: dev(nul(str)) }),
       kinds: map(obj({ for: str, settings: map(str) })),
       order: dev(arr(str)),
-    }),
+    }, ['earlySetup']),
   },
   job: {
     lane: 'records',

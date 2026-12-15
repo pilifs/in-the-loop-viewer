@@ -18,7 +18,29 @@ export interface BriefExecution {
   costSource: 'turns' | 'partial' | 'unknown';
 }
 
+export interface EarlySetupLimits {
+  maxEarlySetups: number;
+  maxPreparedAhead: number;
+  paused: boolean;
+}
+
+/** The public boundaries of one attempt, independent of the foreground phase. */
+export interface Preparation {
+  state: 'reserved' | 'running' | 'waiting' | 'stopped' | 'ready' | 'blocked' | 'stale' | 'consumed' | 'cancelled';
+  run: string | null;
+  started: string | null;
+  readyAt: string | null;
+  foregroundAt: string | null;
+  consumedAt: string | null;
+  blockedAt: string | null;
+  invalidatedAt: string | null;
+  cancelledAt: string | null;
+  draining?: boolean;
+}
+
 export interface BriefLifecycle {
+  /** Oldest first. Billable legs live only under executions. */
+  preparations?: Preparation[];
   v: 1;
   submitted: string | null;
   admission?: 'auto' | 'manual' | null;

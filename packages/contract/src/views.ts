@@ -251,6 +251,8 @@ export interface QueueFamilyRow {
 
 /** queue: families in turn order, and the one with the turn. */
 export interface QueueDoc extends Doc {
+  earlySetup?: import('./portfolio.ts').EarlySetupLimits;
+  preparing?: Array<{ name: string; title: string; state: import('./portfolio.ts').Preparation['state'] | null; draining?: boolean }>;
   asOf: Iso;
   hold: { since: Iso; reason: string } | null;
   active: (QueueFamilyRow & { since: Iso | null; document: string | null; round: string | null; agent: string | null; members: MemberRow[] }) | null;

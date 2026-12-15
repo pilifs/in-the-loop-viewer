@@ -402,8 +402,21 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
     const a = run?.steps.find((s) => s.name === 'domain')?.agent;
     return a?.model ? [shortModel(a.model), a.effort].filter(Boolean).join(' · ') : null;
   };
+  // Setup ahead of the turn does not change the active family, phase, or order.
+  const turnOrder = new Map([...r.groups].sort((a, b) => a.order - b.order)
+    .flatMap((group) => group.runs).map((name, index) => [name, index]));
+  const preparing = r.runs.flatMap((run) => {
+    const attempt = run.lifecycle?.preparations?.at(-1);
+    const state = attempt?.state ?? null;
+    if (run.state !== 'queued' && !attempt?.draining) return [];
+    if (state === 'consumed' || (!state && run.settings.earlySetup !== 'yes')) return [];
+    return [{ name: run.id, title: run.title, state, ...(attempt?.draining ? { draining: true } : {}) }];
+  }).sort((a, b) => (turnOrder.get(a.name) ?? Infinity) - (turnOrder.get(b.name) ?? Infinity)
+      || a.name.localeCompare(b.name));
   const queueDoc: QueueDoc = {
     v,
+    ...(r.queue.earlySetup ? { earlySetup: r.queue.earlySetup } : {}),
+    ...(preparing.length ? { preparing } : {}),
     asOf: r.source.at,
     hold: r.queue.hold,
     active: activeGroup

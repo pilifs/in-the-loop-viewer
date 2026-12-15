@@ -8,7 +8,7 @@ The viewer repository owns the published v2 schema bundle and byte test vectors:
 
 - Bundle directory: `packages/contract/schemas/streams/in-the-loop/v2/`
 - Digest inventory: `packages/contract/schemas/streams/in-the-loop/v2/digests.json`
-- Bundle SHA-256: `663af49d9ab2bbe9276e7bc8c50ddf046f8add1283aedbc4c493248fb615d4d1`
+- Bundle SHA-256: `8e7189bcfb4ba9065772a52878ccd1c57a6ce1715184065d73ad7af2eb3ac232`
 - 222-byte interop vector (`vectors/commit-day-interop.ndjson`):
   - SHA-256: `5506dd795ff5d592b0c5eb0236399be8a8f3fae476a95fd2fc43c72b87640874`
 
@@ -72,6 +72,26 @@ projection counts public session work and joins jobs and landings by explicit un
 Assessments link only when the public cohort and the recorded change share an exact PR URL.
 The projection never allocates a shared session's total bill or constructs change links by proximity. Older snapshots
 without a portfolio remain readable and report when the history is unavailable.
+
+### Early setup
+
+Deploy the consumer first. Its v2 validator accepts two optional fields, `case.lifecycle.preparations`
+and `queue.earlySetup`. Previous consumers can reject the new fields and the per-brief `earlySetup`
+setting. The catalogue and throughput views accept `?early=yes`, `?early=no` or the latest preparation
+state, for example `?early=ready`. An absent setting means off. The producer omits explicit `no`
+when no policy or preparation exists. A queue kind cannot opt in a brief. Throughput includes prior
+attempts even if a brief has since opted out. The yes and no filters select the current setting.
+A setup in progress leaves its brief in place. The queue lists these attempts in family order,
+including work still stopping after cancellation.
+
+Preparation history lists each attempt, oldest first. The reservation starts the clock. For consumed
+preparations only, the viewer splits elapsed time at the foreground turn and measures any handoff
+delay after both readiness and the turn. A setup ready before the turn has zero remaining wait.
+These figures include scheduling and watcher time. They cannot establish savings or a slowdown to
+other briefs. Setup execution costs come only from the uniquely identified run. Binding that run at
+the foreground handoff keeps the same execution history. Unused cost counts fully priced, ended
+legs of cancelled or invalidated attempts once they have stopped. Missing timing or spend stays unknown.
+Generation tokens, operator notes, reason strings and workspace paths stay out of these fields.
 
 Use the synthetic fixture for a local smoke test. It cannot authorize activation.
 

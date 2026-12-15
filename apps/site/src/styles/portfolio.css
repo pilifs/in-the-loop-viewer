@@ -20,6 +20,21 @@
   .pf-filter button { min-height: 44px; justify-content: center; color: var(--paper); background: var(--accent); border-radius: 4px; }
   .pf-filter a { justify-self: start; }
   .pf .pf-count { padding-block: 10px; }
+  .pf .pf-early { color: var(--accent); font-weight: 600; }
+  .pf-ahead, .pg-queue .q-early { border-top: 1px solid var(--ink); padding-top: 16px; }
+  .pg-queue .q-early { margin-top: 36px; }
+  .pg-queue .q-early li { display: grid; grid-template-columns: minmax(100px, 150px) minmax(0, 1fr); gap: 12px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--rule); }
+  .pg-queue .q-early .pf-badge { justify-self: start; color: var(--accent); }
+  .pg-queue .q-early a { display: flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+  .pg-queue .q-early .sec-h a { font-size: 14px; }
+  .pf #early-setup { scroll-margin-top: 90px; }
+  .pf-attempts { padding: 0; list-style: none; margin: 18px 0; border-top: 1px solid var(--ink); }
+  .pf-attempts li { border-bottom: 1px solid var(--rule); padding: 0 0 16px; }
+  .pf .pf-attempts h3 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; text-transform: none; color: var(--ink); font-size: 14px; }
+  .pf-attempts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); gap: 12px; font-size: 14px; }
+  .pf-attempts dt { color: var(--muted); font-size: 13px; }
+  .pf-attempts dd { margin: 3px 0 0; }
+
   .pf-colheads, .pf-list li { display: grid; grid-template-columns: 135px minmax(0,1fr) minmax(150px, 18%) 100px; gap: 18px; }
   .pf-colheads { border-block: 1px solid var(--ink); padding-block: 12px; }
   .pf-list li { align-items: baseline; padding: 18px 0 14px; border-bottom: 1px solid var(--rule); }
@@ -61,6 +76,7 @@
     .pf-filter details { grid-row: 3; }
     .pf-filter .pf-find { grid-column: 1 / -1; }
     .pf-colheads { display: none; }
+    .pg-queue .q-early li { grid-template-columns: minmax(0,1fr); gap: 0; padding-top: 12px; }
     .pf-list li { grid-template-columns: 1fr auto; align-items: start; gap: 8px; }
     .pf-title { grid-column: 1 / -1; grid-row: 1; }
     .pf-date br { display: none; }

@@ -232,6 +232,7 @@ export function parseSegmentRelPath(rel: unknown): { ok: true; value: ParsedSegm
 // ---- Record and live key validation -----------------------------------------------------------------
 
 export function isPublicSetting(key: string, value: unknown): boolean {
+  if (key === 'earlySetup') return value === 'yes' || value === 'no';
   const parts = key.split('.');
   if (parts.length > 2) return false;
   if (parts.length === 2 && !PUBLIC_SETTING_PREFIXES.has(parts[0]!)) return false;

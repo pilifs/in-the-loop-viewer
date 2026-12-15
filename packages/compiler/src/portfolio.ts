@@ -76,11 +76,22 @@ export function buildPortfolio(r: FactoryRecords, changeKeys: Map<string, string
     }
   }
 
+  // Job submissions carry either the named run or its systemd loop scope.
+  // A literal run can itself start with "single-". If the two interpretations
+  // disagree, neither may claim the job. Landings always use exact run names.
+  const jobRunOwner = (name: string) => {
+    const exact = owners.get(name);
+    if (!name.startsWith('single-')) return exact;
+    const scoped = owners.get(name.slice('single-'.length));
+    if (exact === undefined) return scoped;
+    return scoped === undefined || scoped === exact ? exact : null;
+  };
+
   // Index each public input once. An explicit conflicting run association takes
   // precedence over a leg's job list, even if the target is absent.
   const jobsByEntry = new Map<string, BriefHistory['jobs']>();
   for (const job of r.coverage?.job === 'unavailable' ? [] : r.jobs) {
-    const owner = job.run ? owners.get(job.run) : jobOwners.get(job.id);
+    const owner = job.run ? jobRunOwner(job.run) : jobOwners.get(job.id);
     if (!owner) continue;
     const execution = job.executionStatus ?? job.status;
     const status =

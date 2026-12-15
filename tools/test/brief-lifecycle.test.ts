@@ -190,6 +190,32 @@ describe('public brief history', () => {
     expect(renderPortfolio(url('/briefs'), meta)).toContain('inventory unavailable');
   });
 
+  it('matches the loop scope on jobs, keeps landing names exact and omits ambiguous or absent ownership', () => {
+    const state: RawState = new Map();
+    const scope = 'single-demo-setup';
+    const job = { id: 'job-a', title: 'Setup', capabilities: [], run: scope, status: 'passed' };
+    state.set('case', new Map([['demo', { ...entry, lifecycle: history }]]));
+    state.set(
+      'job',
+      new Map([
+        ['job-a', job],
+        ['job-b', { ...job, id: 'job-b', run: 'single-demo' }], // an entry name alone is insufficient
+      ]),
+    );
+    state.set('landing', new Map([[scope + '#one', { run: scope, stage: 'setup', closed: ended, outcome: 'landed' }]]));
+    const rows = () => (compile(adapter.toRecords(state, { tenant, source }), tenant).get('portfolio') as PortfolioDoc).entries;
+    const [demo] = rows();
+    expect(demo?.jobs.map((j) => j.id)).toEqual(['job-a']);
+    expect(demo?.lifecycle?.executions[0]?.jobs).toEqual(['job-a']);
+    expect(demo?.landings).toEqual([]);
+
+    // Another entry's literal run name matches the first one's loop scope.
+    state.get('case')!.set('other', { ...entry, name: 'other', runs: { setup: scope } });
+    const both = rows();
+    expect(both.flatMap((r) => r.jobs)).toEqual([]);
+    expect(both.flatMap((r) => r.landings.map(() => r.name))).toEqual(['other']);
+  });
+
   it('links assessments by exact published PR URL and keeps them separate from this run’s outcome', () => {
     const state: RawState = new Map();
     const url = 'https://github.com/acme/demo/pull/1';

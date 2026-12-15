@@ -18,7 +18,7 @@ export { placeholdersIn } from './editorial.ts';
 
 import { buildPortfolio } from './portfolio.ts';
 
-export const COMPILER = { version: '1.2.0' } as const;
+export const COMPILER = { version: '1.2.1' } as const;
 
 function pinnedLinks(tenant: TenantManifest, sha: string | null): TenantManifest['links'] {
   if (!sha || !isHex40(sha)) return tenant.links;

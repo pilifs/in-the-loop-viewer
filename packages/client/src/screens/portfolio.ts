@@ -441,7 +441,7 @@ function preparationSummary(rows: BriefHistory[]) {
   const elapsedLegs = unused.map((e) => e.duration).filter(known);
   const count = (state: string) => attempts.filter((p) => p.state === state).length;
   return `<section class="pf-ahead" id="early-setup"><h2>Early setup</h2>
-    <p>${units(attempts.length, 'attempt')} across ${units(attempted, 'brief')} · ${int(used.length)} consumed · ${count('blocked')} blocked · ${count('stale')} invalidated · ${count('cancelled')} cancelled</p>
+    <p>${units(attempts.length, 'attempt')} across ${units(attempted, 'brief')} · ${int(used.length)} consumed · ${int(count('blocked'))} blocked · ${int(count('stale'))} invalidated · ${int(count('cancelled'))} cancelled</p>
     <p>Enabled for ${units(enabled, 'brief')} in this snapshot. Earlier attempts still count after a brief opts out.</p>
     <div class="pf-stats">
       <div><b>${span(sum(before))}</b>Before the turn<span>${units(before.length, 'timed setup')}</span></div>

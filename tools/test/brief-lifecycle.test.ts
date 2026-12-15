@@ -379,7 +379,13 @@ describe('preparing a brief while it waits', () => {
   it('separates time before the turn, remaining wait and handoff, including zero and missing clocks', () => {
     expect(preparationTiming(prep)).toEqual({ before: 120_000, remaining: 60_000, handoff: 60_000 });
     expect(preparationTiming({ ...prep, foregroundAt: prep.consumedAt })).toEqual({ before: 180_000, remaining: 0, handoff: 0 });
-    for (const partial of [{ foregroundAt: null }, { started: null }, { readyAt: null }, { consumedAt: at }]) {
+    for (const partial of [
+      { foregroundAt: null },
+      { foregroundAt: '2026-12-14T23:58:00.000Z' },
+      { started: null },
+      { readyAt: null },
+      { consumedAt: at },
+    ]) {
       expect(preparationTiming({ ...prep, ...partial })).toEqual({ before: null, remaining: null, handoff: null });
     }
   });
@@ -387,6 +393,7 @@ describe('preparing a brief while it waits', () => {
   it('reports only attributable spend on invalidated or cancelled work', () => {
     const { portfolio, meta } = fixture();
     const stale: Preparation = { ...prep, state: 'stale', run: 'abandoned', invalidatedAt: ended, consumedAt: null };
+    const unnamed: Preparation = { ...stale, run: null };
     const row = {
       ...portfolio.entries[0]!,
       lifecycle: {
@@ -403,6 +410,11 @@ describe('preparing a brief while it waits', () => {
     expect(throughput([row])).toContain('Enabled for 0 briefs');
     const stopping = { ...row, lifecycle: { ...row.lifecycle, preparations: [{ ...stale, draining: true }] } };
     expect(withdrawnWork([stopping])).toEqual([]);
+    const missingRun = {
+      ...row,
+      lifecycle: { ...row.lifecycle, preparations: [unnamed], executions: [{ ...leg, run: null as unknown as string, usd: 9 }] },
+    };
+    expect(withdrawnWork([missingRun])).toEqual([]);
     expect(withdrawnWork([row]).map((e) => e.usd)).toEqual([0.5, null]);
     expect(withdrawnWork([row, row])).toEqual([]);
     expect(throughput([row])).toContain('$0.50</b>Unused attempt costs');

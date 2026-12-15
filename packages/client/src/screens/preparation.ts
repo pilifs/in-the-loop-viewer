@@ -21,10 +21,17 @@ export function preparationLabel(state?: Preparation['state'] | null): string {
  * can sit unused for hours, which contributes to neither interval. */
 export function preparationTiming(p: Preparation) {
   const duration = elapsed(p.started, p.readyAt);
+  const started = p.started ? Date.parse(p.started) : NaN;
   const foreground = p.foregroundAt ? Date.parse(p.foregroundAt) : NaN;
   const ready = p.readyAt ? Date.parse(p.readyAt) : NaN;
   const handoff = p.consumedAt ? Date.parse(p.consumedAt) - Math.max(ready, foreground) : NaN;
-  if (!Number.isFinite(foreground) || duration === null || (p.consumedAt && !(handoff >= 0))) {
+  if (
+    !Number.isFinite(foreground) ||
+    !Number.isFinite(started) ||
+    foreground < started ||
+    duration === null ||
+    (p.consumedAt && !(handoff >= 0))
+  ) {
     return { before: null, remaining: null, handoff: null };
   }
   const remaining = Math.max(0, ready - foreground);
@@ -50,11 +57,11 @@ export function withdrawnWork(rows: BriefHistory[]) {
   return rows.flatMap((row) => {
     const unused = new Set(
       row.lifecycle?.preparations
-        ?.filter((p) => !p.draining && !p.consumedAt && (p.state === 'stale' || p.state === 'cancelled'))
-        .map((p) => p.run),
+        ?.filter((p) => !p.draining && !p.consumedAt && (p.state === 'stale' || p.state === 'cancelled') && p.run)
+        .map((p) => p.run as string),
     );
     return (row.lifecycle?.executions ?? [])
-      .filter((e) => e.phase === 'setup' && unused.has(e.run) && !ambiguous.has(e.run))
+      .filter((e) => e.phase === 'setup' && e.run !== null && unused.has(e.run) && !ambiguous.has(e.run))
       .map((e) => ({
         duration: e.timeSource !== 'unknown' ? elapsed(e.started, e.ended) : null,
         usd: e.costSource === 'turns' && e.ended ? e.usd : null,

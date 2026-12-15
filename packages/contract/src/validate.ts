@@ -84,6 +84,19 @@ export interface PreparedStoredSegment {
   problems: string[];
 }
 
+// Called after schema validation. Idle is an empty roster with no summary.
+export function isPooledState(env: Envelope): boolean {
+  if (env.type !== 'live-state' || env.source.sha !== null || env.key !== 'live') return false;
+  const data = env.data as { activity?: { asOf: string }; asOf: string };
+  const asOf = data.activity?.asOf ?? data.asOf;
+  if (!/T\d{2}:\d{2}:00Z$/.test(asOf) || env.at !== asOf.replace(/Z$/, '.000Z')) return false;
+  const neutral = {
+    asOf, ...(data.activity && { activity: data.activity }), hold: null, turn: { family: null, since: null },
+    running: [], queued: 0, queuedFamilies: 0, lastLanding: { at: null, run: null, n: 0 }, recentJobs: [],
+  };
+  return canonicalJson(data) === canonicalJson(neutral);
+}
+
 export class StreamValidator {
   readonly schema: StreamSchema;
   private readonly validators = new Map<string, Validator>();
@@ -141,20 +154,9 @@ export class StreamValidator {
 
     // A summary replaces the whole roster. A closed activity object on its own
     // leaves every identifying field of the surrounding v2 record available.
-    if (this.schema.strict && env.type === 'live-state') {
-      const data = env.data as { activity?: { asOf: string } };
-      if (data.activity) {
-        const { asOf } = data.activity;
-        const neutral = {
-          asOf, activity: data.activity, hold: null, turn: { family: null, since: null },
-          running: [], queued: 0, queuedFamilies: 0,
-          lastLanding: { at: null, run: null, n: 0 }, recentJobs: [],
-        };
-        if (env.source.sha !== null || env.at !== asOf.replace(/Z$/, '.000Z') ||
-            canonicalJson(data) !== canonicalJson(neutral)) {
-          return ['pooled activity must replace all roster data and use a neutral source and minute timestamp'];
-        }
-      }
+    if (this.schema.strict && env.type === 'live-state' &&
+        'activity' in (env.data as object) && !isPooledState(env)) {
+      return ['pooled activity must replace all roster data and use a neutral source and minute timestamp'];
     }
     if (this.schema.strict && ['case', 'change', 'issue'].includes(env.type)) {
       const { publication } = env.data as { publication?: { occurredAt: string; publishedAt: string } };

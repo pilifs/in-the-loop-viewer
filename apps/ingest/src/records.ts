@@ -643,8 +643,9 @@ export class FactoryRecords extends DurableObject<Env> {
     this.set('complete_coverage', manifest.coverage ? canonicalJson(manifest.coverage) : null);
     this.recomputeReceived();
 
-    // Schedule debounced projection (strictly targeting complete boundaries!).
-    await this.ctx.storage.setAlarm(Date.now() + DEBOUNCE_MS);
+    // A protected release is a wake-up. A later batch must not postpone it.
+    const due = Date.now() + (this.env.PUBLICATION_GUARD_EPOCH === epoch ? 0 : DEBOUNCE_MS);
+    if ((await this.ctx.storage.getAlarm() ?? Infinity) > due) await this.ctx.storage.setAlarm(due);
     return { status: 200, reply: { ok: true, receipt, highWater: hw() } };
   }
 

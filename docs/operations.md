@@ -23,6 +23,61 @@ version 1 `publication` object on a cleared change, issue or case supplies `occu
 reader alone does not protect the factory. No private material, ciphertext, signing key or
 pending case identifier may enter this stream.
 
+**Status.** The guarded reader is implemented and exercised locally. Production emission and
+activation are off. Unprotected fixtures keep their original compatibility behavior.
+
+**Boundary.** The factory verifies each signed release and writes only approved bytes to a
+dedicated collector outbox. The collector authenticates those bytes to ingest. Viewer
+trusts that installation. It has neither the signing key nor the private ledger and cannot
+detect an authorized collector sending unapproved content. Keep legacy collectors and all
+unapproved sources away from this destination and its credentials. No receiving component
+can recall a response already sent to a browser or an external cache.
+
+**Activation requires a separate decision.**
+
+1. Ship the compatible validator, adapter, compiler and site. Check the two digest inventories
+   and the original interoperability vector. Run `npm test`, `npm run typecheck` and
+   `node tools/verify-release-v2.ts --smoke`. The smoke check uses stand-ins.
+2. Use a fresh, isolated destination. Bind the same **private** R2 bucket as `STATIC` to
+   ingest and site. Keep its public domains and r2.dev access off. Use a separate public
+   static origin for code and font assets only. In particular, verify that a previously
+   selected document, a staged document and an old image are inaccessible at the origin.
+   The ordinary unguarded static bucket in the example configuration is unsuitable. Purge
+   earlier public caches before switching the route.
+3. Set `PUBLICATION_GUARD_EPOCH` on both Workers to a fresh 32-character lowercase hex epoch.
+   Keep the normal production settings for strict copy, stripping, trace withdrawal and
+   transport authentication. Do not pre-allow this epoch through `ALLOWED_EPOCHS`.
+   Register it explicitly through the existing admin epoch route. Registration records the
+   restriction in the private registry. The site stays unavailable until its verified
+   protected pointer is selected.
+4. Collect a clean, complete snapshot of the public scope. Include approved site copy and
+   an eligible public featured change. Freeze the release boundary and activate it through
+   the existing admin route with the exact epoch, source SHA, terminal sequence, batch ID
+   and snapshot. Confirm the active pointer has `guarded: true`. Check an open Live tab,
+   a direct proof page and in-app navigation as a record arrives, Git becomes available and
+   a representation is withdrawn. Replay the browser regression with
+   `npm run e2e -- tests/e2e/publication.spec.ts` against an isolated populated fixture.
+   Use the isolated release collector exclusively.
+
+A guarded stream accepts only pooled activity and neutral idle updates on the live lane.
+It refuses even text-disabled log rows. Approved sessions remain subject to the independent
+archive resolver. Records trigger immediate projection. A guarded site checks the active
+manifest on each request and does not authorize immutable historical URLs or conditional
+cache hits. It requires a fresh pointer and responds with `no-store`. Open visible clients
+poll every three seconds and adopt the new generation even on a proof page. A disconnected
+client cannot learn of a withdrawal until it reconnects. Totals describe published work only.
+
+**Pause and recovery.** Stop detail emission first. Removing the ingest setting freezes
+record updates and activation while neutral summaries continue. Removing a setting does not
+remove the protected selection. Never restore an earlier public pointer, reactivate an older
+epoch, seed a fixture in place or serve the private bucket through a public domain. Resume
+with the same verified epoch and replay approved deltas in order. If replacing the whole
+store, use a new isolated destination, a fresh epoch and a new release from current
+authorizations and withdrawals. Cut over only after verification. When exposure is suspected,
+stop the affected route, preserve private receipts, request withdrawal through the factory
+owner, purge caches and verify links and public counts again before reopening. No reporting
+or upstream contact is automatic.
+
 ### Finding assessments
 
 The optional `issue.assessment` extension is version 1 inside the existing v2 stream. It is a
@@ -58,7 +113,7 @@ The HTML routes use `no-store`. The viewer JSON retains its original hash and by
 containing findings revalidates against the current manifest before returning data or a 304.
 An older hash with a missing or changed finding returns 410, including after republication of that ID.
 The comparison allows a new factory pin in otherwise identical evidence links. The pointer has a two-second local cache.
-Viewer documents with no findings keep their immutable cache policy. Previously downloaded
+Outside guarded epochs, viewer documents with no findings keep their immutable cache policy. Previously downloaded
 bytes, externally cached images and earlier immutable responses cannot be recalled.
 
 ### Brief lifecycle

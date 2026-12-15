@@ -31,6 +31,8 @@ export interface Env {
   DESTINATION?: string;
   /** Allowed epochs: JSON map {"in-the-loop":["<32hex>"]} or comma-separated 32-hex list. */
   ALLOWED_EPOCHS?: string;
+  /** Explicit reader-first rollout, scoped to one new isolated stream. */
+  PUBLICATION_GUARD_EPOCH?: string;
   /** Live log retention duration in milliseconds (defaults to 24 hours). */
   LIVE_RETENTION_MS?: string;
   STRICT_COPY: string;

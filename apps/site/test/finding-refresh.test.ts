@@ -69,3 +69,22 @@ it('rejects earlier bytes of a republished ID but preserves an unchanged finding
   expect((await read()).status).toBe(410);
   expect((await read(etag)).status).toBe(410);
 });
+
+it('rejects historical data before reading bytes, including aliases without findings or matching ETags', async () => {
+  const { GET: browse } = await import('../src/pages/browse/[hash].json.ts');
+  const { GET: data } = await import('../src/pages/data/[...path].ts');
+  const hash = '5'.repeat(64);
+  get.mockClear();
+  snapshot.mockResolvedValue({ documents: { viewer: 'current', browse: 'current' } });
+  const read = {
+    params: { hash, path: 'in-the-loop/docs/' + hash + '.json' },
+    locals: { tenant: 'in-the-loop', guarded: { snapshot: 'selected' } },
+    request: new Request('https://example.org', { headers: { 'if-none-match': '"' + hash + '"' } }),
+  } as unknown as Parameters<typeof GET>[0];
+  for (const route of [GET, browse, data]) {
+    const response = await route(read);
+    expect(response.status).toBe(410);
+    expect(response.headers.get('cache-control')).toEqual('no-store');
+  }
+  expect(get).not.toHaveBeenCalled();
+});

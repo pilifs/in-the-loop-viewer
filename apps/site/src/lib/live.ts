@@ -274,6 +274,7 @@ export async function stateDoc(tenant: string, m: LiveModels): Promise<LiveState
 
   return {
     v: LIVE_PROTOCOL_VERSION,
+    ...(m.pointer.guarded && { guarded: true }),
     ...(m.now.activity && { activity: m.now.activity }),
     tenant,
     epoch: m.epoch,

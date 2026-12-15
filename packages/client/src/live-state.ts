@@ -68,7 +68,7 @@ class LiveState extends HTMLElement {
       this.fast = fast;
       this.setAttribute('poll', String(fast ? POLL_FAST_MS : POLL_SLOW_MS));
       if (!document.hidden && isOnline()) {
-        this.schedule(fast ? 150 : POLL_SLOW_MS);
+        this.schedule(fast ? 150 : this.interval);
       }
     });
 
@@ -119,7 +119,7 @@ class LiveState extends HTMLElement {
   }
 
   private get interval(): number {
-    return this.fast ? POLL_FAST_MS : POLL_SLOW_MS;
+    return this.fast || document.documentElement.dataset.guarded === '1' ? POLL_FAST_MS : POLL_SLOW_MS;
   }
 
   private stop = () => {
@@ -137,6 +137,11 @@ class LiveState extends HTMLElement {
 
   private onShow = (e: PageTransitionEvent) => {
     if (!e.persisted) return;
+    // A restored DOM predates any withdrawals while the tab was away.
+    if (document.documentElement.dataset.guarded === '1') {
+      location.reload();
+      return;
+    }
     this.tick();
     if (!this.ticker) this.ticker = window.setInterval(this.tick, 1000);
     if (!document.hidden && isOnline()) this.schedule(150);
@@ -177,6 +182,13 @@ class LiveState extends HTMLElement {
       if (!r.ok) throw new Error(String(r.status));
       const s = (await r.json()) as LiveStateDoc;
       if (ac.signal.aborted) return;
+      const guarded = document.documentElement.dataset.guarded === '1';
+      if (guarded && (!s.guarded || s.epoch !== store.activeVersion?.epoch ||
+          s.generation < (store.activeVersion?.generation ?? 1))) throw new Error('stale protected version');
+      if (s.guarded && !guarded) {
+        location.reload();
+        return;
+      }
       this.failures = 0;
       this.asOf = s.asOf;
       if (s.snapshotAt) this.snapAsOf = s.snapshotAt;
@@ -221,7 +233,8 @@ class LiveState extends HTMLElement {
     // Without a ViewerDocV1 hash or when SPA is explicitly off, offer a clean reload without losing scroll.
     const spaOff = document.documentElement.dataset.spa === '0';
     if (!next.viewerHash || spaOff) {
-      this.renderReloadBanner();
+      if (s.guarded) location.reload();
+      else this.renderReloadBanner();
       return;
     }
 
@@ -235,8 +248,14 @@ class LiveState extends HTMLElement {
     const current = () => seq === this.updateSeq && !uac.signal.aborted && this.isConnected;
     void fetchViewerForVersion(s.tenant, next.viewerHash, uac.signal)
       .then(async (idx) => {
-        if (!idx || !current() || viewerNav.clearWithdrawals(next, idx)) return;
-        if (await screens && current()) viewerNav.applySnapshotUpdate(next, idx);
+        if (!current()) return;
+        if (!idx) {
+          if (s.guarded) location.reload();
+          return;
+        }
+        if (viewerNav.clearWithdrawals(next, idx)) return;
+        if (await screens && current()) viewerNav.applySnapshotUpdate(next, idx, { force: s.guarded });
+        else if (s.guarded && current()) location.reload();
       })
       .catch(() => {
         // Preserve the last good version on a transient failure and retry on the next poll.
@@ -298,7 +317,9 @@ class LiveState extends HTMLElement {
         text.textContent = 'Reconnecting…';
       } else if (this.asOf) {
         const age = Date.now() - Date.parse(this.asOf);
-        if (f === 'live') {
+        if (f === 'reconnecting') {
+          text.textContent = 'Reconnecting…';
+        } else if (f === 'live') {
           text.textContent = `Live · ${rel(age)}`;
         } else {
           const dt = shortDayTime(this.asOf);

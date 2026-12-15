@@ -405,7 +405,10 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     if (!viewerNav.isSpaActive() || !viewerNav.isReady()) return;
 
     const resolved = this.resolveTrigger(a, e);
+    // Peek payloads copy titles and prose into browser history. Guarded
+    // navigation stores only route state and resolves against the active index.
     const wantPeek =
+      document.documentElement.dataset.guarded !== '1' &&
       a.dataset.peek === 'true' &&
       a.dataset.hintTitle &&
       e.detail !== 0 &&
@@ -468,6 +471,11 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     if (this.dialog?.open) this.dialog.close();
     this.activeRoute = null;
     this.activeState = null;
+    this.activeIndex = null;
+    this.bodyEl?.replaceChildren();
+    this.crumbsEl?.replaceChildren();
+    this.hideHint();
+    this.hint?.replaceChildren();
   }
 
   captureState(): Partial<ViewerEntryState> {

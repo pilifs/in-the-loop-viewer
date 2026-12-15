@@ -58,7 +58,7 @@ async function mirror(env: Env, tenant: string, reg: EpochRegistry, latest: Sele
       v: 1, tenant, epoch: reg.active, generation: latest?.generation, updatedAt: new Date().toISOString(),
     }), JSON_META);
   }
-  if (previous?.active !== reg.active || serialize(previous?.allowed) !== serialize(reg.allowed)) {
+  if (previous?.guardedEpoch !== reg.guardedEpoch || previous?.active !== reg.active || serialize(previous?.allowed) !== serialize(reg.allowed)) {
     reg.updatedAt = new Date().toISOString();
     await env.RAW.put(epochRegistryKey(tenant), serialize(reg), JSON_META);
   }
@@ -75,13 +75,24 @@ export async function registerEpoch(env: Env, req: EpochRequest) {
   const { tenant, epoch } = req;
   if (!isHex32(epoch)) throw new Error('invalid epoch');
   const reg = await readEpochRegistry(env, tenant);
+  const configured = env.PUBLICATION_GUARD_EPOCH;
+  if (reg.guardedEpoch && epoch !== reg.guardedEpoch) throw new Error('cannot switch a protected stream to another epoch');
+  if (configured && configured !== epoch) throw new Error('unexpected publication guard epoch');
+  if (configured && !reg.guardedEpoch) {
+    // Start on an empty stream. An epoch that has already admitted data cannot
+    // become trusted through a change of configuration or a replay.
+    if (reg.allowed.includes(epoch) || reg.active === epoch || req.activate) throw new Error('register a fresh guarded epoch first');
+    reg.guardedEpoch = epoch;
+  }
   if (req.allow !== false && !reg.allowed.includes(epoch)) reg.allowed = [...reg.allowed, epoch].sort();
   const current = await pointer(env, latestKey(tenant));
   let switchedPointer: Selected | null = null;
   if (req.activate) {
+    if (reg.guardedEpoch && (!configured || !req.release)) throw new Error('guarded activation needs exact release evidence');
     if (!reg.allowed.includes(epoch)) throw new Error('epoch not registered');
     const candidate = (await pointer(env, epochPointerKey(tenant, epoch))).value;
     if (!candidate) throw new Error('epoch has no verified candidate');
+    if (reg.guardedEpoch && !candidate.guarded) throw new Error('unguarded projection cannot be selected');
     const evidence = await verifyCandidate(env, tenant, epoch, candidate, req);
     const accepted = await recordsStub(env, tenant, epoch).state();
     if (accepted.epoch !== epoch || accepted.tenant !== tenant || accepted.snapshot !== candidate.snapshot
@@ -112,6 +123,12 @@ export async function publish(env: Env, req: Publication) {
     throw new Error('workflow superseded by a new activation');
   }
   const reg = await readEpochRegistry(env, tenant);
+  if (reg.guardedEpoch || env.PUBLICATION_GUARD_EPOCH) {
+    if (!epoch || epoch !== reg.guardedEpoch || epoch !== env.PUBLICATION_GUARD_EPOCH) {
+      throw new Error('protected publication paused or epoch mismatch');
+    }
+    next.guarded = true;
+  }
   let moved = false;
   if (epoch) {
     if (!reg.allowed.includes(epoch)) throw new Error('unregistered epoch');

@@ -56,6 +56,7 @@ export function activityLabel(summary: PooledActivity): string {
 }
 
 export interface LiveStateDoc {
+  guarded?: true;
   activity?: PooledActivity;
   v: typeof LIVE_PROTOCOL_VERSION;
   tenant: string;

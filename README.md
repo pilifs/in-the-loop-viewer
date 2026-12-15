@@ -7,6 +7,10 @@ Objects and a Workflow for ingest, and about 5 KB gzipped of light-DOM custom el
 **Status: local only.** Nothing here has been deployed, and no Cloudflare resources exist for it. The
 deploy configs and GitHub workflows are written but have never run.
 
+The [publication guard](docs/operations.md#publication-guard) is opt-in and disabled in
+the example deployments. Rehearse it in an isolated installation with a private document
+bucket. The local snapshot commands below use legacy fixtures.
+
 ## Run it locally
 
 ```sh

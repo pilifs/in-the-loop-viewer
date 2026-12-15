@@ -7,6 +7,7 @@ import type { Env } from './env.ts';
 
 const JSON_META = { httpMetadata: { contentType: 'application/json; charset=utf-8' } };
 export interface EpochRegistry {
+  guardedEpoch?: string;
   v: 1;
   tenant: string;
   active: string | null;
@@ -81,6 +82,7 @@ export async function readEpochRegistry(env: Pick<Env, 'RAW' | 'ALLOWED_EPOCHS' 
     return {
       v: 1,
       tenant,
+      ...(current?.guarded && active && { guardedEpoch: active }),
       active,
       allowed: [...new Set(fromEnv)].sort(),
       updatedAt: new Date().toISOString(),
@@ -92,15 +94,10 @@ export async function readEpochRegistry(env: Pick<Env, 'RAW' | 'ALLOWED_EPOCHS' 
     v: 1,
     tenant,
     active,
+    ...(current?.guarded && active ? { guardedEpoch: active } : stored.guardedEpoch ? { guardedEpoch: stored.guardedEpoch } : {}),
     allowed,
     updatedAt: stored.updatedAt ?? new Date().toISOString(),
   };
-}
-
-export async function isEpochAllowed(env: Pick<Env, 'RAW' | 'ALLOWED_EPOCHS' | 'STATIC'>, tenant: string, epoch: string): Promise<boolean> {
-  if (!isHex32(epoch)) return false;
-  const reg = await readEpochRegistry(env, tenant);
-  return reg.allowed.includes(epoch);
 }
 
 export async function readWithdrawals(env: Pick<Env, 'RAW'>, tenant: string): Promise<TenantWithdrawals> {

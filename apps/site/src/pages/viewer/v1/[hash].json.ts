@@ -35,6 +35,9 @@ function atPin(doc: ViewerDocV1, detail: RegressionDoc, pin: string | null): Reg
 export const GET: APIRoute = async ({ params, locals, request }) => {
   const hash = params.hash ?? '';
   if (!HASH.test(hash)) return new Response('Not found', { status: 404 });
+  if (locals.guarded && (await snapshot(locals.tenant, locals.guarded.snapshot)).documents.viewer !== hash) {
+    return new Response('Unavailable', { status: 410, headers: { 'cache-control': 'no-store' } });
+  }
   const bucket = (env as unknown as { STATIC?: R2Bucket }).STATIC;
   if (!bucket) return new Response('Storage unavailable', { status: 503 });
   const obj = await bucket.get(`data/${locals.tenant}/docs/${hash}.json`);
@@ -54,7 +57,7 @@ export const GET: APIRoute = async ({ params, locals, request }) => {
   // Compare the compiler's per-detail hashes without fetching another viewer.
   const ids = Object.keys(parsed.regressionDetails);
   if (ids.length) {
-    const current = await snapshot(locals.tenant);
+    const current = await snapshot(locals.tenant, locals.guarded?.snapshot);
     for (const id of ids) {
       const authorized = current.documents[`regressions/${id}`];
       if (!authorized || (current.documents.viewer !== hash &&
@@ -66,7 +69,7 @@ export const GET: APIRoute = async ({ params, locals, request }) => {
   locals.tags = [`viewer:${hash.slice(0, 12)}`];
   const headers = {
     'content-type': 'application/json; charset=utf-8',
-    'cache-control': ids.length ? 'public, no-cache, must-revalidate' : 'public, max-age=31536000, immutable',
+    'cache-control': locals.guarded ? 'no-store' : ids.length ? 'public, no-cache, must-revalidate' : 'public, max-age=31536000, immutable',
     etag: `"${hash}"`,
   };
   const inm = request.headers.get('if-none-match');

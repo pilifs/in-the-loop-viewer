@@ -1575,6 +1575,54 @@ describe('verified publication boundaries', () => {
     return { records, opts, outbox, batch };
   }
 
+  it('binds a protected epoch to its release and continues pooled updates while detail output is paused', async () => {
+    const cluster = createCluster({ devFields: 'strip' });
+    await stage(cluster, a);
+    await cluster.runPendingProjection();
+    await activate(cluster, a);
+    cluster.env.PUBLICATION_GUARD_EPOCH = a;
+    expect((await select(cluster, a, { action: 'register' })).status).toBe(409);
+    cluster.env.PUBLICATION_GUARD_EPOCH = b;
+    const { outbox, opts, batch } = await stage(cluster, b);
+    const built = (await cluster.runPendingProjection())!;
+    const release = { epoch: b, sourceSha: sha, through: 13, snapshot: built.snapshot, batchId: batch.batchId };
+    expect((await select(cluster, b, { action: 'activate' })).status).toBe(409);
+    await activate(cluster, b, release);
+    const protectedPointer = await ptr(cluster);
+    expect(protectedPointer).toMatchObject({ epoch: b, guarded: true });
+    delete cluster.env.PUBLICATION_GUARD_EPOCH;
+    expect((await select(cluster, a, { action: 'rollback' })).status).toBe(409);
+    expect((await select(cluster, b, { action: 'activate', release })).status).toBe(409);
+    expect(await ptr(cluster)).toEqual(protectedPointer);
+
+    const minute = '2026-12-09T13:27:00.000Z';
+    const asOf = minute.replace('.000Z', 'Z');
+    const send = async (seq: number, data: object) => {
+      const line = liveStateLine(seq, minute, []);
+      writeReadyBatch(outbox, {
+        epoch: b, lane: 'live', kind: 'live', previous: null, sha: null, at: minute, coverage: null,
+        segments: [{ type: 'live-state', from: seq, to: seq, lines: [{...line, data: {...line.data, asOf, ...data}}] }],
+      });
+      await drainReadyLane(opts, 'live');
+    };
+    const activity = { v: 1, phase: 'checking', tool: 'mixed', asOf };
+    await send(1, { activity });
+    const live = cluster.liveDos.get(doName(tenant, b))!.instance;
+    expect((await live.view()).state?.activity).toEqual(activity);
+    await send(2, {});
+    expect((await live.view()).state?.activity).toBeUndefined();
+    await expect(send(3, { recentJobs: ['private-job'] })).rejects.toThrow();
+    expect((await live.view()).state?.recentJobs).toEqual([]);
+    expect((await live.view()).sessions).toEqual({});
+    expect((await ptr(cluster)).snapshot).toEqual(built.snapshot);
+    const row = buildSharedRecords(at).find(r => r.type === 'job')!;
+    writeReadyBatch(outbox, { epoch: b, lane: 'records', kind: 'changes', previous: batch.batchId, sha, at, coverage: ALL_COMPLETE,
+      segments: [{type: 'job', from: 14, to: 14, lines: [
+        {v: 1, stream: tenant, seq: 14, at, source: {sha}, type: row.type, key: row.key, data: row.data}]}] });
+    await expect(drainReadyLane(opts, 'records')).rejects.toThrow();
+    expect((await ptr(cluster)).snapshot).toEqual(built.snapshot);
+  });
+
   it('refuses empty, corrupt, mismatched and incomplete selections without updating any mirrors', async () => {
     const cluster = createCluster();
     const { staticBucket: bucket, raw } = cluster;

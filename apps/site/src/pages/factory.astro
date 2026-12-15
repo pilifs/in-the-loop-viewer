@@ -44,7 +44,7 @@ const rules = [
   ['Agents at once', c.t('factory.rules.agents')],
   ['Machine', c.t('factory.rules.machine')],
 ].filter(([, v]) => v);
-const figures = [dataUrl(c.meta, c.snap, `summary/${period}`), dataUrl(c.meta, c.snap, 'trends')];
+const figures = [dataUrl(c.meta, c.snap, `summary/${period}`, !!Astro.locals.guarded), dataUrl(c.meta, c.snap, 'trends', !!Astro.locals.guarded)];
 const prCount = proofsAll.pullRequests ?? proofsAll.mergedPrs;
 
 const health = queueAvailability(c.meta);

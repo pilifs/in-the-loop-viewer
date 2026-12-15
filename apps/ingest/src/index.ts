@@ -23,7 +23,6 @@ import { SCHEMA_HEADER, SEGMENT_SHA256_HEADER, SEGMENT_TYPE_HEADER, verify } fro
 import type { ReleaseBoundary } from './candidate.ts';
 import { liveStub, recordsStub, publicationStub, type Env } from './env.ts';
 import {
-  isEpochAllowed,
   readEpochRegistry,
   readWithdrawals,
   recordTraceWithdrawal,
@@ -182,10 +181,16 @@ async function handleV2(request: Request, env: Env, url: URL): Promise<Response 
   const lane = match[2] as Lane;
 
   // Refuse unknown epochs before accepting any data!
-  if (!(await isEpochAllowed(env, v.tenant, epoch))) {
+  const reg = await readEpochRegistry(env, v.tenant);
+  const guarded = reg.guardedEpoch === epoch;
+  if (!reg.allowed.includes(epoch) || (reg.guardedEpoch && !guarded) ||
+      (env.PUBLICATION_GUARD_EPOCH && (!guarded || epoch !== env.PUBLICATION_GUARD_EPOCH))) {
     return json({ ok: false, error: `unknown epoch ${epoch}: register epoch explicitly before ingesting` }, 403);
   }
 
+  if (guarded && !env.PUBLICATION_GUARD_EPOCH && lane === 'records' && !hwMatch) {
+    return json({ ok: false, error: 'protected detail publication paused' }, 409);
+  }
   if (hwMatch) {
     const batchId = url.searchParams.get('batchId');
     if (batchId && !isHex64(batchId)) return json({ ok: false, error: 'invalid batchId query parameter' }, 400);
@@ -220,6 +225,7 @@ async function handleV2(request: Request, env: Env, url: URL): Promise<Response 
             expectedType,
           })
         : await liveStub(env, v.tenant, epoch).stageSegmentV2({
+            guarded,
             tenant: v.tenant,
             epoch,
             batchId,
@@ -244,6 +250,7 @@ async function handleV2(request: Request, env: Env, url: URL): Promise<Response 
             manifestBytes: v.rawBytes,
           })
         : await liveStub(env, v.tenant, epoch).commitBatchV2({
+            guarded,
             tenant: v.tenant,
             epoch,
             batchId,
@@ -272,6 +279,9 @@ export default {
     const v = await verify(request, env);
     if (!v.ok) return json({ ok: false, error: v.error }, v.status);
 
+    if (env.PUBLICATION_GUARD_EPOCH || (await readEpochRegistry(env, v.tenant)).guardedEpoch) {
+      return json({ ok: false, error: 'legacy fixture unavailable for protected streams' }, 403);
+    }
     if (route === 'GET /ingest/high-water') return json(await legacyHighWater(env, v.tenant));
 
     if (route === 'POST /ingest/records') {

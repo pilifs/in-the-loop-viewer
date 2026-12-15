@@ -185,7 +185,7 @@ export async function fetchViewerForVersion(
   if (!/^[0-9a-f]{64}$/.test(viewerHash)) return null;
   const memoKey = `${tenant}:${viewerHash}`;
   const cached = state.byHash.get(memoKey);
-  if (cached) return cached;
+  if (cached && document.documentElement.dataset.guarded !== '1') return cached;
   try {
     const res = await fetch(`/viewer/v1/${viewerHash}.json`, {
       signal,
@@ -217,6 +217,7 @@ export function adoptViewerVersion(version: SnapshotVersion, nextIndex: ViewerIn
   if (version.viewerHash) {
     d.viewerHash = version.viewerHash;
     d.viewerUrl = `/viewer/v1/${version.viewerHash}.json`;
+    if (d.guarded === '1') state.byHash.clear();
     // An earlier cached snapshot must not resurrect a removed finding or alias.
     for (const [key, previous] of state.byHash) {
       for (const id of previous.regressionsById.keys()) {
@@ -254,7 +255,7 @@ export function warmViewer(deliberate = false): Promise<ViewerIndex | null> {
   const tenant = document.documentElement.dataset.tenant || '';
   const vHash = document.documentElement.dataset.viewerHash || '';
   if (!targetUrl) return Promise.resolve(null);
-  if (vHash && state.byHash.has(`${tenant}:${vHash}`)) {
+  if (document.documentElement.dataset.guarded !== '1' && vHash && state.byHash.has(`${tenant}:${vHash}`)) {
     state.viewer = state.byHash.get(`${tenant}:${vHash}`)!;
     state.browse = viewerToBrowseIndex(state.viewer);
     return Promise.resolve(state.viewer);

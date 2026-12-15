@@ -22,6 +22,7 @@ import {
   isHex32,
   isHex64,
   isTombstone,
+  isPooledState,
   parseNdjson,
   parseSegmentRelPath,
   redactValue,
@@ -54,6 +55,7 @@ const MAX_RANGE = 1000;
 const MAX_DIAGNOSTICS = 50;
 
 interface StageParams {
+  guarded?: boolean;
   tenant: string;
   epoch: string;
   batchId: string;
@@ -66,6 +68,7 @@ interface StageParams {
 }
 
 interface CommitParams {
+  guarded?: boolean;
   tenant: string;
   epoch: string;
   batchId: string;
@@ -291,6 +294,9 @@ export class FactoryLive extends DurableObject<Env> {
       stripDevOnly: this.env.DEV_FIELDS === 'strip',
     });
 
+    if (params.guarded && prepared.ok && !(parseNdjson(prepared.storedNdjson) as Envelope[]).every(isPooledState)) {
+      return { status: 422, reply: { ok: false, problems: ['protected live stream requires pooled activity'], highWater: hw() } };
+    }
     if (!prepared.ok) {
       const diagnosticId = await this.recordDiagnostic(tenant, epoch, {
         stage: 'segment',
@@ -390,6 +396,9 @@ export class FactoryLive extends DurableObject<Env> {
       return { status: 422, reply: { ok: false, diagnosticId, problems: verified.problems, highWater: hw() } };
     }
     const manifest: BatchManifest = verified.manifest;
+    if (params.guarded && (manifest.source.sha !== null || !/:00\.000Z$/.test(manifest.source.at))) {
+      return { status: 422, reply: { ok: false, problems: ['protected live source must be neutral'], highWater: hw() } };
+    }
     this.set('tenant', tenant);
     this.set('epoch', epoch);
     this.set('schema', manifest.schema);
@@ -465,7 +474,7 @@ export class FactoryLive extends DurableObject<Env> {
         }
         const body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
         for (const row of parseNdjson(body) as Envelope[]) {
-          if (row.source.sha !== manifest.source.sha) {
+          if (row.source.sha !== manifest.source.sha || (params.guarded && !isPooledState(row))) {
             return { status: 409, reply: { ok: false, problems: ['live segment source mismatch'], highWater: hw() } };
           }
         }

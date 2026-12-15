@@ -410,6 +410,7 @@ export interface SnapshotDoc {
 }
 
 export interface Pointer {
+  guarded?: true;
   v: 1;
   tenant: string;
   epoch?: string;

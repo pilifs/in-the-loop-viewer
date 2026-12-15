@@ -208,7 +208,7 @@ class ViewerNavigationController {
   /** A confirmed withdrawal takes effect even when the screen bundle cannot load. */
   clearWithdrawals(version: SnapshotVersion, nextIndex: ViewerIndex): boolean {
     const route = parseViewerRoute(new URL(location.href));
-    if ((route?.kind === 'issue' || route?.kind === 'brief') && !routeExistsInIndex(route, nextIndex)) {
+    if ((route?.kind === 'issue' || route?.kind === 'brief' || route?.kind === 'change') && !routeExistsInIndex(route, nextIndex)) {
       this.applySnapshotUpdate(version, nextIndex, { force: true });
       return true;
     }
@@ -248,6 +248,18 @@ class ViewerNavigationController {
       return 'deferred';
     }
 
+    const guarded = document.documentElement.dataset.guarded === '1';
+    if (guarded) {
+      // The previous generation's card and figure hashes have no standing.
+      this.navSeq += 1;
+      this.drawer?.hideHint();
+      if (!this.drawer?.isOpen()) this.drawer?.closeSilent();
+      this.bootstrap.ogCards = {};
+      this.bootstrap.summaryHashes = {};
+      delete document.documentElement.dataset.ogCards;
+      delete document.documentElement.dataset.summaryHashes;
+      document.querySelectorAll('meta[property^="og:image"]').forEach(m => m.remove());
+    }
     const prevScroll = window.scrollY;
     const prevFocus = this.captureActiveFocusKey();
     for (const id of removed) delete this.bootstrap.ogCards['issues/' + id];
@@ -260,7 +272,13 @@ class ViewerNavigationController {
     // Re-render current screen in place (preserving period, filters, scroll, focus, and selected agent).
     // On /live, avoid tearing down an active <agent-log> scrollback; let live elements update reactively.
     if (curRoute && curRoute.kind !== 'live') {
-      if (curRoute.kind === 'issue' && removed.has(curRoute.id)) {
+      if (curRoute.kind === 'change' && !routeExistsInIndex(curRoute, nextIndex)) {
+        this.drawer?.closeSilent();
+        const main = document.querySelector('main');
+        if (main) main.innerHTML = '<h1>Proof unavailable</h1><a href="/proofs">All proofs</a>';
+        this.mountedMainUrl = curRoute.canonical;
+        this.applyHeadMeta('Proof unavailable', 'Proof unavailable', '', curRoute.canonical, 'proofs', 'proofs');
+      } else if (curRoute.kind === 'issue' && removed.has(curRoute.id)) {
         // Clear withdrawn finding pages immediately, even before the screen bundle warms.
         this.drawer?.closeSilent();
         const main = document.querySelector('main');
@@ -281,6 +299,10 @@ class ViewerNavigationController {
           const baseRoute = parseViewerRoute(wantBase, location.origin);
           if (baseRoute && routeExistsInIndex(baseRoute, nextIndex)) {
             this.commitMainScreen(nextIndex, baseRoute, false);
+          } else if (guarded) {
+            this.drawer.closeSilent();
+            this.commitMainScreen(nextIndex, curRoute, true);
+            return 'applied';
           }
           if (routeExistsInIndex(curRoute, nextIndex)) {
             this.drawer.refreshWithIndex?.(nextIndex);
@@ -591,7 +613,10 @@ class ViewerNavigationController {
     if (!routeExistsInIndex(route, idx)) return;
 
     // Non-canonical push/replace (e.g. unknown query params): let edge redirect or normalize cleanly.
-    const destState = readViewerState(e.destination.getState()) ?? { v: 1, presentation: 'page' };
+    let destState = readViewerState(e.destination.getState()) ?? { v: 1, presentation: 'page' };
+    if (destState.presentation === 'peek' && document.documentElement.dataset.guarded === '1') {
+      destState = { v: 1, presentation: 'page' };
+    }
     if (destState.presentation === 'page' && e.navigationType !== 'traverse' && destUrl.pathname + destUrl.search !== route.canonical) {
       return;
     }

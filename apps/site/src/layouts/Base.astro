@@ -48,10 +48,11 @@ const desc = description ?? c.t('home.intro', c.meta.tenant.tagline);
 const canonical = new URL(Astro.url.pathname + Astro.url.search, Astro.url.origin).href;
 const card = c.og?.cards[og ?? 'home'] ?? c.og?.cards.home ?? null;
 const e = env as unknown as { ENVIRONMENT?: string; STATIC_ORIGIN?: string };
-const ogBase = (e.ENVIRONMENT === 'local' || !e.STATIC_ORIGIN ? Astro.url.origin : e.STATIC_ORIGIN).replace(/\/$/, '');
+const guarded = Boolean(Astro.locals.guarded);
+const ogBase = (guarded || e.ENVIRONMENT === 'local' || !e.STATIC_ORIGIN ? Astro.url.origin : e.STATIC_ORIGIN).replace(/\/$/, '');
 const ogImage = card ? `${ogBase}/og/${card.hash}.png` : null;
 const dataBase =
-  e.ENVIRONMENT === 'local'
+  guarded || e.ENVIRONMENT === 'local'
     ? '/data/'
     : e.STATIC_ORIGIN
       ? `${e.STATIC_ORIGIN.replace(/\/$/, '')}/data/`
@@ -75,6 +76,7 @@ const hasClientExplorer = Boolean(viewerUrl || browseUrl);
   lang="en"
   data-fresh={c.fresh}
   data-tenant={c.tenant}
+  data-guarded={guarded ? '1' : undefined}
   data-epoch={c.epoch ?? undefined}
   data-generation={String(c.generation)}
   data-snapshot={c.snap.id}
@@ -118,6 +120,7 @@ const hasClientExplorer = Boolean(viewerUrl || browseUrl);
     <main id="main" tabindex="-1">
       <slot />
     </main>
+    {guarded && <div class="wrap"><p class="note" data-published-only>Figures cover published work only.</p></div>}
     <Footer c={c} />
     <MenuSheet c={c} section={section} aboveFooter={fabAboveFooter} />
     {hasClientExplorer && (

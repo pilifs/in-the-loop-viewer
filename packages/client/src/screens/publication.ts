@@ -6,7 +6,7 @@ import { activityLabel, type PooledActivity } from '@loop/contract/live';
 export function publicationHistory(publication?: Publication): string {
   if (!publication) return '';
   const time = (iso: string) =>
-    `<time datetime="${escHtml(iso)}">${dayMonthYear(iso)}, ${hhmm(iso)} UTC</time>`;
+    `<time datetime="${escHtml(iso)}">${dayMonthYear(iso)}, ${new Date(iso).toISOString().slice(11, 19)} UTC</time>`;
   return `<p class="note" data-publication>Occurred ${time(publication.occurredAt)} · Published ${time(publication.publishedAt)}</p>`;
 }
 

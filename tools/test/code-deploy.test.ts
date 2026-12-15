@@ -35,6 +35,9 @@ it('keeps code-only deployments off the data plane and explicitly requested fixt
     const fixtures = run('--upload-fixtures');
     expect(fixtures).toContain('loop-dev-static/fixtures/in-the-loop/latest.json');
     expect(fixtures).not.toContain('loop-dev-static/data/');
+    writeFileSync(join(dir, '.data/in-the-loop/latest.json'), '{"guarded":true,"snapshot":"sample"}');
+    expect(() => run('--upload-fixtures')).toThrow(/only legacy local fixtures/);
+    expect(readFileSync(log, 'utf8')).toBe('');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

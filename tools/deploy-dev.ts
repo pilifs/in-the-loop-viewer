@@ -33,6 +33,7 @@ const doRecopy = has('--recopy');
 const doProject = has('--project') || doRecopy;
 const siteOnly = has('--site-only');
 const fixtures = has('--upload-fixtures');
+if (fixtures && process.env.PUBLICATION_GUARD_EPOCH) throw new Error('protected streams cannot upload development fixtures');
 if (fixtures && has('--no-data')) throw new Error('choose one of --upload-fixtures and --no-data');
 if (!/^[a-z0-9-]+$/.test(tenant)) throw new Error('invalid tenant');
 const fixtureRoot = `fixtures/${tenant}`;
@@ -143,6 +144,11 @@ if (doRecopy) {
 if (doProject || (fixtures && !existsSync(join(dataDir, 'latest.json')))) {
   console.log('→ Projecting local snapshot…');
   run('npm', ['run', 'project']);
+}
+
+if (fixtures) {
+  const input = JSON.parse(readFileSync(join(dataDir, 'latest.json'), 'utf8'));
+  if (input.guarded || input.epoch) throw new Error('only legacy local fixtures are eligible for fixture upload');
 }
 
 // 2. Build @loop/site for Cloudflare dev

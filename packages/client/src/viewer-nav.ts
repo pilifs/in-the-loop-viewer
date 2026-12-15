@@ -238,35 +238,39 @@ class ViewerNavigationController {
 
     // Re-render current screen in place (preserving period, filters, scroll, focus, and selected agent).
     // On /live, avoid tearing down an active <agent-log> scrollback; let live elements update reactively.
-    if (this.screens && curRoute && curRoute.kind !== 'live') {
+    if (curRoute && curRoute.kind !== 'live') {
       if (curRoute.kind === 'issue' && removed.has(curRoute.id)) {
+        // Clear withdrawn finding pages immediately, even before the screen bundle warms.
         this.drawer?.closeSilent();
         const main = document.querySelector('main');
         if (main) main.innerHTML = '<h1>Finding unavailable</h1><a href="/issues">All findings</a>';
         this.mountedMainUrl = curRoute.canonical;
         this.applyHeadMeta('Finding unavailable', 'Finding unavailable', '', curRoute.canonical, 'home', 'issues');
         document.querySelector('meta[property="og:image:alt"]')?.remove();
-      } else if (this.drawer?.isOpen()) {
-        const wantBase = this.getCurrentState().baseUrl || this.mountedMainUrl || '/';
-        const baseRoute = parseViewerRoute(wantBase, location.origin);
-        if (baseRoute && routeExistsInIndex(baseRoute, nextIndex)) {
-          this.commitMainScreen(nextIndex, baseRoute, false);
-        }
-        if (routeExistsInIndex(curRoute, nextIndex)) {
-          this.drawer.refreshWithIndex?.(nextIndex);
-        } else {
-          this.drawer.closeSilent();
-        }
       } else if (curRoute.kind === 'brief' && !routeExistsInIndex(curRoute, nextIndex)) {
         // A removed or rebound document must not survive via the DOM or a previous URL.
+        this.drawer?.closeSilent();
         const main = document.querySelector('main');
         if (main) main.textContent = nextIndex.doc.meta.coverage?.brief === 'partial'
           ? 'Brief pending publication' : 'Brief unavailable';
         document.title = `Brief unavailable · ${nextIndex.doc.meta.tenant.name}`;
-      } else if (routeExistsInIndex(curRoute, nextIndex)) {
-        this.commitMainScreen(nextIndex, curRoute, true);
-        window.scrollTo(0, prevScroll);
-        if (prevFocus) this.restoreFocus(prevFocus);
+      } else if (this.screens) {
+        if (this.drawer?.isOpen()) {
+          const wantBase = this.getCurrentState().baseUrl || this.mountedMainUrl || '/';
+          const baseRoute = parseViewerRoute(wantBase, location.origin);
+          if (baseRoute && routeExistsInIndex(baseRoute, nextIndex)) {
+            this.commitMainScreen(nextIndex, baseRoute, false);
+          }
+          if (routeExistsInIndex(curRoute, nextIndex)) {
+            this.drawer.refreshWithIndex?.(nextIndex);
+          } else {
+            this.drawer.closeSilent();
+          }
+        } else if (routeExistsInIndex(curRoute, nextIndex)) {
+          this.commitMainScreen(nextIndex, curRoute, true);
+          window.scrollTo(0, prevScroll);
+          if (prevFocus) this.restoreFocus(prevFocus);
+        }
       }
     }
 

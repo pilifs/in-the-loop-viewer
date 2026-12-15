@@ -219,7 +219,12 @@ export function adoptViewerVersion(version: SnapshotVersion, nextIndex: ViewerIn
     d.viewerUrl = `/viewer/v1/${version.viewerHash}.json`;
     // An earlier cached snapshot must not resurrect a removed finding or alias.
     for (const [key, previous] of state.byHash) {
-      if ([...previous.regressionsById.keys()].some(id => !nextIndex.regressionsById.has(id))) state.byHash.delete(key);
+      for (const id of previous.regressionsById.keys()) {
+        if (!nextIndex.regressionsById.has(id)) {
+          state.byHash.delete(key);
+          break;
+        }
+      }
     }
     memoViewer(d.tenant || '', version.viewerHash, nextIndex);
   }

@@ -54,7 +54,7 @@ function coverage(findings: FindingRecord[], shown: Visible[]): RegressionsDoc['
     breaches: current.filter(f => f.assessment?.interpretation === 'breach').length,
     reported: countReports(a => a.choice === 'reported'),
     repairs: countReports(a => a.fixes.length > 0),
-    verifiedFixes: countReports(a => a.upstream === 'verified-fixed'),
+    verifiedFixes: countReports(a => a.review === 'reviewed' && a.upstream === 'verified-fixed'),
   };
 }
 
@@ -64,6 +64,17 @@ export function compileFindings(records: FactoryRecords, keyOf: (id: string) => 
   const visible = records.findings.filter((f): f is Visible =>
     f.status !== 'candidate' && f.status !== 'dismissed' && !!f.project.owner);
   const byId = new Map(visible.map(f => [f.id, f]));
+  const byChange = new Map<string, Visible[]>();
+  for (const f of visible) {
+    if (f.change) {
+      let group = byChange.get(f.change);
+      if (!group) {
+        group = [];
+        byChange.set(f.change, group);
+      }
+      group.push(f);
+    }
+  }
   const v = VIEWS_VERSION;
   const row = (f: Visible): IssueRow => ({
     id: f.id, kind: f.kind, status: f.status, disposition: f.assessment?.status,
@@ -101,7 +112,8 @@ export function compileFindings(records: FactoryRecords, keyOf: (id: string) => 
         }} : {}),
         ...evidenceLinks(f, blobBase, records.traceIndex),
       },
-      related: visible.filter(other => f.id !== other.id && f.change && f.change === other.change && !a?.members.includes(other.id))
+      related: (f.change ? byChange.get(f.change) ?? [] : [])
+        .filter(other => f.id !== other.id && !a?.members.includes(other.id))
         .map(o => ({ id: o.id, kind: o.kind, title: o.title })),
     };
   }

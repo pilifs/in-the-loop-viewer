@@ -43,6 +43,9 @@ export const GET: APIRoute = async ({ params, locals, request }) => {
     'cache-control': ids.length ? 'public, no-cache, must-revalidate' : 'public, max-age=31536000, immutable',
     etag: `"${hash}"`,
   };
-  if (request.headers.get('if-none-match') === headers.etag) return new Response(null, { status: 304, headers });
+  const inm = request.headers.get('if-none-match');
+  if (inm && inm.split(',').some(tag => tag.trim().replace(/^W\//, '') === headers.etag)) {
+    return new Response(null, { status: 304, headers });
+  }
   return new Response(raw, { headers });
 };

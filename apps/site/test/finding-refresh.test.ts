@@ -24,13 +24,14 @@ it('rechecks historical viewer documents before returning either the original by
   expect(initial.headers.get('cache-control')).toContain('must-revalidate');
   const etag = initial.headers.get('etag')!;
   expect((await read(etag)).status).toBe(304);
+  expect((await read(`W/${etag}`)).status).toBe(304);
   snapshot.mockResolvedValue({documents:{}});
-  for (const cached of ['', etag]) {
+  for (const cached of ['', etag, `W/${etag}`]) {
     const suppressed = await read(cached);
     expect(suppressed.status).toBe(410);
     expect(await suppressed.text()).not.toContain('Published earlier');
   }
   get.mockResolvedValue({text: async () => JSON.stringify({...doc,regressionDetails:{}})});
   expect((await read()).headers.get('cache-control')).toContain('immutable');
-  expect(snapshot).toHaveBeenCalledTimes(4);
+  expect(snapshot).toHaveBeenCalledTimes(6);
 });

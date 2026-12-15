@@ -54,7 +54,7 @@ function findingOf(i: RawIssue): FindingRecord {
   // A stale delivery cannot retain an earlier positive assertion in the
   // current summary, including during transitions between reader versions.
   const a = i.assessment && i.publicStatus === 'stale' ? {
-    ...i.assessment, status: 'unresolved' as const, review: 'needs-review' as const,
+    ...i.assessment, status: 'unresolved' as const, review: 'needs-review' as const, action: 'hold' as const,
     summary: 'Evidence changed. The earlier decision needs review.',
   } : i.assessment;
   const positive = i.classification === 'regression' || i.classification === 'left-in-place';
@@ -103,14 +103,17 @@ export function findingsOf(issues: RawIssue[]): FindingRecord[] {
 
   // The stable primary is an identity. Another member can remain current when
   // the primary goes stale. Prefer a current witness and use the primary on ties.
-  const priority = ['confirmed', 'internal', 'question', 'legacy', 'history'];
+  const rank: Partial<Record<FindingRecord['status'], number>> = {
+    confirmed: 0, internal: 1, question: 2, legacy: 3, history: 4,
+  };
   const leads = new Map<string, FindingRecord>();
   for (const row of records) {
-    if (!row.project.owner || !priority.includes(row.status)) continue;
+    const rowRank = rank[row.status];
+    if (!row.project.owner || rowRank === undefined) continue;
     const group = row.assessment?.primary ?? row.id;
     const lead = leads.get(group);
-    if (!lead || priority.indexOf(row.status) < priority.indexOf(lead.status) ||
-        (lead.status === row.status && row.id === group)) leads.set(group, row);
+    const leadRank = lead ? rank[lead.status]! : Infinity;
+    if (!lead || rowRank < leadRank || (lead.status === row.status && row.id === group)) leads.set(group, row);
   }
   for (const lead of leads.values()) lead.representative = true;
   return records;

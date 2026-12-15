@@ -124,6 +124,10 @@ describe('decisions and public finding routes', () => {
     expect(stale.details[primary]?.issue.status).toBe('history');
     expect(stale.list.coverage?.reviewed).toBe(1);
     expect(stale.details[primary]?.issue.assessment?.review).toBe('needs-review');
+    const bothStale = project(rows.map(r => ({ ...r, publicStatus: 'stale' as const })));
+    expect(bothStale.list.coverage?.verifiedFixes).toBe(0);
+    expect(bothStale.list.coverage?.reported).toBe(1);
+    expect(bothStale.list.coverage?.repairs).toBe(1);
 
     applyEvents(state, [{...event(rows[0]!),data:undefined,deleted:true}]);
     const after = project([], state);

@@ -194,7 +194,7 @@ export function renderIssueDetailScreen(route: Extract<ViewerRoute, { kind: 'iss
     section: 'issues',
     title: r.title,
     fullTitle: `${r.title} · ${idx.doc.meta.tenant.name}`,
-    description: `${lib} #${r.pr ?? ''}: ${r.title}`,
+    description: `${r.pr != null ? `${lib} #${r.pr}` : lib}: ${r.title}`,
     canonical: route.canonical,
     ogKey: `issues/${r.id}`,
   };

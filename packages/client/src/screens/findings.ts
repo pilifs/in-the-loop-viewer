@@ -24,10 +24,11 @@ function result(label: string, value: string | null) {
 function findingRow(r: IssueRow): string {
   const same = r.before !== null && r.before === r.after;
   const witnesses = r.witnesses && r.witnesses > 1 ? ` · ${int(r.witnesses)} witnesses` : '';
+  const origin = origins[r.kind] ?? esc(String(r.kind));
   return `<li><a href="/issues/${esc(r.id)}" class="row">
-    <span class="pr">${esc(r.name)} #${r.pr ?? ''}</span>
+    <span class="pr">${esc(r.name)}${r.pr != null ? ` #${r.pr}` : ''}</span>
     <span class="what"><span class="t">${esc(r.title)}</span>
-      <span class="sec">${origins[r.kind]}${witnesses}${r.status === 'history' && r.disposition ? ' · ' + esc(r.disposition) : ''}</span>
+      <span class="sec">${origin}${witnesses}${r.status === 'history' && r.disposition ? ' · ' + esc(r.disposition) : ''}</span>
       ${r.scope ? `<span class="scope">${esc(r.scope)}</span>` : ''}
     </span>
     ${same ? `<span class="ba both"><span class="s">Both revisions</span><span class="v">${esc(r.before)}</span></span>`
@@ -67,7 +68,7 @@ function explain(a: NonNullable<RegressionDoc['issue']['assessment']>) {
     'matched-defect': 'Execution matched the predicted remaining defect.',
     contradicted: 'Execution contradicted the prediction.',
     other: 'The decision concerns a separate obligation.',
-  }[a.polarity];
+  }[a.polarity] ?? '';
   return `<section>
     <h2>Contract and scope</h2>
     <p class="body">${esc(a.obligation)}</p>
@@ -105,11 +106,12 @@ export function findingDetail(doc: RegressionDoc, meta: MetaDoc) {
   const evidence = links.filter(l => l.href && (/^https:\/\//.test(l.href) || /^\/live\/trace\/[A-Za-z0-9_.:%-]+\?go=1$/.test(l.href)));
   const before = r.before !== null ? `<div class="ba"><span class="label">Parent</span><span class="mono v">${esc(r.before)}</span></div>` : '';
   const after = r.after !== null ? `<div class="ba after"><span class="label">Compared revision</span><span class="mono v">${esc(r.after)}</span></div>` : '';
+  const origin = origins[r.kind] ?? esc(String(r.kind));
   return `<article class="pg-issue issue">
     <a class="back" href="/issues">‹ All findings</a>
     <span class="label kicker">${label} · ${esc(r.id)}</span>
     <h1 class="title big">${esc(r.title)}</h1>
-    <p class="by"><span class="mono">${esc(lib)} #${r.pr ?? ''}</span> · ${origins[r.kind]}${date ? ' · Decision ' + dayMonthYear(date) : ''}</p>
+    <p class="by"><span class="mono">${esc(lib)}${r.pr != null ? ` #${r.pr}` : ''}</span> · ${origin}${date ? ' · Decision ' + dayMonthYear(date) : ''}</p>
     <div class="grid">
       <div class="main">
         ${prior ? `<section><h2>What the review found</h2><p class="body">${esc(prior)}</p></section>` : ''}
@@ -132,7 +134,7 @@ export function findingDetail(doc: RegressionDoc, meta: MetaDoc) {
         </dl>
         ${group.length ? `<h2 class="side-h">Same report</h2>
           <ul class="links">${group.map(id =>
-            `<li><a class="link-row" href="/issues/${esc(id)}">${id === a?.primary ? 'Primary · ' : ''}${esc(id)} ›</a></li>`).join('')}</ul>` : ''}
+            `<li><a class="link-row" href="/issues/${esc(id)}"><span>${id === a?.primary ? 'Primary · ' : ''}${esc(id)}</span><span class="ar" aria-hidden="true">›</span></a></li>`).join('')}</ul>` : ''}
         ${evidence.length ? `<h2 class="side-h">Evidence</h2><ul class="links">${evidence.map(e =>
           `<li><a class="link-row" href="${esc(e.href)}"><span>${esc(e.label)}</span><span class="ar" aria-hidden="true">›</span></a></li>`).join('')}</ul>` : ''}
       </aside>

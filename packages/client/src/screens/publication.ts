@@ -5,8 +5,11 @@ import { activityLabel, type PooledActivity } from '@loop/contract/live';
 
 export function publicationHistory(publication?: Publication): string {
   if (!publication) return '';
-  const time = (iso: string) =>
-    `<time datetime="${escHtml(iso)}">${dayMonthYear(iso)}, ${new Date(iso).toISOString().slice(11, 19)} UTC</time>`;
+  const time = (iso: string) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return `<time datetime="${escHtml(iso)}">${escHtml(iso)}</time>`;
+    return `<time datetime="${escHtml(iso)}">${dayMonthYear(iso)}, ${d.toISOString().slice(11, 19)} UTC</time>`;
+  };
   return `<p class="note" data-publication>Occurred ${time(publication.occurredAt)} · Published ${time(publication.publishedAt)}</p>`;
 }
 

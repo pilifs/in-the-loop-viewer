@@ -246,4 +246,18 @@ it('separates disclosure from Git availability and rebuilds every public view on
   expect(removed.p.snapshot).toEqual(empty.p.snapshot);
   expect(JSON.stringify([...removed.p.blobs])).not.toContain(title);
   expect(removed.list).not.toContain(title);
+
+  // Project Git link must not depend on lexicographical sort order of gitAvailable:false before gitAvailable:true.
+  const earlierId = 'pr:github.com/acme/demo#10';
+  const laterId = 'pr:github.com/acme/demo#2';
+  state.set('change', new Map([
+    [earlierId, { id: earlierId, origin: 'open-source', title: 'Unlinked PR', verifiedAt: occurredAt, examples: [], system: null,
+      publication: { ...publication, gitAvailable: false }, upstream: { ...pr, number: 10, kind: 'pull-request', commit: null, repository: 'https://github.com/acme/demo' },
+      reviews: [{ path: 'verification/projects/acme/demo/10/pair', summary: 'Unlinked', claims: [], revisions: { parent: 'left', fix: 'right' } }] }],
+    [laterId, { id: laterId, origin: 'open-source', title: 'Linked PR', verifiedAt: occurredAt, examples: [], system: null,
+      publication: { ...publication, gitAvailable: true }, upstream: { ...pr, number: 2, kind: 'pull-request', commit: null, repository: 'https://github.com/acme/demo' },
+      reviews: [{ path: 'verification/projects/acme/demo/2/pair', summary: 'Linked', claims: [], revisions: { parent: 'left', fix: 'right' } }] }],
+  ]));
+  const mixed = await live();
+  expect(mixed.viewer.projects[0]?.href).toContain('verification/projects/acme/demo');
 });

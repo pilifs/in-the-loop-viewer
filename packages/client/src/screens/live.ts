@@ -122,7 +122,8 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
       ? `Stream ${activeStreamId.slice(0, 8)}`
       : 'Agent log';
 
-  const pooled = Boolean(liveState?.activity || (idle && !want && tab === 'log' && recent.publications?.length));
+  const guarded = Boolean(liveState?.guarded || (typeof document !== 'undefined' && document.documentElement.dataset.guarded === '1'));
+  const pooled = Boolean(guarded || liveState?.activity || (idle && !want && tab === 'log' && recent.publications?.length));
   const html = pooled
     ? `<live-workspace class="pg-live" data-tab="${tab}" data-mode="activity">${activityPanel(liveState?.activity, recent.publications)}</live-workspace>`
     : !showWorkspace

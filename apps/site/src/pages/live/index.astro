@@ -19,7 +19,7 @@ const params = Object.fromEntries(Astro.url.searchParams);
 const tab = (Astro.url.searchParams.get('tab') ?? 'log') as 'log' | 'family' | 'settings';
 const ioOnly = Astro.url.searchParams.get('show') === 'io';
 const idle = now.idle;
-const pooled = Boolean(now.activity || (idle && !explicitSelection && tab === 'log' && d.recent.publications?.length));
+const pooled = Boolean(Astro.locals.guarded || now.activity || (idle && !explicitSelection && tab === 'log' && d.recent.publications?.length));
 const showWorkspace = !idle || tab !== 'log' || Boolean(explicitSelection && (selected || streamId));
 const parent = caseDoc?.parent ?? null;
 const member = parent?.members.find((m) => m.run === caseDoc?.run);

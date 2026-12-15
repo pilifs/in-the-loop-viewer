@@ -51,7 +51,8 @@ class LiveWorkspace extends HTMLElement {
 
     const current = getViewerIndex();
     const publications = current?.doc.recent.publications;
-    if (s.activity || (s.now.idle && !explicit && publications?.length && this.dataset.tab === 'log')) {
+    const guarded = Boolean(s.guarded || document.documentElement.dataset.guarded === '1');
+    if (guarded || s.activity || (s.now.idle && !explicit && publications?.length && this.dataset.tab === 'log')) {
       // A cold SSR page may still be warming. Retain its authorized results until adoption.
       if (mode === 'activity' && !current && this.querySelector('h1')?.textContent === s.now.label) return;
       const key = JSON.stringify([s.activity, publications]);

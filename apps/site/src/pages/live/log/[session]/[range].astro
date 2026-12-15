@@ -20,6 +20,10 @@ Astro.locals.cache = POLICIES.none;
 Astro.locals.tags = ['live', `log:${stream}`];
 Astro.response.headers.set('cache-control', 'no-store');
 
+if (Astro.locals.guarded) {
+  return new Response('Unavailable', { status: 410, headers: { 'cache-control': 'no-store' } });
+}
+
 if (!/^[A-Za-z0-9_-]{8,64}$/.test(stream)) {
   return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
 }

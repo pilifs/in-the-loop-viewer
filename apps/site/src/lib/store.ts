@@ -36,7 +36,10 @@ export async function pointer(tenant: string): Promise<Pointer> {
   const required = (env as unknown as { PUBLICATION_GUARD_EPOCH?: string }).PUBLICATION_GUARD_EPOCH;
   if (hit && !required && !hit.value.guarded && Date.now() - hit.at < POINTER_TTL_MS) return hit.value;
   const value = await getJson<Pointer>(`data/${tenant}/latest.json`);
-  if (!value) throw new NotFound(`no published snapshot for ${tenant}`);
+  if (!value) {
+    if (hit?.value.guarded) throw new Error('protected snapshot is unavailable');
+    throw new NotFound(`no published snapshot for ${tenant}`);
+  }
   if ((required && (!value.guarded || required !== value.epoch)) ||
       (hit?.value.guarded && (!value.guarded || hit.value.epoch !== value.epoch ||
         (value.generation ?? 0) < (hit.value.generation ?? 0)))) {

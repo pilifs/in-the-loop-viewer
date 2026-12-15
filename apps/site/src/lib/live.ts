@@ -222,7 +222,7 @@ export async function stateDoc(tenant: string, m: LiveModels): Promise<LiveState
     if (!a.streamId && a.session) runningBySession.set(a.session, a);
   }
 
-  for (const [id, s] of Object.entries(m.now.activity ? {} : m.view?.sessions ?? {})) {
+  for (const [id, s] of Object.entries(m.now.activity || m.pointer.guarded ? {} : m.view?.sessions ?? {})) {
     const key = s.streamId || id;
     const match = runningByStream.get(key) ?? (!s.streamId && s.session ? runningBySession.get(s.session) : undefined);
     sessions[key] = s.lastSeq;

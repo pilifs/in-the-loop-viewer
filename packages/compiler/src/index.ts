@@ -287,15 +287,18 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
   for (const c of [...r.changes].sort((a, b) => a.id.localeCompare(b.id))) {
     const key = keyOf(c.project.id);
     let row = projectAgg.get(key);
+    const projectHref = c.publication?.gitAvailable === false
+      ? ''
+      : c.source === 'open-source' && c.project.owner
+        ? `${links.treeBase}verification/projects/${c.project.owner.toLowerCase()}/${c.project.name.toLowerCase()}`
+        : `${links.treeBase}examples`;
     if (!row) {
       row = {
         key,
         src: c.source === 'open-source' ? 'os' : 'syn',
         name: c.project.name,
         owner: c.project.owner,
-        href: c.publication?.gitAvailable === false ? '' : c.source === 'open-source' && c.project.owner
-          ? `${links.treeBase}verification/projects/${c.project.owner.toLowerCase()}/${c.project.name.toLowerCase()}`
-          : `${links.treeBase}examples`,
+        href: projectHref,
         changes: 0,
         claims: 0,
         outcomes: Object.fromEntries(tenant.outcomes.map((o) => [o.key, 0])),
@@ -303,6 +306,8 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
         lastVerified: null,
       };
       projectAgg.set(key, row);
+    } else if (!row.href && projectHref) {
+      row.href = projectHref;
     }
     row.changes += 1;
     row.claims += c.claims.length;

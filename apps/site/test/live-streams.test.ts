@@ -44,4 +44,14 @@ it('keeps previous stream names out of pooled activity and uses local phase labe
     expect(JSON.stringify({ state, panel })).not.toContain('prior-stream');
     expect(panel).not.toContain('?agent=');
   }
+  const idleGuarded = {
+    snapshot: { id: 'one', createdFrom: { at: asOf }, documents: {} },
+    pointer: { generation: 8, guarded: true as const }, epoch: 'e'.repeat(32),
+    view: { state: { asOf, agents: [] }, sessions: { 'prior-stream': { session: 'prior-stream' } } },
+    now: { idle: true, agents: [] },
+    jobs: { source: 'snapshot' }, queueHead: {},
+  } as unknown as LiveModels;
+  const idleState = await stateDoc('in-the-loop', idleGuarded);
+  expect(idleState).toMatchObject({ guarded: true, streams: {}, sessions: {}, generation: 8 });
+  expect(idleState.activity).toBeUndefined();
 });

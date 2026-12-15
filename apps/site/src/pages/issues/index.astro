@@ -1,48 +1,21 @@
 ---
-/** Issues: confirmed open-source issues, new or pre-existing, that test suites missed. */
+/** Findings and public review history. */
 import Base from '../../layouts/Base.astro';
 import ProofsHeader from '../../components/proofs/ProofsHeader.astro';
-import Empty from '../../components/proofs/Empty.astro';
+import { findingSections } from '@loop/client/screens/findings';
 import { loadProofs } from '../../lib/proofs.ts';
-import { dayMonthYear } from '../../lib/format.ts';
-import { capital, splitValue } from '../../lib/issue.ts';
 import { POLICIES } from '../../lib/cache.ts';
 
 const d = await loadProofs(Astro.locals.tenant, 'issues', Astro.url, Astro.locals.timings);
 const list = d.rows.issues;
-Astro.locals.cache = POLICIES.page;
+const intro = d.regressions.sections ? d.c.t('issues.intro') : 'These findings are from an earlier snapshot.';
+Astro.locals.cache = POLICIES.none;
 Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:issues'];
 ---
-<Base c={d.c} section="issues" title="Open-source issues found" description={d.c.t('issues.intro')} og="issues">
+<Base c={d.c} section="issues" title="Open-source issues found" description={intro} og="issues">
   <div class="pg-issues">
-  <ProofsHeader d={d} view="issues" label={`CONFIRMED FINDINGS · ${d.c.meta.tenant.name.toUpperCase()}`} title="Confirmed findings" intro={d.c.t('issues.intro')} />
-  {list.length === 0 ? <Empty what="issues" clear="/issues" /> : (
-    <ul class="issues">
-      <li class="head desk-only" aria-hidden="true"><span>Project and PR</span><span>What changed</span><span>Before the PR</span><span>After the merge</span><span>Confirmed</span></li>
-      {list.map((r) => {
-        const b = splitValue(r.before);
-        const a = splitValue(r.after);
-        const same = r.kind === 'pre-existing' || (r.before && r.before === r.after);
-        return (
-          <li>
-            <a href={`/issues/${r.id}`} class="row">
-              <span class="pr">{r.name} #{r.pr}</span>
-              <span class="what"><span class="t">{r.title}</span>{r.kind === 'pre-existing' && <span class="pre">PRE-EXISTING</span>}{r.section && <span class="sec">{r.section}</span>}</span>
-              {same ? (
-                <span class="ba both"><span class="s">Same before and after: {b.short}</span><span class="v">{b.detail || r.before}</span></span>
-              ) : (
-                <>
-                  <span class="ba"><span class="k phone-only label">Before the PR</span><span class="s">{capital(b.short)}</span><span class="v">{b.detail}</span></span>
-                  <span class="ba after"><span class="k phone-only label">After the merge</span><span class="s">{capital(a.short)}</span><span class="v">{a.detail}</span></span>
-                </>
-              )}
-              <span class="when">{dayMonthYear(r.confirmedAt)}</span>
-            </a>
-          </li>
-        );
-      })}
-    </ul>
-  )}
+  <ProofsHeader d={d} view="issues" label={`CONFIRMED FINDINGS · ${d.c.meta.tenant.name.toUpperCase()}`} title="Findings" intro={intro} />
+  <Fragment set:html={findingSections(d.regressions, list, d.f, d.c.meta)} />
   <a class="live-link" href="/live">Found by the {d.c.meta.tenant.name} factory · <span>see it live</span></a>
   </div>
 </Base>

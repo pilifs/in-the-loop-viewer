@@ -64,6 +64,10 @@ the compiler); only `tools/ad-hoc-pull` mentions the in-the-loop checkout; `hand
   `.wrangler/state`, and the site proxies `/ingest/*` and `/admin/*` to it.
 - **Periods are whole UTC days.** "All time" starts at the tenant's `started` date in `tenants/in-the-loop/tenant.json`.
 - **Commits count all commits** to the repository; traced commits are shown separately.
+- **Findings have an independent evidence review.** The original claim still has its proof verdict.
+  A Refuted claim may contradict a prediction or match a prediction of a remaining defect.
+  Either can trigger investigation. Only an approved assessment of an externally observable
+  contract breach contributes to the confirmed total. See [selection and rollout](docs/operations.md#finding-assessments).
 - **Claims are embedded in their change** rather than published as their own element.
 - **Filter options are links with `aria-current`**, not `aria-pressed` (which links may not carry).
 - **Live mode of the publisher polls** (every 10 s by default) and re-derives its inputs each tick. Good
@@ -73,7 +77,8 @@ the compiler); only `tools/ad-hoc-pull` mentions the in-the-loop checkout; `hand
   are kept as written and shown in muted italics. Four slots (the Factory and Trends intros, the two
   Jackson issue notes) were drafted from the data and carry `"draft": true`. A `--strict` compile (a
   release gate) fails while a placeholder or a draft remains: approve a draft by removing its mark.
-  Issues without a note of their own show no note block. After editing the stand-in, `npm run recopy`.
+  The historical issue notes remain in the raw fixture. Current public pages take their statements
+  and explanations from the assessment. After editing the stand-in, `npm run recopy`.
 - **Dev-only raw fields.** Raw fields no view reads stay in the schema, tagged `"x-dev-only": true`
   (48 of 241), so local and dev streams keep them for exploring. Production ingest strips them before
   storing anything (`DEV_FIELDS=strip`, `packages/contract/src/devonly.ts`). The trace table fails if a
@@ -84,7 +89,7 @@ the compiler); only `tools/ad-hoc-pull` mentions the in-the-loop checkout; `hand
   otherwise look unused.
 - **Four views beyond the designs**, from fields the trace found unused:
   - what each change does, in a "What it changes" disclosure on Proofs rows and on its issues' pages;
-  - the factory's own section for each issue, on the Issues list and the issue page;
+  - external defects, internal mismatches, questions and history in separate sections on Findings;
   - one line per kind of queue work, at the end of Queue;
   - on Factory, the share of tokens whose split between models is estimated from model calls (64% of
     all-time tokens in).

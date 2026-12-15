@@ -2,9 +2,10 @@
  * Proofs All (/proofs), Proofs Projects (/proofs/projects), and Confirmed Findings (/issues)
  * SPA screens rendered synchronously from ViewerIndex with exact SSR parity.
  */
+import { findingSections } from './findings.ts';
 import { matchedClaimsCount, outcomeFilterToKey, totalClaims } from '@loop/contract/browse';
 import { href } from '@loop/contract/canonical';
-import { capital, dayMonth, dayMonthYear, escHtml, int, splitValue } from '@loop/contract/format';
+import { dayMonth, escHtml, int } from '@loop/contract/format';
 import {
   chips,
   current,
@@ -24,7 +25,7 @@ function mixText(o: Record<string, number>, missed: boolean): string {
   if (o.observed) parts.push(`${o.observed} observed`);
   if (o.refuted) parts.push(`${o.refuted} refuted`);
   if (o.open) parts.push(`${o.open} left open`);
-  return (parts.join(' · ') || 'No claims yet') + (missed ? ' · existing tests missed it' : '');
+  return (parts.join(' · ') || 'No claims yet') + (missed ? ' · existing tests passed' : '');
 }
 
 export function renderProofsAllScreen(route: Extract<ViewerRoute, { kind: 'proofs' }>, idx: ViewerIndex): ScreenResult {
@@ -230,31 +231,8 @@ export function renderIssuesScreen(route: Extract<ViewerRoute, { kind: 'issues' 
   const projectName = (k: string) => idx.projectNames.get(k) ?? k;
   const chipList = chips('issues', route.url, f, projectName);
 
-  const listHtml =
-    list.length === 0
-      ? renderEmpty('issues', '/issues')
-      : `<ul class="issues">
-          <li class="head desk-only" aria-hidden="true"><span>Project and PR</span><span>What changed</span><span>Before the PR</span><span>After the merge</span><span>Confirmed</span></li>
-          ${list
-            .map((r) => {
-              const b = splitValue(r.before);
-              const a = splitValue(r.after);
-              const same = r.kind === 'pre-existing' || (r.before && r.before === r.after);
-              return `<li><a href="/issues/${escHtml(r.id)}" class="row">
-                <span class="pr">${escHtml(r.name)} #${r.pr ?? ''}</span>
-                <span class="what"><span class="t">${escHtml(r.title)}</span>${r.kind === 'pre-existing' ? '<span class="pre">PRE-EXISTING</span>' : ''}${r.section ? `<span class="sec">${escHtml(r.section)}</span>` : ''}</span>
-                ${
-                  same
-                    ? `<span class="ba both"><span class="s">Same before and after: ${escHtml(b.short)}</span><span class="v">${escHtml(b.detail || r.before || '')}</span></span>`
-                    : `<span class="ba"><span class="k phone-only label">Before the PR</span><span class="s">${escHtml(capital(b.short))}</span><span class="v">${escHtml(b.detail)}</span></span>
-                       <span class="ba after"><span class="k phone-only label">After the merge</span><span class="s">${escHtml(capital(a.short))}</span><span class="v">${escHtml(a.detail)}</span></span>`
-                }
-                <span class="when">${escHtml(dayMonthYear(r.confirmedAt))}</span>
-              </a></li>`;
-            })
-            .join('')}
-        </ul>`;
-
+  const listHtml = findingSections(doc.regressions, list, f, doc.meta);
+  const intro = doc.regressions.sections ? idx.t('issues.intro') : 'These findings are from an earlier snapshot.';
   const html = `<div class="pg-issues">
     ${renderProofsHeader({
       idx,
@@ -265,8 +243,8 @@ export function renderIssuesScreen(route: Extract<ViewerRoute, { kind: 'issues' 
       chipList,
       shown: list.length,
       label: `CONFIRMED FINDINGS · ${doc.meta.tenant.name.toUpperCase()}`,
-      title: 'Confirmed findings',
-      intro: idx.t('issues.intro'),
+      title: 'Findings',
+      intro,
     })}
     ${listHtml}
     <a class="live-link" href="/live">Found by the ${escHtml(doc.meta.tenant.name)} factory · <span>see it live</span></a>
@@ -277,7 +255,7 @@ export function renderIssuesScreen(route: Extract<ViewerRoute, { kind: 'issues' 
     section: 'issues',
     title: 'Open-source issues found',
     fullTitle: `Open-source issues found · ${doc.meta.tenant.name}`,
-    description: idx.t('issues.intro'),
+    description: intro,
     canonical: route.canonical,
     ogKey: 'issues',
   };

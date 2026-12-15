@@ -420,7 +420,7 @@ export function renderProofsHeader(opts: {
   const figuresHtml =
     view === 'issues'
       ? `<div class="figures">
-          <div><span class="n accent">${int(all.issues.all)}</span><span class="w">confirmed findings</span><span class="label">${escHtml(issueWhere)}</span></div>
+          <div><span class="n accent">${int(all.issues.all)}</span><span class="w">${!idx.doc.regressions.sections ? 'historical labels' : all.issues.all === 1 ? 'confirmed defect' : 'confirmed defects'}</span><span class="label">${escHtml(issueWhere)}</span></div>
           <div><span class="n">${int(prCount)}</span><span class="w">pull requests checked</span><span class="label">across ${int(prProjects)} Java projects</span></div>
           <div><span class="n">${int(all.changes)}</span><span class="w">changes reviewed</span><span class="label">open source and synthetic</span></div>
         </div>`

@@ -42,6 +42,9 @@ const manifest = JSON.parse(readFileSync(join(rawDir, 'manifest.json'), 'utf8'))
 const ALLOWED_UNUSED: Record<string, string> = {
   'change.reviews[].claims[].sides.parent.kind': 'parent-only observations must not be promoted to evidence for the fix',
   'change.reviews[].claims[].sides.parent.conclusion': 'parent-only observations must not be promoted to evidence for the fix',
+  'issue.section': 'old register headings cannot establish a decision; the v2 reader uses sections to count eligible rows',
+  'issue.why': 'legacy free text may include unapproved notes; reviewed v2 assessment summaries replace it',
+  'issue.classifiedBySession': 'classification identifies neither discovery nor confirmation; only verified v2 role links are displayed',
   'trace-archive.publicBase': 'constructed archive URLs removed; trace links resolve on demand from verified session archiveState',
 };
 

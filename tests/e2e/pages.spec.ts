@@ -96,3 +96,49 @@ test('brief search, filters and completed history work across direct and warm na
   await expect(page.getByRole('heading', { name: 'Completions over time' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test('historical findings have dated explanations on direct loads and warm navigation', async ({ page }) => {
+  await page.goto('/issues');
+  await page.waitForFunction(() => performance.getEntriesByName('viewer:ready').length > 0);
+  // The local historical fixture predates explicit decisions. A recompiled
+  // snapshot must preserve its routes without silently confirming any.
+  const history = page.locator('.findings-section').filter({ hasText: 'Earlier findings and corrections' });
+  await expect(history.locator('a.row')).toHaveCount(8);
+  await expect(page.locator('.pg-issues')).not.toContainText('still broken');
+  const record = '/issues/RC-06f827b619';
+  const direct = await page.request.get(record);
+  expect(direct.ok()).toBe(true);
+  expect(await direct.text()).toContain('Listed on 9 December 2026');
+  await history.locator(`a[href="${record}"]`).click();
+  await expect(page.locator('.pg-issue')).toContainText('Listed on 9 December 2026');
+  await expect(page.locator('.pg-issue .links')).toContainText('Recorded observations');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.locator('.pg-issue .back').click();
+  await expect(history.locator('a.row')).toHaveCount(8);
+  await expect(page.locator('.pg-issues .figures .n').first()).toHaveText('0');
+});
+
+test('a withdrawn finding disappears on refresh while reading the original route', async ({ page, request }) => {
+  const id = 'RC-06f827b619';
+  await page.goto('/issues/' + id);
+  await page.waitForFunction(() => performance.getEntriesByName('viewer:ready').length > 0);
+  const init = await page.evaluate(() => ({ ...document.documentElement.dataset }));
+  const doc = await (await request.get(init.viewerUrl!)).json();
+  delete doc.regressionDetails[id];
+  const viewerHash = '6'.repeat(64);
+  await page.route('**/viewer/v1/' + viewerHash + '.json', route => route.fulfill({ json: doc }));
+  await page.route('**/live/state.json', route => route.fulfill({ json: {
+    v: 1, tenant: init.tenant, epoch: init.epoch ?? null, asOf: null,
+    servedAt: new Date().toISOString(), snapshotAt: new Date().toISOString(),
+    liveSeq: 1, sections: {}, sessions: {}, streams: {}, counters: {queued:0}, logsPaused:false,
+    now: {label:null,run:null,step:null,agents:0,idle:true}, generation: Number(init.generation) + 1,
+    viewerHash, snapshot: 's1-' + viewerHash.slice(-16),
+  } }));
+  await expect.poll(() => page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    return document.title;
+  }), {intervals: [500], timeout: 10_000}).toBe('Finding unavailable');
+  await expect(page.locator('.pg-issue')).toHaveCount(0);
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'Finding unavailable');
+  await expect(page.locator('.snap-refresh [data-apply-snapshot]')).toHaveCount(0);
+});

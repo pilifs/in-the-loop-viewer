@@ -7,7 +7,7 @@
  * sessions/<id>.
  */
 
-import type { ArchiveState, Day, Iso, StepState } from './records.ts';
+import type { ArchiveState, Day, FindingAssessment, FindingKind, Iso, StepState } from './records.ts';
 import type { BrowseDoc, HomeDoc } from './browse.ts';
 import type { ViewerDocV1 } from './viewer.ts';
 import type { CoverageMap } from './wire.ts';
@@ -144,9 +144,17 @@ export interface ProjectsDoc extends Doc {
   rows: ProjectRow[];
 }
 
+export type FindingSection = 'confirmed' | 'internal' | 'question' | 'legacy' | 'history';
+
 export interface IssueRow {
+  /** Missing only in snapshots built before confirmation decisions were available. */
+  status?: FindingSection;
+  decisionAt?: Day | null;
+  scope?: string;
+  witnesses?: number;
+  disposition?: FindingAssessment['status'];
   id: string;
-  kind: 'new' | 'pre-existing';
+  kind: FindingKind;
   /** Project key: the URL slug used by ?project=. */
   project: string;
   name: string;
@@ -165,11 +173,29 @@ export interface IssueRow {
 export interface RegressionsDoc extends Doc {
   rows: IssueRow[];
   candidates: number;
+  sections?: Record<Exclude<FindingSection, 'confirmed'>, IssueRow[]>;
+  coverage?: {
+    eligible: number;
+    excluded: number;
+    reviewed: number;
+    unresolved: number;
+    blocked: number;
+    confirmedWitnesses: number;
+    demonstrated: number;
+    breaches: number;
+    reported: number;
+    repairs: number;
+    verifiedFixes: number;
+  };
 }
 
 /** regressions/<id>: one issue. */
 export interface RegressionDoc extends Doc {
   issue: IssueRow & {
+    assessment?: Pick<FindingAssessment,
+      'primary' | 'members' | 'review' | 'interpretation' | 'surface' | 'impact' | 'upstream' | 'choice' |
+      'lastTested' | 'obligation' | 'scope' | 'control' | 'history' | 'checks' | 'role' | 'expected' | 'polarity'>;
+    evidenceLinks?: { label: string; href: string }[];
     statement: string;
     why: string | null;
     beforeRev: string | null;
@@ -179,7 +205,7 @@ export interface RegressionDoc extends Doc {
     change: { title: string; summary: string | null; assessments: string[] } | null;
     links: { pr: string | null; review: string | null; evidence: string | null; change: string | null; session: string | null };
   };
-  related: Array<{ id: string; kind: 'new' | 'pre-existing'; title: string }>;
+  related: Array<{ id: string; kind: FindingKind; title: string }>;
 }
 
 export interface Series {

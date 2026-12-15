@@ -48,7 +48,7 @@ const mix = (o: Record<string, number>, missed: boolean) => {
   if (o.observed) parts.push(`${o.observed} observed`);
   if (o.refuted) parts.push(`${o.refuted} refuted`);
   if (o.open) parts.push(`${o.open} left open`);
-  return (parts.join(' · ') || 'No claims yet') + (missed ? ' · existing tests missed it' : '');
+  return (parts.join(' · ') || 'No claims yet') + (missed ? ' · existing tests passed' : '');
 };
 
 Astro.locals.cache = POLICIES.page;

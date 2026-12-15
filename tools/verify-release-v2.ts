@@ -57,7 +57,7 @@ for (const [rel, expected] of Object.entries(digests.files)) {
 }
 const listing = Object.keys(digests.files).sort().map(k => digests.files[k]!.sha256 + '  ' + k + '\n').join('');
 if (sha256(listing) !== digests.bundleSha256 || digests.bundleSha256 !==
-    '8ea98e69a1d04de4e79ed372c5e09b48e166668777643cdca3238911f8f1209a') throw new Error('Unpinned schema bundle');
+    '663af49d9ab2bbe9276e7bc8c50ddf046f8add1283aedbc4c493248fb615d4d1') throw new Error('Unpinned schema bundle');
 const vectorBytes = readFileSync(join(v2Dir, 'vectors/commit-day-interop.ndjson'));
 const vectorSha = sha256(vectorBytes);
 const EXPECTED_VECTOR_SHA = '5506dd795ff5d592b0c5eb0236399be8a8f3fae476a95fd2fc43c72b87640874';

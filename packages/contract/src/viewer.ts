@@ -138,13 +138,16 @@ export const OPTIONS: Record<Exclude<FilterKey, 'project'>, Array<[string, strin
     ['observed', 'Observed'],
     ['refuted', 'Refuted'],
     ['open', 'Left open'],
-    ['tests-missed', 'Existing tests missed it'],
+    ['tests-missed', 'Refuted claim with passing tests'],
     ['issues', 'Confirmed findings'],
   ],
   claims: [['any', 'With claims']],
   kind: [
     ['new', 'Newly introduced'],
     ['pre-existing', 'Pre-existing'],
+    ['unknown', 'Unknown origin'],
+    ['mixed', 'Mixed origin'],
+    ['proposal-only', 'Proposal only'],
   ],
   verified: [
     ['1d', 'Last day (UTC)'],
@@ -200,7 +203,8 @@ export function filterIssues(rows: IssueRow[], f: Filters, meta: Pick<MetaDoc, '
   return rows.filter((r) => {
     if (f.project && r.project !== f.project) return false;
     if (f.kind && r.kind !== f.kind) return false;
-    if (from && (!r.confirmedAt || r.confirmedAt < from)) return false;
+    const at = r.confirmedAt ?? r.decisionAt;
+    if (from && (!at || at < from)) return false;
     return true;
   });
 }

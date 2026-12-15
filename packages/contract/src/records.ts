@@ -116,15 +116,55 @@ export interface ChangeRecord {
   testsMissed: boolean;
 }
 
+export type FindingKind = 'new' | 'pre-existing' | 'unknown' | 'mixed' | 'proposal-only';
+
+/** The public decision only. The original verdict, any draft and filing decisions remain independent. */
+export interface FindingAssessment {
+  version: 1;
+  status: 'external' | 'internal' | 'question' | 'explained' | 'unresolved' | 'proposal' | 'fixed' | 'legacy' | 'withdrawn';
+  title: string;
+  summary: string;
+  scope: string;
+  at: Day;
+  reviewedAt?: Day;
+  lastTested: Day | null;
+  primary: string;
+  members: string[];
+  review: 'pending' | 'in-progress' | 'blocked' | 'reviewed' | 'needs-review';
+  interpretation: 'breach' | 'ambiguous' | 'intended' | 'claim-error' | 'artefact' | 'out-of-domain' | 'unresolved';
+  surface: 'public-api' | 'extension' | 'internal' | 'model-only' | 'none';
+  impact: 'demonstrated' | 'plausible' | 'not-demonstrated' | 'excluded-in-scope' | 'unknown';
+  origin: 'introduced' | Exclude<FindingKind, 'new'>;
+  upstream: 'unchecked' | 'unavailable' | 'no-match' | 'tracked' | 'fix-proposed' | 'fix-merged' | 'verified-fixed';
+  action: 'draft-issue' | 'draft-question' | 'link-only' | 'hold' | 'correct-local' | 'archive';
+  choice: 'pending' | 'reported' | 'declined' | 'handled';
+  obligation: string;
+  control: string;
+  history: { at: string; summary: string }[];
+  issues: string[];
+  fixes: string[];
+  checks: { target: string; result: 'reproduced' | 'absent' | 'source-only' | 'blocked' | 'not-run' | 'inconclusive'; detail: string }[];
+  receipts: { parent: string | null; fix: string | null };
+  role: string;
+  expected: { parent: string | null; fix: string | null };
+  polarity: 'matched-defect' | 'contradicted' | 'other';
+  discoverySession?: string;
+  confirmationSession?: string;
+}
+
 /** Something a verification found beyond the change's own question. */
 export interface FindingRecord {
   id: string;
   change: string | null;
   project: ProjectRef;
   ref: { label: string; number: number | null; url: string | null };
-  /** "new": the change introduced it; "pre-existing": it was there before and after. */
-  kind: 'new' | 'pre-existing';
-  status: 'confirmed' | 'candidate' | 'dismissed';
+  kind: FindingKind;
+  status: 'confirmed' | 'internal' | 'question' | 'legacy' | 'history' | 'candidate' | 'dismissed';
+  assessment?: FindingAssessment;
+  eligible: boolean | null;
+  decisionAt: Day | null;
+  /** Only one row represents a grouped report in lists and counts. */
+  representative: boolean;
   /** The factory's own grouping, e.g. "Questions for the maintainers". */
   section: string | null;
   title: string;

@@ -2,9 +2,10 @@
  * Standalone Proof Story (/proofs/changes/<key>) and Issue Detail (/issues/<id>) screens
  * rendered synchronously from ViewerIndex with exact SSR parity.
  */
+import { findingDetail } from './findings.ts';
 import { outcomeFilterToKey, totalClaims, type OutcomeKey } from '@loop/contract/browse';
 import { href } from '@loop/contract/canonical';
-import { dayMonthYear, escHtml, hhmm, inline, int, splitValue } from '@loop/contract/format';
+import { dayMonthYear, escHtml, hhmm, inline, int } from '@loop/contract/format';
 import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
 import { iconSvg, renderProofSchematicSvg } from './shared.ts';
 import type { ScreenResult } from './types.ts';
@@ -186,82 +187,8 @@ export function renderIssueDetailScreen(route: Extract<ViewerRoute, { kind: 'iss
   const d = idx.regressionsById.get(route.id);
   if (!d) return null;
   const r = d.issue;
-  const pre = r.kind === 'pre-existing';
-  const b = splitValue(r.before);
-  const a = splitValue(r.after);
-  const lib = `${r.owner ? `${r.owner}/` : ''}${r.name}`;
-  const sessionHref = r.links.session
-    ? /^https?:\/\//.test(r.links.session)
-      ? r.links.session
-      : `/live?agent=${encodeURIComponent(r.links.session.slice(0, 8))}`
-    : null;
-  const evidence = [
-    { label: 'Pull request on GitHub', href: r.links.pr ?? r.prUrl },
-    { label: 'Review and claims', href: r.links.review },
-    { label: 'Observations, SHA-256', href: r.links.evidence },
-    { label: 'Session that found it', href: sessionHref },
-  ].filter((x): x is { label: string; href: string } => Boolean(x.href));
-
-  const html = `<article class="pg-issue issue">
-    <a class="back" href="/issues">‹ All issues</a>
-    <span class="label kicker">${pre ? 'ISSUE' : 'REGRESSION'} · ${escHtml(r.id.toUpperCase())}${pre ? '<span class="pre">PRE-EXISTING</span>' : ''}</span>
-    <h1 class="title big">${escHtml(r.title)}</h1>
-    <p class="by"><span class="mono">${escHtml(lib)} #${r.pr ?? ''}</span> · ${pre ? 'present before and after this merged pull request' : 'merged pull request'} · confirmed ${escHtml(dayMonthYear(r.confirmedAt))}</p>
-
-    <div class="grid">
-      <div class="main">
-        ${r.note ? `<section><h2>${pre ? 'What’s wrong' : 'What changed'}</h2><p class="body">${escHtml(r.note)}</p></section>` : ''}
-        <div class="ba-pair">
-          ${
-            pre
-              ? `<div class="ba"><span class="label">Before and after the PR</span><b>${escHtml(b.short)}</b><span class="mono v">${escHtml(b.detail || r.before || '')}</span></div>`
-              : `<div class="ba"><span class="label">Before the PR</span><b>${escHtml(b.short)}</b><span class="mono v">${escHtml(b.detail)}</span></div>
-                 <div class="ba after"><span class="label">After the merge</span><b>${escHtml(a.short)}</b><span class="mono v">${escHtml(a.detail)}</span></div>`
-          }
-        </div>
-        ${
-          r.change
-            ? `<section>
-                <h2>The pull request</h2>
-                <p class="body"><b>${escHtml(r.change.title)}</b></p>
-                ${(r.change.summary?.split(/\n{2,}/) ?? []).map((p) => `<p class="body">${inline(p)}</p>`).join('')}
-                ${r.change.assessments.length > 0 ? `<p class="body muted">Assessed separately:</p><ul class="assess">${r.change.assessments.map((x) => `<li>${inline(x)}</li>`).join('')}</ul>` : ''}
-              </section>`
-            : ''
-        }
-        <section>
-          <h2>How it was found</h2>
-          <p class="body">The same caller ran on both pinned revisions, <code>${shortRev(r.beforeRev)}</code> and <code>${shortRev(r.afterRev)}</code>, on a real JVM.</p>
-          <p class="body">${escHtml(r.statement)}</p>
-          ${r.why ? `<p class="body muted">From the review: ${escHtml(r.why)}</p>` : ''}
-        </section>
-      </div>
-      <aside class="side">
-        <dl class="facts">
-          <div><dt>Library</dt><dd>${escHtml(lib)}</dd></div>
-          ${r.section ? `<div><dt>Filed under</dt><dd>${escHtml(r.section)}</dd></div>` : ''}
-          <div><dt>Pull request</dt><dd>${r.prUrl ? `<a href="${escHtml(r.prUrl)}">#${r.pr ?? ''}, merged</a>` : `#${r.pr ?? ''}`}</dd></div>
-          <div><dt>Revisions compared</dt><dd class="mono">${shortRev(r.beforeRev)} → ${shortRev(r.afterRev)}</dd></div>
-          <div><dt>Confirmed</dt><dd>${escHtml(dayMonthYear(r.confirmedAt))}, ${pre ? 'as present before the change' : 'as a regression introduced by the change'}</dd></div>
-        </dl>
-        <h2 class="side-h">Evidence</h2>
-        <ul class="links">${evidence.map((e) => `<li><a class="link-row" href="${escHtml(e.href)}"><span>${escHtml(e.label)}</span><span class="ar" aria-hidden="true">›</span></a></li>`).join('')}</ul>
-      </aside>
-    </div>
-
-    ${
-      d.related.length > 0
-        ? `<section class="related"><h2>Also found in this pull request</h2><ul>${d.related
-            .map(
-              (x) =>
-                `<li><a class="link-row" href="/issues/${escHtml(x.id)}"><span>${x.kind === 'pre-existing' ? '<span class="pre">PRE-EXISTING</span> ' : ''}${escHtml(x.title)}</span><span class="ar" aria-hidden="true">›</span></a></li>`,
-            )
-            .join('')}</ul></section>`
-        : ''
-    }
-    <a class="live-link" href="/live">Found by the ${escHtml(idx.doc.meta.tenant.name)} factory · <span>see it live</span></a>
-  </article>`;
-
+  const lib = `${r.owner ? r.owner + '/' : ''}${r.name}`;
+  const html = findingDetail(d, idx.doc.meta);
   return {
     html,
     section: 'issues',

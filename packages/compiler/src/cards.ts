@@ -64,7 +64,6 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const longDay = (day: string) => `${Number(day.slice(8, 10))} ${MONTHS[Number(day.slice(5, 7)) - 1]} ${day.slice(0, 4)}`;
 /** The card fonts are the site's Latin subsets, which have no arrows: say them in words. */
 const plain = (text: string) => text.replace(/\s*→\s*/g, ' to ').replace(/\s*←\s*/g, ' from ');
-const same = (a: string, b: string) => a.replace(/\W+/g, ' ').trim().toLowerCase() === b.replace(/\W+/g, ' ').trim().toLowerCase();
 const fill = (text: string, vars: Record<string, string>) => text.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m);
 
 /** Every card one snapshot needs, by key. */
@@ -154,17 +153,20 @@ export function buildCards(docs: Docs): Map<string, Card> {
     });
   }
 
+  const findingsLabel = issues.length === 1 ? 'confirmed external defect' : 'confirmed external defects';
   const fresh = issues.filter((r) => r.kind === 'new').length;
+  const prior = issues.filter((r) => r.kind === 'pre-existing').length;
+  const otherOrigins = issues.length - fresh - prior;
   const projects = [...new Set(issues.map((r) => (r.owner ? `${r.owner.toLowerCase()}/${r.name}` : r.name)))];
   out.set('issues', {
     kicker: `CONFIRMED FINDINGS · ${suffix}`,
-    title: `${int(issues.length)} confirmed findings in open-source pull requests`,
-    sub: [`${fresh} newly introduced`, `${issues.length - fresh} pre-existing`, projects.slice(0, 3).join(', ')].filter(Boolean).join(' · '),
+    title: `${int(issues.length)} ${findingsLabel} in open-source pull requests`,
+    sub: [`${fresh} newly introduced`, `${prior} pre-existing`, otherOrigins ? `${otherOrigins} mixed or unknown` : null, projects.slice(0, 3).join(', ')].filter(Boolean).join(' · '),
     list: issues.slice(0, 3).map((r) => plain(r.title)),
     brand,
     tagline,
     cta: `see all ${int(issues.length)}`,
-    alt: `${issues.length} confirmed findings in open-source pull requests, in ${projects.join(', ')}.`,
+    alt: `${issues.length} ${findingsLabel}${projects.length ? ' in ' + projects.join(', ') : ''}.`,
   });
 
   const usageComplete = !meta.coverage || (meta.coverage.session === 'complete' && meta.coverage['usage-day'] === 'complete');
@@ -218,17 +220,18 @@ export function buildCards(docs: Docs): Map<string, Card> {
     brand, tagline, cta: 'view activity', alt: 'Factory snapshot with incomplete queue information.',
   });
 
-  for (const row of issues) {
-    const r = get<RegressionDoc>(`regressions/${row.id}`)?.issue;
-    if (!r) continue;
+  for (const [name, detail] of docs) {
+    if (!name.startsWith('regressions/')) continue;
+    const r = (detail as RegressionDoc).issue;
+    const label = {confirmed: 'Confirmed finding', internal: 'Internal mismatch', question: 'Maintainer question', legacy: 'Legacy classification', history: 'Review history'}[r.status ?? 'history'];
     const lib = r.owner ? `${r.owner.toLowerCase()}/${r.name}` : r.name;
     out.set(`issues/${r.id}`, {
-      kicker: `CONFIRMED FINDING · ${suffix}`,
+      kicker: `${label.toUpperCase()} · ${suffix}`,
       title: plain(r.title),
       titleSize: 44,
       subLead: r.pr ? `${lib} #${r.pr}` : lib,
-      sub: ['pull request', r.confirmedAt ? `confirmed ${longDay(r.confirmedAt)}` : null].filter(Boolean).join(' · '),
-      body: r.statement && !same(r.statement, r.title) ? plain(r.statement) : undefined,
+      sub: [label, r.decisionAt ? longDay(r.decisionAt) : null].filter(Boolean).join(' · '),
+      body: r.why ? plain(r.why) : undefined,
       pair:
         r.before && r.after
           ? [
@@ -237,7 +240,7 @@ export function buildCards(docs: Docs): Map<string, Card> {
             ]
           : undefined,
       brand,
-      cta: `${int(issues.length)} confirmed findings to date · see all`,
+      cta: `${int(issues.length)} ${findingsLabel} · see all`,
       alt: `${lib}${r.pr ? ` #${r.pr}` : ''}: ${plain(r.title)}.${r.before && r.after ? ` Before: ${plain(r.before)}. After: ${plain(r.after)}.` : ''}`,
     });
   }

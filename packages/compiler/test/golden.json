@@ -1,5 +1,5 @@
 {
-  "snapshot": "s1-778a30b3c6f70164",
+  "snapshot": "s1-ad7689087f158b7b",
   "documents": 440,
   "tokensIn": 27178214696,
   "tokensOut": 86697526,
@@ -20,10 +20,7 @@
     "open": 380
   },
   "issues": {
-    "all": 8,
-    "projects": [
-      "jackson-core",
-      "logback"
-    ]
+    "all": 0,
+    "projects": []
   }
 }

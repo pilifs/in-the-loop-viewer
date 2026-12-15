@@ -253,6 +253,329 @@
         "not-observed",
         "unknown"
       ]
+    },
+    "assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "external",
+            "internal",
+            "question",
+            "explained",
+            "unresolved",
+            "proposal",
+            "fixed",
+            "legacy",
+            "withdrawn"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "lastTested": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "primary": {
+          "type": "string",
+          "pattern": "^RC-[0-9a-f]{10}$"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^RC-[0-9a-f]{10}$"
+          }
+        },
+        "review": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "in-progress",
+            "blocked",
+            "reviewed",
+            "needs-review"
+          ]
+        },
+        "interpretation": {
+          "type": "string",
+          "enum": [
+            "breach",
+            "ambiguous",
+            "intended",
+            "claim-error",
+            "artefact",
+            "out-of-domain",
+            "unresolved"
+          ]
+        },
+        "surface": {
+          "type": "string",
+          "enum": [
+            "public-api",
+            "extension",
+            "internal",
+            "model-only",
+            "none"
+          ]
+        },
+        "impact": {
+          "type": "string",
+          "enum": [
+            "demonstrated",
+            "plausible",
+            "not-demonstrated",
+            "excluded-in-scope",
+            "unknown"
+          ]
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "introduced",
+            "pre-existing",
+            "proposal-only",
+            "mixed",
+            "unknown"
+          ]
+        },
+        "upstream": {
+          "type": "string",
+          "enum": [
+            "unchecked",
+            "unavailable",
+            "no-match",
+            "tracked",
+            "fix-proposed",
+            "fix-merged",
+            "verified-fixed"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "draft-issue",
+            "draft-question",
+            "link-only",
+            "hold",
+            "correct-local",
+            "archive"
+          ]
+        },
+        "choice": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "reported",
+            "declined",
+            "handled"
+          ]
+        },
+        "obligation": {
+          "type": "string"
+        },
+        "control": {
+          "type": "string"
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "summary"
+            ]
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^https://[^/?#@\\s]+(?:[/?#][^\\s]*)?$"
+          }
+        },
+        "fixes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^https://[^/?#@\\s]+(?:[/?#][^\\s]*)?$"
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "type": "string"
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "reproduced",
+                  "absent",
+                  "source-only",
+                  "blocked",
+                  "not-run",
+                  "inconclusive"
+                ]
+              },
+              "detail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "target",
+              "result",
+              "detail"
+            ]
+          }
+        },
+        "receipts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "parent": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "fix": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "parent",
+            "fix"
+          ]
+        },
+        "role": {
+          "type": "string"
+        },
+        "expected": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "parent": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "fix": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "parent",
+            "fix"
+          ]
+        },
+        "polarity": {
+          "type": "string",
+          "enum": [
+            "matched-defect",
+            "contradicted",
+            "other"
+          ]
+        },
+        "discoverySession": {
+          "type": "string"
+        },
+        "confirmationSession": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "status",
+        "title",
+        "summary",
+        "scope",
+        "at",
+        "lastTested",
+        "primary",
+        "members",
+        "review",
+        "interpretation",
+        "surface",
+        "impact",
+        "origin",
+        "upstream",
+        "action",
+        "choice",
+        "obligation",
+        "control",
+        "history",
+        "issues",
+        "fixes",
+        "checks",
+        "receipts",
+        "role",
+        "expected",
+        "polarity"
+      ]
     }
   },
   "required": [

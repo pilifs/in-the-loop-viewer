@@ -66,6 +66,48 @@ const lifecycle = obj({
   }, ['waitingMs'])),
 }, ['watcherInterventions', 'admission']);
 
+// Only the approved public decision travels in this extension. Drafts and the assessor's
+// working notes have no representation on the wire.
+const rc = { type: 'string', pattern: '^RC-[0-9a-f]{10}$' };
+const url = { type: 'string', pattern: '^https://[^/?#@\\s]+(?:[/?#][^\\s]*)?$' };
+const comparison = obj({ parent: nul(str), fix: nul(str) });
+const assessment = obj({
+  version: { type: 'integer', const: 1 },
+  status: enumOf('external', 'internal', 'question', 'explained', 'unresolved', 'proposal', 'fixed', 'legacy', 'withdrawn'),
+  title: str,
+  summary: str,
+  scope: str,
+  at: day,
+  reviewedAt: day,
+  lastTested: nul(day),
+  primary: rc,
+  members: arr(rc),
+  review: enumOf('pending', 'in-progress', 'blocked', 'reviewed', 'needs-review'),
+  interpretation: enumOf('breach', 'ambiguous', 'intended', 'claim-error', 'artefact', 'out-of-domain', 'unresolved'),
+  surface: enumOf('public-api', 'extension', 'internal', 'model-only', 'none'),
+  impact: enumOf('demonstrated', 'plausible', 'not-demonstrated', 'excluded-in-scope', 'unknown'),
+  origin: enumOf('introduced', 'pre-existing', 'proposal-only', 'mixed', 'unknown'),
+  upstream: enumOf('unchecked', 'unavailable', 'no-match', 'tracked', 'fix-proposed', 'fix-merged', 'verified-fixed'),
+  action: enumOf('draft-issue', 'draft-question', 'link-only', 'hold', 'correct-local', 'archive'),
+  choice: enumOf('pending', 'reported', 'declined', 'handled'),
+  obligation: str,
+  control: str,
+  history: arr(obj({ at: str, summary: str })),
+  issues: arr(url),
+  fixes: arr(url),
+  checks: arr(obj({
+    target: str,
+    result: enumOf('reproduced', 'absent', 'source-only', 'blocked', 'not-run', 'inconclusive'),
+    detail: str,
+  })),
+  receipts: comparison,
+  role: str,
+  expected: comparison,
+  polarity: enumOf('matched-defect', 'contradicted', 'other'),
+  discoverySession: str,
+  confirmationSession: str,
+}, ['reviewedAt', 'discoverySession', 'confirmationSession']);
+
 const tokens = obj({
   input: int,
   output: int,
@@ -192,7 +234,7 @@ export const ELEMENTS_V2: Record<string, { lane: 'records' | 'live'; description
     lane: 'records',
     description: 'A review candidate from verification/review-candidates, with its classification, currentness, and public status.',
     schema: obj({
-      id: { type: 'string', pattern: '^RC-[0-9a-f]{10}$' },
+      id: rc,
       pr: nul(obj({ url: str, org: str, repo: str, number: int })),
       change: nul(str),
       claimId: dev(nul(str)),
@@ -212,7 +254,8 @@ export const ELEMENTS_V2: Record<string, { lane: 'records' | 'live'; description
       classifiedBySession: nul(str),
       current: nul(bool),
       publicStatus: enumOf('registered', 'candidate', 'classified', 'stale', 'not-observed', 'unknown'),
-    }),
+      assessment,
+    }, ['assessment']),
   },
   brief: {
     lane: 'records',

@@ -191,7 +191,7 @@ Kept in local and dev streams for exploring; production ingest strips them.
 | `.claimId` | dev only |
 | `.classification` | read |
 | `.classifiedAt` | read |
-| `.classifiedBySession` | read |
+| `.classifiedBySession` | — (allowed: classification identifies neither discovery nor confirmation; only verified v2 role links are displayed) |
 | `.heading` | dev only |
 | `.id` | read |
 | `.links.evidence` | read |
@@ -207,9 +207,9 @@ Kept in local and dev streams for exploring; production ingest strips them.
 | `.register.entry` | dev only |
 | `.register.finding` | dev only |
 | `.role` | dev only |
-| `.section` | read |
+| `.section` | — (allowed: old register headings cannot establish a decision; the v2 reader uses sections to count eligible rows) |
 | `.statement` | read |
-| `.why` | read |
+| `.why` | — (allowed: legacy free text may include unapproved notes; reviewed v2 assessment summaries replace it) |
 
 ### brief
 
@@ -493,12 +493,14 @@ The same, one layer down: fields of the factory records (`packages/contract/src/
 | `findings[].before.value` | read |
 | `findings[].change` | read |
 | `findings[].confirmedAt` | read |
+| `findings[].decisionAt` | read |
+| `findings[].eligible` | read |
 | `findings[].id` | read |
 | `findings[].kind` | read |
 | `findings[].links.change` | read |
 | `findings[].links.evidence` | read |
 | `findings[].links.review` | read |
-| `findings[].links.session` | read |
+| `findings[].links.session` | — |
 | `findings[].project.id` | — |
 | `findings[].project.name` | — |
 | `findings[].project.owner` | — |
@@ -506,6 +508,7 @@ The same, one layer down: fields of the factory records (`packages/contract/src/
 | `findings[].ref.label` | — |
 | `findings[].ref.number` | read |
 | `findings[].ref.url` | read |
+| `findings[].representative` | read |
 | `findings[].section` | read |
 | `findings[].statement` | read |
 | `findings[].status` | read |
@@ -718,7 +721,7 @@ Every document one projection of snapshot 0 writes, by kind, with its top-level 
 | `proofs/…` | 4 | v, window, changes, withClaims, withoutClaims, openSource, synthetic, mergedPrs, pullRequests, projects, outcomes, issues |
 | `queue` | 1 | v, asOf, hold, active, waiting, startable, kinds |
 | `recent` | 1 | v, sessions, jobs |
-| `regressions` | 1 | v, rows, candidates |
+| `regressions` | 1 | v, rows, candidates, sections, coverage |
 | `regressions/…` | 8 | v, issue, related |
 | `reviews` | 1 | v, rows, projects |
 | `sessions/…` | 28 | v, id, title, client, models, efforts, started, ended, tokensIn, tokensOut, peakContextTokens, work, logUrl |

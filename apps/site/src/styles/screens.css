@@ -650,6 +650,15 @@
 
   /* ---- ISSUES LIST (.pg-issues) ------------------------------------------------------------ */
   .pg-issues { display: flex; flex-direction: column; }
+  .pg-issues .findings-section { margin-top: 24px; }
+  .pg-issues .findings-section h2 { font-size: 21px; font-weight: 500; }
+  .pg-issues .findings-section h2 span { color: var(--muted); font-size: 16px; margin-left: 6px; }
+  .pg-issues .review-coverage { margin: 18px 0; font-size: 15px; }
+  .pg-issues .review-coverage summary { cursor: pointer; padding: 14px 0; }
+  .pg-issues .review-coverage .note { margin: 0 0 6px; }
+  .pg-issues .scope { font-size: 14px; color: var(--ink-2); }
+  .pg-issues .pr, .pg-issues .what, .pg-issue .body, .pg-issue .assess, .pg-issue .facts, .pg-issue .big { overflow-wrap: anywhere; }
+  .pg-issue .assess li + li { margin-top: 8px; }
   .pg-issues .issues { display: flex; flex-direction: column; margin-top: 8px; }
   .pg-issues .head, .pg-issues .row { display: grid; grid-template-columns: 170px minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 110px; gap: 20px; }
   .pg-issues .head { padding: 14px 0 10px; border-bottom: 1px solid var(--ink); font-size: 12px; color: var(--muted); }

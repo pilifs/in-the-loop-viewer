@@ -214,14 +214,22 @@ class ViewerNavigationController {
     nextIndex: ViewerIndex,
     opts: { force?: boolean } = {},
   ): 'applied' | 'deferred' {
-    if (!opts.force && this.isReadingProof()) {
+    const curRoute = parseViewerRoute(new URL(location.href));
+    const removed = new Set<string>();
+    for (const id of getViewerIndex()?.regressionsById.keys() ?? []) {
+      if (!nextIndex.regressionsById.has(id)) removed.add(id);
+    }
+    if (curRoute?.kind === 'issue' && !routeExistsInIndex(curRoute, nextIndex)) removed.add(curRoute.id);
+    // A withdrawn page or alias must not remain reachable through the old
+    // in-memory index while the reader is considering an unrelated update.
+    if (!removed.size && !opts.force && this.isReadingProof()) {
       store.offerSnapshotUpdate({ version, index: nextIndex });
       return 'deferred';
     }
 
     const prevScroll = window.scrollY;
     const prevFocus = this.captureActiveFocusKey();
-    const curRoute = parseViewerRoute(new URL(location.href));
+    for (const id of removed) delete this.bootstrap.ogCards['issues/' + id];
 
     adoptViewerVersion(version, nextIndex);
     store.setActiveVersion(version);
@@ -231,7 +239,14 @@ class ViewerNavigationController {
     // Re-render current screen in place (preserving period, filters, scroll, focus, and selected agent).
     // On /live, avoid tearing down an active <agent-log> scrollback; let live elements update reactively.
     if (this.screens && curRoute && curRoute.kind !== 'live') {
-      if (this.drawer?.isOpen()) {
+      if (curRoute.kind === 'issue' && removed.has(curRoute.id)) {
+        this.drawer?.closeSilent();
+        const main = document.querySelector('main');
+        if (main) main.innerHTML = '<h1>Finding unavailable</h1><a href="/issues">All findings</a>';
+        this.mountedMainUrl = curRoute.canonical;
+        this.applyHeadMeta('Finding unavailable', 'Finding unavailable', '', curRoute.canonical, 'home', 'issues');
+        document.querySelector('meta[property="og:image:alt"]')?.remove();
+      } else if (this.drawer?.isOpen()) {
         const wantBase = this.getCurrentState().baseUrl || this.mountedMainUrl || '/';
         const baseRoute = parseViewerRoute(wantBase, location.origin);
         if (baseRoute && routeExistsInIndex(baseRoute, nextIndex)) {

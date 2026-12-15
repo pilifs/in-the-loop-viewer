@@ -14,9 +14,11 @@ import type {
   RawBrief, RawCase, RawChange, RawCommitDay, RawFamily, RawIssue, RawJob, RawLanding, RawLiveState, RawLogEvent, RawQueue, RawSession,
   RawSiteCopy, RawTraceArchive, RawUsageDay,
 } from './raw.ts';
+import { findingsOf } from './findings.ts';
+export { titleFrom } from './findings.ts';
 import { changeClaims, OUTCOMES, testsMissed } from './verdicts.ts';
 
-export const ADAPTER = { name: 'in-the-loop', version: '2.1.0' } as const;
+export const ADAPTER = { name: 'in-the-loop', version: '2.2.0' } as const;
 
 function all<T>(raw: RawState, type: string): T[] {
   const m = raw.get(type);
@@ -168,6 +170,12 @@ function toRecords(
     copy[`${c.page}.${c.slot}`] = { format: c.format, text: c.text, origin: c.origin, ...(c.draft ? { draft: true as const } : {}) };
   }
 
+  // Earlier copy asserted missed defects and gave some IDs stale editorial overrides.
+  // Keep route visibility and current explanations under the same decision policy.
+  if (copy['issues.intro'] && /still broken|current register entries/i.test(copy['issues.intro'].text)) {
+    copy['issues.intro'].text = 'Each confirmed defect has a supported caller, an observed consequence and a violated contract. Other outcomes are shown separately.';
+  }
+
   const archive = one<RawTraceArchive>(raw, 'trace-archive');
   const traceIndex: Record<string, TraceLocation> = {};
   const sessions: SessionRecord[] = all<RawSession>(raw, 'session').map((s) => {
@@ -212,9 +220,13 @@ function toRecords(
 
   // Findings first: a change counts its confirmed findings.
   const issues = all<RawIssue>(raw, 'issue');
-  const findings: FindingRecord[] = issues.map((i) => findingOf(i, copy));
+  const findings: FindingRecord[] = findingsOf(issues);
   const confirmedByChange = new Map<string, number>();
-  for (const f of findings) if (f.status === 'confirmed' && f.change) confirmedByChange.set(f.change, (confirmedByChange.get(f.change) ?? 0) + 1);
+  for (const f of findings) {
+    if (f.status === 'confirmed' && f.representative && f.change) {
+      confirmedByChange.set(f.change, (confirmedByChange.get(f.change) ?? 0) + 1);
+    }
+  }
 
   const changes: ChangeRecord[] = all<RawChange>(raw, 'change').map((c) => {
     const claims = changeClaims(c);
@@ -328,44 +340,6 @@ function toRecords(
   };
 }
 
-function findingOf(i: RawIssue, copy: Record<string, CopyBlock>): FindingRecord {
-  const kind: FindingRecord['kind'] = i.classification === 'left-in-place' ? 'pre-existing' : 'new';
-  let status: FindingRecord['status'];
-  if (i.publicStatus !== undefined) {
-    // v2: only current, non-stale register entries count as confirmed.
-    if (i.publicStatus === 'registered' && i.current === true) status = 'confirmed';
-    else if (i.publicStatus === 'stale' || i.publicStatus === 'not-observed') status = 'dismissed';
-    else if (i.publicStatus === 'registered') status = 'dismissed';
-    else if (i.publicStatus === 'classified') {
-      status = i.classification === 'regression' || i.classification === 'left-in-place' ? 'candidate' : 'dismissed';
-    } else {
-      status = 'candidate';
-    }
-  } else {
-    status = i.classification === 'regression' || i.classification === 'left-in-place' ? 'confirmed' : i.classification ? 'dismissed' : 'candidate';
-  }
-  const authored = copy[`issues.${i.id}.title`]?.text;
-  const project: ProjectRef = i.pr
-    ? { id: `github.com/${i.pr.org.toLowerCase()}/${i.pr.repo.toLowerCase()}`, name: i.pr.repo, owner: i.pr.org, url: `https://github.com/${i.pr.org}/${i.pr.repo}` }
-    : { id: 'unknown', name: 'Unknown project', owner: null, url: null };
-  return {
-    id: i.id,
-    change: i.change,
-    project,
-    ref: i.pr ? { label: `#${i.pr.number}`, number: i.pr.number, url: i.pr.url } : { label: '', number: null, url: null },
-    kind,
-    status,
-    section: i.section || null,
-    title: authored ?? titleFrom(i.statement),
-    statement: i.statement,
-    before: i.observed.parent,
-    after: i.observed.fix,
-    confirmedAt: i.classifiedAt,
-    why: i.why,
-    links: { review: i.links.review, evidence: i.links.evidence, change: i.change, session: i.classifiedBySession },
-  };
-}
-
 /**
  * What a change does: its examples' summaries, as paragraphs. Its reviews' summaries are titles of
  * separate assessments; they are listed when they say more than the change's own title.
@@ -380,13 +354,6 @@ function summaryOf(c: RawChange): Pick<ChangeRecord, 'summary' | 'assessments'> 
     seen.add(s.toLowerCase());
   }
   return { summary: paragraphs.length ? paragraphs.join('\n\n') : null, assessments };
-}
-
-/** A title from a candidate's statement until someone writes one: its first sentence, kept short. */
-export function titleFrom(statement: string): string {
-  const first = statement.split(/(?<=[.!?])\s+/)[0] ?? statement;
-  const t = first.replace(/\.$/, '');
-  return t.length > 110 ? `${t.slice(0, 107).replace(/\s+\S*$/, '')}…` : t;
 }
 
 function groupOf(f: RawFamily, briefs: Map<string, RawBrief>, runs: RunRecord[]): GroupRecord {

@@ -3,7 +3,7 @@
   "stream": "in-the-loop",
   "schema": "in-the-loop@2",
   "envelopeVersion": 1,
-  "bundleSha256": "8ea98e69a1d04de4e79ed372c5e09b48e166668777643cdca3238911f8f1209a",
+  "bundleSha256": "663af49d9ab2bbe9276e7bc8c50ddf046f8add1283aedbc4c493248fb615d4d1",
   "files": {
     "brief.schema.json": {
       "bytes": 2040,
@@ -34,8 +34,8 @@
       "sha256": "8a3254d6168c053a6596c3cccc751f5413c0cefba1363836d9afc5d50bf87c79"
     },
     "issue.schema.json": {
-      "bytes": 5104,
-      "sha256": "7ccddebfbd0d33c24555ba9e217932199aa1caa5a9129330f09ab6fcc6f23eaf"
+      "bytes": 12262,
+      "sha256": "5ceefe64ea4ddff031aed9d0cc4cfc34ada0706b3700b45f5942be6963701708"
     },
     "job.schema.json": {
       "bytes": 2680,

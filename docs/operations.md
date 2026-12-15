@@ -8,9 +8,47 @@ The viewer repository owns the published v2 schema bundle and byte test vectors:
 
 - Bundle directory: `packages/contract/schemas/streams/in-the-loop/v2/`
 - Digest inventory: `packages/contract/schemas/streams/in-the-loop/v2/digests.json`
-- Bundle SHA-256: `8ea98e69a1d04de4e79ed372c5e09b48e166668777643cdca3238911f8f1209a`
+- Bundle SHA-256: `663af49d9ab2bbe9276e7bc8c50ddf046f8add1283aedbc4c493248fb615d4d1`
 - 222-byte interop vector (`vectors/commit-day-interop.ndjson`):
   - SHA-256: `5506dd795ff5d592b0c5eb0236399be8a8f3fae476a95fd2fc43c72b87640874`
+
+### Finding assessments
+
+The optional `issue.assessment` extension is version 1 inside the existing v2 stream. It is a
+closed public subset. Add no drafts, private notes, prompts, raw logs or local paths. Run
+`node tools/schemas/in-the-loop-v2.ts` after changes to the generator. Compare the issue schema,
+digest inventory and vector metadata with the factory before rollout. The original 222-byte
+interoperability example stays byte-identical.
+
+1. Roll out the v2 validator, adapter, compiler and site readers before enabling assessment emission
+   at the factory. Keep emission off until both installations accept the same schema. Verify old
+   and enriched rows after production stripping. A smoke run is local evidence only.
+2. Recompile a fresh snapshot from a single complete input range. Verify the eight December 9 detail
+   URLs against the permitted records and exercise a withdrawal. Check both direct and warm routes.
+   Previously compiled views lack decision data. Their totals are historical labels.
+3. Enable emission separately. Compare detail content, aliases, links and counts to a fresh projection
+   from the same factory pin. For rollback, stop emission first and select a compatible snapshot
+   that also respects current withdrawals. Do not activate an old projection containing removed IDs.
+
+The adapter preserves the claim verdict. A reviewed breach with a demonstrated public or extension
+witness and control can count as an external defect. Internal mismatches and genuine maintainer
+questions are separate lists. A register citation only establishes provenance. A current registered
+legacy regression or pre-existing classification is labeled pending review. An explicit assessment
+overrides old metadata. One group contributes once, using its active witness when the primary goes stale.
+Each public witness has its own URL. The public coverage denominator excludes private records.
+
+The factory resolves and checks receipt paths on the pinned tree. This reader rejects malformed
+paths and preserves both sides. Discovery and confirmation session links require verified availability
+and resolve through `/live/trace/<session>?go=1` on every visit. Never infer either from who classified
+the result. Deleting a record or sending a withdrawn decision removes it and its unresolved aliases.
+A new snapshot with a removal replaces the open finding immediately, including a page mid-scroll.
+The HTML routes use `no-store`. The viewer JSON retains its original hash and bytes. A document
+containing findings revalidates against the current manifest before returning data or a 304.
+An older hash with a removed ID returns 410. The pointer has a two-second local cache.
+Viewer documents with no findings keep their immutable cache policy. Previously downloaded
+bytes, externally cached images and earlier immutable responses cannot be recalled.
+
+### Brief lifecycle
 
 The v2 case row now accepts an optional `lifecycle` object at version 1. Its schema is closed.
 Update the ingest validator, compiler and site **before** enabling lifecycle emission in the factory.

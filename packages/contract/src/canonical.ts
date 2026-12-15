@@ -13,7 +13,7 @@ export const FILTERS: RouteRules = {
   project: { pattern: SLUG },
   outcome: { values: ['formal', 'observed', 'refuted', 'open', 'tests-missed', 'issues'] },
   claims: { values: ['any'] },
-  kind: { values: ['new', 'pre-existing'] },
+  kind: { values: ['new', 'pre-existing', 'unknown', 'mixed', 'proposal-only'] },
   verified: { values: ['1d', '7d', '30d'] },
 };
 const FACET: Rule = { pattern: /^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$/ };

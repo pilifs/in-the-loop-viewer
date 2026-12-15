@@ -6,19 +6,20 @@
 import {
   contentHash, hasClaims, isHex40, PERIODS, slugChangeId, snapshotId, totalClaims, VIEWER_SCHEMA, VIEWS_VERSION,
   type BriefDoc, type BrowseChange, type BrowseClaim, type BrowseDoc, type BrowseProofsRollup, type BrowseSummary,
-  type CaseDoc, type ChangeRecord, type CopyDoc, type FactoryRecords, type FeaturedProof, type FindingRecord, type GroupRecord,
-  type HighlightsDoc, type HomeDoc, type IssueRow, type MemberRow, type MetaDoc, type OutcomeKey, type Period, type PeriodWindow,
+  type CaseDoc, type ChangeRecord, type CopyDoc, type FactoryRecords, type FeaturedProof, type GroupRecord,
+  type HighlightsDoc, type HomeDoc, type MemberRow, type MetaDoc, type OutcomeKey, type Period, type PeriodWindow,
   type ProjectRow, type ProjectsDoc, type ProofsDoc, type PromptsDoc, type QueueDoc, type QueueFamilyRow, type RecentDoc,
-  type RegressionDoc, type RegressionsDoc, type ReviewRow, type ReviewsDoc, type RunRecord, type Series, type SessionDoc,
+  type RegressionsDoc, type ReviewRow, type ReviewsDoc, type RunRecord, type Series, type SessionDoc,
   type SnapshotDoc, type StepState, type SummaryDoc, type TenantManifest, type TrendsDoc, type ViewerBriefDoc, type ViewerDocV1,
 } from '@loop/contract';
 
 import { assertReleaseReady, placeholdersIn } from './editorial.ts';
 export { placeholdersIn } from './editorial.ts';
 
+import { compileFindings } from './findings.ts';
 import { buildPortfolio } from './portfolio.ts';
 
-export const COMPILER = { version: '1.2.1' } as const;
+export const COMPILER = { version: '1.3.0' } as const;
 
 function pinnedLinks(tenant: TenantManifest, sha: string | null): TenantManifest['links'] {
   if (!sha || !isHex40(sha)) return tenant.links;
@@ -128,9 +129,13 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
 
   const links = pinnedLinks(tenant, r.source.sha);
   const sortedCopy: FactoryRecords['copy'] = {};
-  for (const k of Object.keys(r.copy).sort((a, b) => a.localeCompare(b))) sortedCopy[k] = r.copy[k]!;
+  // Validate every incoming copy slot above. Never publish an obsolete per-ID
+  // title, observation or note beside a correction or after a withdrawal.
+  for (const k of Object.keys(r.copy).sort((a, b) => a.localeCompare(b))) {
+    if (!k.startsWith('issues.RC-')) sortedCopy[k] = r.copy[k]!;
+  }
   const confirmed = [...r.findings]
-    .filter((f) => f.status === 'confirmed' && f.project.owner)
+    .filter((f) => f.status === 'confirmed' && f.representative)
     .sort((a, b) => a.id.localeCompare(b.id));
   const queuedRuns = r.runs.filter((x) => x.state === 'queued');
   const pullRequests = r.changes.filter((c) => c.isPr);
@@ -317,54 +322,9 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
 
   // ---- regressions -----------------------------------------------------------------------------------
   const changeById = new Map(r.changes.map((c) => [c.id, c]));
-  const changeOf = (id: string | null) => {
-    const c = id ? changeById.get(id) : undefined;
-    return c ? { title: c.title, summary: c.summary, assessments: c.assessments } : null;
-  };
-  const issueRow = (f: FindingRecord): IssueRow => ({
-    id: f.id,
-    kind: f.kind,
-    project: keyOf(f.project.id),
-    name: f.project.name,
-    owner: f.project.owner,
-    pr: f.ref.number,
-    prUrl: f.ref.url,
-    section: f.section,
-    title: f.title,
-    before: text(`issues.${f.id}.before`) || f.before?.value || null,
-    after: text(`issues.${f.id}.after`) || f.after?.value || null,
-    confirmedAt: f.confirmedAt,
-  });
-  const issueRows = confirmed
-    .map(issueRow)
-    .sort((a, b) => (b.confirmedAt ?? '').localeCompare(a.confirmedAt ?? '') || (a.kind === b.kind ? 0 : a.kind === 'new' ? -1 : 1) || a.id.localeCompare(b.id));
-  docs.set('regressions', { v, rows: issueRows, candidates: r.findings.length } satisfies RegressionsDoc);
-  for (const f of confirmed) {
-    const doc: RegressionDoc = {
-      v,
-      issue: {
-        ...issueRow(f),
-        statement: f.statement,
-        why: f.why,
-        beforeRev: f.before?.rev ?? null,
-        afterRev: f.after?.rev ?? null,
-        note: r.copy[`issues.${f.id}.note`]?.text ?? null,
-        change: changeOf(f.change),
-        links: {
-          pr: f.ref.url,
-          review: f.links.review ? `${links.blobBase}${f.links.review}` : null,
-          evidence: f.links.evidence ? `${links.blobBase}${f.links.evidence}` : null,
-          change: f.links.change,
-          session: f.links.session ? `${links.traces}/${f.links.session}` : null,
-        },
-      },
-      related: confirmed
-        .filter((o) => o.id !== f.id && o.change && o.change === f.change)
-        .sort((a, b) => a.id.localeCompare(b.id))
-        .map((o) => ({ id: o.id, kind: o.kind, title: o.title })),
-    };
-    docs.set(`regressions/${f.id}`, doc);
-  }
+  const { index, details: regressionDetails } = compileFindings(r, keyOf, changeById, links.blobBase);
+  docs.set('regressions', index);
+  for (const [id, document] of Object.entries(regressionDetails)) docs.set(`regressions/${id}`, document);
 
   // ---- trends ------------------------------------------------------------------------------------------
   const nDays = daysBetween(started, lastDay) + 1;
@@ -728,11 +688,6 @@ export function compile(r: FactoryRecords, tenant: TenantManifest, opts: Compile
   for (const p of PERIODS) {
     viewerSummaries[p] = docs.get(`summary/${p}`) as SummaryDoc;
     viewerProofs[p] = docs.get(`proofs/${p}`) as ProofsDoc;
-  }
-  const regressionDetails: Record<string, RegressionDoc> = {};
-  for (const f of confirmed) {
-    const rd = docs.get(`regressions/${f.id}`) as RegressionDoc | undefined;
-    if (rd) regressionDetails[f.id] = rd;
   }
   const viewerBriefs: Record<string, ViewerBriefDoc> = {};
   for (const d of [...r.documents].sort((a, b) => a.id.localeCompare(b.id))) {

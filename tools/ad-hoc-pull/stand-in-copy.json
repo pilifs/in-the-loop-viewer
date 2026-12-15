@@ -113,7 +113,7 @@
       "page": "issues",
       "slot": "intro",
       "format": "text",
-      "text": "Merged, tested and still broken: new or pre-existing issues in big Java projects that test suites missed."
+      "text": "Each confirmed defect has a supported caller, an observed consequence and a violated contract. Other outcomes are shown separately."
     },
     {
       "page": "factory",

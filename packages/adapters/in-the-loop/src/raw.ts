@@ -151,6 +151,7 @@ export interface RawChange {
 
 /** A review candidate: something a review found beyond the PR's own question (verification/review-candidates). */
 export interface RawIssue {
+  assessment?: import('@loop/contract').FindingAssessment;
   id: string; // "RC-06f827b619"
   pr: { url: string; org: string; repo: string; number: number } | null;
   change: string | null; // RawChange id

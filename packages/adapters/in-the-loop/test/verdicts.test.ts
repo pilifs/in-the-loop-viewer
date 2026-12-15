@@ -14,6 +14,10 @@ const example = (over: Partial<RawExample>): RawExample =>
   ({ id: '001', path: 'p', title: 't', summary: '', origin: 'real-world', system: null, changeKind: null, verdict: null, verdictLabel: null, expectedVerdict: null, existingTestsPassed: null, addedAt: null, ...over }) as RawExample;
 
 describe('the verdict rule', () => {
+  it('agrees with the Proof Workflow investigation triggers', () => {
+    const rows: {claim: RawClaim; polarity: string}[] = JSON.parse(readFileSync(join(import.meta.dirname, 'triggers.json'), 'utf8'));
+    for (const {claim, polarity} of rows) expect(claimOutcome(claim) === 'refuted').toBe(polarity !== 'other');
+  });
   it('judges the fix side', () => {
     expect(claimOutcome(claim({ conclusion: 'established' }))).toBe('established');
     expect(claimOutcome(claim({ conclusion: 'matched on every replayed input' }))).toBe('observed');
@@ -144,8 +148,9 @@ describe('v2 adapter semantics', () => {
     // Private trace index only exposes verified available URLs.
     expect(recs.traceIndex?.['sess-avail']).toEqual({ archiveState: 'available', publicUrl: 'https://cdn.example/sess-avail.gz' });
     expect(recs.traceIndex?.['sess-withheld']).toEqual({ archiveState: 'withheld', publicUrl: null });
-    // Only current, non-stale registered entries count as confirmed.
-    expect(recs.findings.filter((f) => f.status === 'confirmed').map((f) => f.id)).toEqual(['RC-0000000001']);
+    // Registration and a positive classification can only earn a legacy label.
+    expect(recs.findings.filter((f) => f.status === 'legacy').map((f) => f.id)).toEqual(['RC-0000000001']);
+    expect(recs.findings.filter((f) => f.status === 'confirmed')).toEqual([]);
     // GitHub archive link uses pinned SHA.
     expect(recs.archive.url).toBe(`https://github.com/pilifs/in-the-loop/tree/${sha}/llm-dlc/traces`);
     // Job facets preserved without inventing claims.

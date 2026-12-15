@@ -11,7 +11,7 @@ import { href } from '@loop/contract/canonical';
 import { dayTime, escHtml, hhmm, int } from '@loop/contract/format';
 import type { LiveStateDoc, LiveStreamSummary } from '@loop/contract/live';
 import { getViewerIndex } from './browse-store.ts';
-import { activityPanel } from './screens/publication.ts';
+import { activityHeader, activityPanel } from './screens/publication.ts';
 import { store } from './store.ts';
 
 function cap(s: string): string {
@@ -50,11 +50,20 @@ class LiveWorkspace extends HTMLElement {
     const selectedStream = this.dataset.selected || '';
 
     const current = getViewerIndex();
-    const publications = current?.doc.recent.publications;
     const guarded = Boolean(s.guarded || document.documentElement.dataset.guarded === '1');
+    const selected = !guarded || store.activeVersion?.snapshot === s.snapshot;
+    const publications = selected ? current?.doc.recent.publications : undefined;
     if (guarded || s.activity || (s.now.idle && !explicit && publications?.length && this.dataset.tab === 'log')) {
-      // A cold SSR page may still be warming. Retain its authorized results until adoption.
-      if (mode === 'activity' && !current && this.querySelector('h1')?.textContent === s.now.label) return;
+      // While the matching document warms, update only the pooled heading.
+      // The server's published links are already valid for this snapshot.
+      if (mode === 'activity' && selected && !current) {
+        const header = this.querySelector<HTMLElement>('[data-activity-header]');
+        if (header) {
+          const html = activityHeader(s.activity);
+          if (header.innerHTML !== html) header.innerHTML = html;
+          return;
+        }
+      }
       const key = JSON.stringify([s.activity, publications]);
       if (key !== this.panelKey || mode !== 'activity') {
         this.innerHTML = activityPanel(s.activity, publications);

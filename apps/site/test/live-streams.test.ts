@@ -55,3 +55,50 @@ it('keeps previous stream names out of pooled activity and uses local phase labe
   expect(idleState).toMatchObject({ guarded: true, streams: {}, sessions: {}, generation: 8 });
   expect(idleState.activity).toBeUndefined();
 });
+
+it('ignores old or mixed rosters before case lookup and before serializing guarded pages', async () => {
+  const { env } = await import('cloudflare:workers');
+  const { liveModels } = await import('../src/lib/live.ts');
+  const tenant = 'pooled';
+  const epoch = '4'.repeat(32);
+  const asOf = '2026-12-15T11:00:00Z';
+  const activity = {v: 1, phase: 'running', tool: 'proof', asOf};
+  const marker = 'private-agent';
+  const agent = {streamId: marker, session: marker, run: marker, step: marker};
+  const mixed = {
+    v: 1, tenant, epoch, asOf, liveSeq: 3, sessions: { [marker]: {session: marker} },
+    state: { activity, asOf, agents: [agent], queued: 12, recentJobs: [marker], hold: {since: asOf, reason: marker} },
+  } as unknown as NonNullable<LiveModels['view']>;
+  const files: Record<string, unknown> = {
+    'latest.json': {tenant, epoch, guarded: true, generation: 1, snapshot: 'first'},
+    'snapshots/first.json': {id:'first', createdFrom: {at:asOf}, documents: {
+      recent:'recent', queue:'queue', ['cases/' + marker]:'forbidden',
+    }},
+    'docs/queue.json': {active: null, startable: 0},
+    'docs/recent.json': {jobs: []},
+  };
+  const bindings = env as unknown as Record<string, unknown>;
+  const prior = bindings.STATIC;
+  bindings.STATIC = {get(key: string) {
+    expect(key).not.toContain('forbidden');
+    return {json: () => files[key.slice(('data/' + tenant + '/').length)]};
+  }};
+  try {
+    const models = await liveModels(tenant, mixed);
+    expect(JSON.stringify([models.now, models.view, models.jobs, models.queueHead])).not.toContain(marker);
+    const stale = await liveModels(tenant, {...mixed, epoch: '3'.repeat(32)});
+    expect(stale.view).toBeNull();
+    expect(stale.now.activity).toBeUndefined();
+    // A previously prepared model cannot repopulate streams through the active-agent fallback.
+    const polluted = {
+      ...models, view: mixed, now: {...models.now, agents: [agent], label: marker, run: {id: marker}, queued: 12},
+      jobs: {source: 'live', asOf, jobs: [{id:marker}]},
+    } as unknown as LiveModels;
+    const result = await stateDoc(tenant, polluted);
+    expect(result).toMatchObject({ activity, streams: {}, sessions: {}, liveJobs: null,
+      now: {agents: 0, label: 'Running proofs', run: null}, counters: {queued: 0} });
+    expect(JSON.stringify(result)).not.toContain(marker);
+  } finally {
+    bindings.STATIC = prior;
+  }
+});

@@ -13,17 +13,22 @@ export function publicationHistory(publication?: Publication): string {
   return `<p class="note" data-publication>Occurred ${time(publication.occurredAt)} · Published ${time(publication.publishedAt)}</p>`;
 }
 
-export function activityPanel(activity: PooledActivity | undefined, releases: RecentDoc['publications']): string {
+export function activityHeader(activity: PooledActivity | undefined): string {
   const heading = activity ? activityLabel(activity) : 'The factory is between briefs';
   const phase = activity?.phase;
   const description = phase === 'preparing'
     ? 'Setting up the inputs used to check the code.'
     : phase === 'checking' ? 'Comparing the observations with the claims and their controls.'
     : 'Checking how the code behaves against the claims in the proof plan.';
-  return `<div class="idle">
-    <span class="label">${activity ? `Factory activity · ${hhmm(activity.asOf)} UTC` : 'Factory activity'}</span>
+  return `<span class="label">${activity ? `Factory activity · ${hhmm(activity.asOf)} UTC` : 'Factory activity'}</span>
     <h1 class="title big" aria-live="polite">${heading}</h1>
     ${activity ? `<p class="lead">${description}</p>` : ''}
+  `;
+}
+
+export function activityPanel(activity: PooledActivity | undefined, releases: RecentDoc['publications']): string {
+  return `<div class="idle">
+    <div data-activity-header>${activityHeader(activity)}</div>
     <section class="sec">
       <div class="sec-h"><h2>Recently published proofs</h2><a href="/proofs">All proofs ›</a></div>
       ${releases?.length ? releases.map(row => `<a class="link-row" href="/proofs/changes/${escHtml(row.key)}">

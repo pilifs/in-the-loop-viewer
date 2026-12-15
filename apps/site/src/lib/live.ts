@@ -108,13 +108,31 @@ function runLabel(c: CaseDoc | null, runId: string): string {
   return m?.label ?? c.title;
 }
 
+/** A delayed RPC may describe an earlier epoch. Resolve no names from that
+ * roster, even when the caller requested a previously known stream. */
+function scopedView(ptr: Pointer, view: LiveView | null): LiveView | null {
+  if (!ptr.guarded) return view;
+  if (!view || !ptr.epoch || view.epoch !== ptr.epoch || view.tenant !== ptr.tenant) return null;
+  const asOf = view.state?.asOf;
+  if (!asOf || !/T\d{2}:\d{2}:00Z$/.test(asOf)) return null;
+  const activity = view.state?.activity;
+  return {
+    v: 1, tenant: ptr.tenant, epoch: ptr.epoch, asOf, liveSeq: view.liveSeq, watched: view.watched,
+    sessions: {}, logsPaused: true, resumeCutoff: null,
+    state: {
+      asOf, ...(activity && { activity }), agents: [], hold: null, turn: { group: null, since: null },
+      queued: 0, queuedGroups: 0, lastLanding: { at: null, run: null, n: 0 }, recentJobs: [],
+    },
+  };
+}
+
 export async function liveModels(tenant: string, view?: LiveView | null): Promise<LiveModels> {
   const ptr = await pointer(tenant);
   const [snap, epoch] = await Promise.all([
     currentSnapshot(tenant, ptr.snapshot),
     ptr.epoch ? Promise.resolve(ptr.epoch) : activeEpoch(tenant),
   ]);
-  const v = view === undefined ? await liveView(tenant, { epoch }) : view;
+  const v = scopedView(ptr, view === undefined ? await liveView(tenant, { epoch }) : view);
   const state = v?.state ?? null;
   const agents: RunningAgent[] = (state?.agents ?? []).map((a) => ({ ...a }));
   const primary = agents.find((a) => !a.headless) ?? agents[0] ?? null;
@@ -214,15 +232,17 @@ export async function sectionHashes(m: LiveModels): Promise<Partial<Record<LiveS
 export async function stateDoc(tenant: string, m: LiveModels): Promise<LiveStateDoc> {
   const sessions: Record<string, number> = {};
   const streams: Record<string, LiveStreamSummary> = {};
+  const pooled = Boolean(m.pointer.guarded || m.now.activity);
+  const agents = pooled ? [] : m.now.agents;
   const runningByStream = new Map<string, RunningAgent>();
   const runningBySession = new Map<string, RunningAgent>();
 
-  for (const a of m.now.agents) {
+  for (const a of agents) {
     if (a.streamId) runningByStream.set(a.streamId, a);
     if (!a.streamId && a.session) runningBySession.set(a.session, a);
   }
 
-  for (const [id, s] of Object.entries(m.now.activity || m.pointer.guarded ? {} : m.view?.sessions ?? {})) {
+  for (const [id, s] of Object.entries(pooled ? {} : m.view?.sessions ?? {})) {
     const key = s.streamId || id;
     const match = runningByStream.get(key) ?? (!s.streamId && s.session ? runningBySession.get(s.session) : undefined);
     sessions[key] = s.lastSeq;
@@ -249,7 +269,7 @@ export async function stateDoc(tenant: string, m: LiveModels): Promise<LiveState
   }
 
   // Include active agents from live-state even before their first log event arrives (idle -> first run).
-  for (const a of m.now.agents) {
+  for (const a of agents) {
     const key = a.streamId ?? a.session ?? `${a.run}:${a.step}${a.headless ? ':h' : ''}`;
     if (!streams[key]) {
       streams[key] = {
@@ -289,16 +309,19 @@ export async function stateDoc(tenant: string, m: LiveModels): Promise<LiveState
     sections: await sectionHashes(m),
     sessions,
     streams,
-    now: {
+    now: pooled ? {
+      label: m.now.activity ? activityLabel(m.now.activity) : null, run: null, step: null,
+      agents: 0, idle: !m.now.activity,
+    } : {
       label: m.now.label,
       run: m.now.run?.id ?? null,
       step: m.now.current,
       agents: m.now.agents.length,
       idle: m.now.idle,
     },
-    counters: { queued: m.now.queued },
+    counters: { queued: pooled ? 0 : m.now.queued },
     liveJobs:
-      m.jobs.source === 'live' && m.jobs.asOf
+      !pooled && m.jobs.source === 'live' && m.jobs.asOf
         ? {
             asOf: m.jobs.asOf,
             ids: m.jobs.jobs.map((j) => j.id),

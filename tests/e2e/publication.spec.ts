@@ -59,3 +59,32 @@ test('pooled activity gives way to released proofs, late links and withdrawal on
   await expect(page.getByText('View evidence on GitHub')).toHaveCount(0);
   await expect(page.locator('.snap-refresh')).toHaveCount(0);
 });
+
+test('the first idle poll preserves published SSR rows when the viewer document cannot warm', async ({page, request}) => {
+  const { activityPanel } = await import('../../packages/client/src/screens/publication.ts');
+  const state = await (await request.get('/live/state.json')).json();
+  const asOf = '2026-12-15T05:31:00Z';
+  const proof = { key: 'demo-proof', title: 'Already published proof', publishedAt: asOf };
+  await page.route('/live', async handler => {
+    const original = await handler.fetch();
+    const body = (await original.text()).replace('<html ', '<html data-guarded="1" ')
+      .replace(/<live-workspace\b[^>]*>[\s\S]*?<\/live-workspace>/,
+        `<live-workspace data-mode="activity">${activityPanel(undefined, [proof])}</live-workspace>`);
+    await handler.fulfill({response: original, body});
+  });
+  await page.route('**/viewer/v1/*.json', handler => handler.abort());
+  let running = false;
+  await page.route('/live/state.json', handler => handler.fulfill({json: {
+    ...state, guarded: true, asOf, streams: {}, sessions: {},
+    activity: running ? { v: 1, phase: 'running', tool: 'proof', asOf } : undefined,
+    now: {idle: !running, agents: 0, label: null, run: null, step: null},
+  }}));
+  const first = page.waitForResponse('**/live/state.json');
+  await page.goto('/live');
+  await first;
+  await expect(page.getByText(proof.title)).toBeVisible();
+  running = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('heading', { name: 'Running proofs' })).toBeVisible();
+  await expect(page.getByText(proof.title)).toBeVisible();
+});

@@ -17,7 +17,7 @@ const tenant = Astro.locals.tenant;
 
 // Never cache log text or log index responses at CDN or browser level.
 Astro.locals.cache = POLICIES.none;
-Astro.locals.tags = ['live', `log:${stream}`];
+Astro.locals.tags = Astro.locals.guarded ? ['live'] : ['live', `log:${stream}`];
 Astro.response.headers.set('cache-control', 'no-store');
 
 if (Astro.locals.guarded) {

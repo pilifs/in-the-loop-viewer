@@ -32,6 +32,21 @@ const obj = (props: Record<string, S>, optional: string[] = []): S => ({
   required: Object.keys(props).filter((k) => !optional.includes(k) && !props[k]!['x-dev-only']),
 });
 
+// Only cleared records carry their original event and first public release times.
+// Private decision identifiers and intermediate times never enter either lane.
+const publication = obj({
+  v: { type: 'integer', const: 1 },
+  occurredAt: iso,
+  publishedAt: iso,
+  gitAvailable: bool,
+});
+const activity = obj({
+  v: { type: 'integer', const: 1 },
+  phase: enumOf('preparing', 'running', 'checking'),
+  tool: enumOf('build', 'test', 'proof', 'mixed'),
+  asOf: { ...iso, pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:00Z$' },
+});
+
 // Optional, read-compatible extension. The public timeline only accepts named
 // observations and opaque run/job keys. No prose, private session bindings or payloads.
 const label: S = { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$' };
@@ -205,6 +220,7 @@ export const ELEMENTS_V2: Record<string, { lane: 'records' | 'live'; description
       ),
       system: nul(str),
       title: str,
+      publication,
       verifiedAt: nul(iso),
       reviews: arr(
         obj({
@@ -242,7 +258,7 @@ export const ELEMENTS_V2: Record<string, { lane: 'records' | 'live'; description
           addedAt: dev(nul(iso)),
         }),
       ),
-    }),
+    }, ['publication']),
   },
   issue: {
     lane: 'records',
@@ -269,7 +285,8 @@ export const ELEMENTS_V2: Record<string, { lane: 'records' | 'live'; description
       current: nul(bool),
       publicStatus: enumOf('registered', 'candidate', 'classified', 'stale', 'not-observed', 'unknown'),
       assessment,
-    }, ['assessment']),
+      publication,
+    }, ['assessment', 'publication']),
   },
   brief: {
     lane: 'records',
@@ -331,7 +348,8 @@ export const ELEMENTS_V2: Record<string, { lane: 'records' | 'live'; description
       deadLetter: bool,
       flagged: nul(str),
       lifecycle,
-    }, ['lifecycle']),
+      publication,
+    }, ['lifecycle', 'publication']),
   },
   queue: {
     lane: 'records',
@@ -447,7 +465,8 @@ export const ELEMENTS_V2: Record<string, { lane: 'records' | 'live'; description
       queuedFamilies: int,
       lastLanding: obj({ at: nul(iso), run: nul(str), n: int }),
       recentJobs: arr(str),
-    }),
+      activity,
+    }, ['activity']),
   },
   'log-event': {
     lane: 'live',

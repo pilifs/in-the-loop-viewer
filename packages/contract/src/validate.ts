@@ -139,6 +139,30 @@ export class StreamValidator {
       return problems;
     }
 
+    // A summary replaces the whole roster. A closed activity object on its own
+    // leaves every identifying field of the surrounding v2 record available.
+    if (this.schema.strict && env.type === 'live-state') {
+      const data = env.data as { activity?: { asOf: string } };
+      if (data.activity) {
+        const { asOf } = data.activity;
+        const neutral = {
+          asOf, activity: data.activity, hold: null, turn: { family: null, since: null },
+          running: [], queued: 0, queuedFamilies: 0,
+          lastLanding: { at: null, run: null, n: 0 }, recentJobs: [],
+        };
+        if (env.source.sha !== null || env.at !== asOf.replace(/Z$/, '.000Z') ||
+            canonicalJson(data) !== canonicalJson(neutral)) {
+          return ['pooled activity must replace all roster data and use a neutral source and minute timestamp'];
+        }
+      }
+    }
+    if (this.schema.strict && ['case', 'change', 'issue'].includes(env.type)) {
+      const { publication } = env.data as { publication?: { occurredAt: string; publishedAt: string } };
+      if (publication && !(Date.parse(publication.occurredAt) <= Date.parse(publication.publishedAt))) {
+        return ['publication cannot precede the original event'];
+      }
+    }
+
     if (opts.forbidDevOnly) {
       const elSchema = this.schema.elements[env.type]!.schema;
       const devErrs = findPresentDevOnly(env.data, elSchema, env.type);
@@ -430,9 +454,9 @@ export class StreamValidator {
         ok: false,
         report: checked,
         transportSha256: checked.transportSha256,
-        storedSha256: checked.transportSha256,
-        storedNdjson: decoded.ok ? decoded.text : '',
-        storedBytes: rawBytes.length,
+        storedSha256: await sha256Hex(''),
+        storedNdjson: '',
+        storedBytes: 0,
         problems: checked.problems,
       };
     }
@@ -454,9 +478,9 @@ export class StreamValidator {
           ok: false,
           report: post,
           transportSha256: checked.transportSha256,
-          storedSha256,
-          storedNdjson,
-          storedBytes: storedBuf.length,
+          storedSha256: await sha256Hex(''),
+          storedNdjson: '',
+          storedBytes: 0,
           problems: post.problems.map((p) => `post-strip validation failed: ${p}`),
         };
       }

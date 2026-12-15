@@ -8,9 +8,20 @@ The viewer repository owns the published v2 schema bundle and byte test vectors:
 
 - Bundle directory: `packages/contract/schemas/streams/in-the-loop/v2/`
 - Digest inventory: `packages/contract/schemas/streams/in-the-loop/v2/digests.json`
-- Bundle SHA-256: `8e7189bcfb4ba9065772a52878ccd1c57a6ce1715184065d73ad7af2eb3ac232`
+- Bundle SHA-256: `47f2827965a7ec229c0a0e15e928d8389babab3b73133fd20d3ef81af84eea72`
 - 222-byte interop vector (`vectors/commit-day-interop.ndjson`):
   - SHA-256: `5506dd795ff5d592b0c5eb0236399be8a8f3fae476a95fd2fc43c72b87640874`
+
+### Publication guard
+
+The v2 reader accepts an optional version 1 `live-state.activity`. This is one pooled phase
+(preparing, running or checking), a tool category (build, test, proof or mixed) and a UTC
+minute. Its envelope carries that minute and a null source pin. Clear the roster, turn,
+hold, counts, landings and recent jobs. An idle update drops the summary. A separate
+version 1 `publication` object on a cleared change, issue or case supplies `occurredAt`,
+`publishedAt` and `gitAvailable`. It carries no private decision reference. A compatible
+reader alone does not protect the factory. No private material, ciphertext, signing key or
+pending case identifier may enter this stream.
 
 ### Finding assessments
 

@@ -209,6 +209,44 @@
       "items": {
         "type": "string"
       }
+    },
+    "activity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "type": "integer",
+          "const": 1
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "preparing",
+            "running",
+            "checking"
+          ]
+        },
+        "tool": {
+          "type": "string",
+          "enum": [
+            "build",
+            "test",
+            "proof",
+            "mixed"
+          ]
+        },
+        "asOf": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:00Z$"
+        }
+      },
+      "required": [
+        "v",
+        "phase",
+        "tool",
+        "asOf"
+      ]
     }
   },
   "required": [

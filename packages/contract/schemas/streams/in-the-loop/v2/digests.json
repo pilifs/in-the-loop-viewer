@@ -3,19 +3,19 @@
   "stream": "in-the-loop",
   "schema": "in-the-loop@2",
   "envelopeVersion": 1,
-  "bundleSha256": "8e7189bcfb4ba9065772a52878ccd1c57a6ce1715184065d73ad7af2eb3ac232",
+  "bundleSha256": "47f2827965a7ec229c0a0e15e928d8389babab3b73133fd20d3ef81af84eea72",
   "files": {
     "brief.schema.json": {
       "bytes": 2040,
       "sha256": "82789fb979bdb71379f6a5b53390584d7add4378529154716aa8759c0017c8c3"
     },
     "case.schema.json": {
-      "bytes": 13785,
-      "sha256": "eeb0902f762a57637671f796f0cb37b7ec49288cebc869447ed45ad8f0aa785e"
+      "bytes": 14345,
+      "sha256": "2719ecef35a636e76eb010bc7961c981ae6f082952df33228a30c6cc448bb700"
     },
     "change.schema.json": {
-      "bytes": 9832,
-      "sha256": "f5a4f2203062e80a72fc58eb8d765ba1f2604bc91fe9a1f889573e69387e6a30"
+      "bytes": 10392,
+      "sha256": "2dd35fa43ee3542abef6537c19269bdc302128d6866ef8ca451459bd655b6aa1"
     },
     "commit-day.schema.json": {
       "bytes": 592,
@@ -34,8 +34,8 @@
       "sha256": "8a3254d6168c053a6596c3cccc751f5413c0cefba1363836d9afc5d50bf87c79"
     },
     "issue.schema.json": {
-      "bytes": 12262,
-      "sha256": "5ceefe64ea4ddff031aed9d0cc4cfc34ada0706b3700b45f5942be6963701708"
+      "bytes": 12822,
+      "sha256": "bce07d1c625dee6d08e94d62edad0fadebbaaebfe35cddd61c56d6c91c8a4daf"
     },
     "job.schema.json": {
       "bytes": 2680,
@@ -46,8 +46,8 @@
       "sha256": "fc21c229aae513ea22f5bb34f424abbfe2e017c3361a2a6dab124e18d1557a7d"
     },
     "live-state.schema.json": {
-      "bytes": 4400,
-      "sha256": "834a352ee06c9426c4d11700cae7118ddda1ee10b5a9a40121d9285a9bc0b57b"
+      "bytes": 5167,
+      "sha256": "7f5aea9fe751b87b6d77c87eaf9dee2ceeef7c2b7a827f2bcf829c05f7e8f41d"
     },
     "log-event.schema.json": {
       "bytes": 1458,

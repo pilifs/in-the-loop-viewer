@@ -619,3 +619,55 @@ describe('v2 negative validation and production stripping tests', () => {
     ).toBe(false);
   });
 });
+
+describe('publication guard', () => {
+  const asOf = '2026-12-09T13:27:00Z';
+  const activity = { v: 1, phase: 'running', tool: 'proof', asOf };
+  const data = { asOf, activity, hold: null, turn: { family: null, since: null }, running: [], queued: 0,
+    queuedFamilies: 0, lastLanding: { at: null, run: null, n: 0 }, recentJobs: [] };
+  const row = { v: 1, stream: WIRE_STREAM, seq: 1, type: 'live-state', key: 'live',
+    at: '2026-12-09T13:27:00.000Z', source: { sha: null }, data };
+
+  it('rejects identity, text, unpooled counts or precise timing beside a summary before storing either form', async () => {
+    const marker = 'sample-private-case';
+    for (const delta of [
+      { hold: { since: AT, reason: marker } }, { turn: { family: marker, since: null } },
+      { running: [{ streamId: STREAM_ID, entry: marker, phase: 'domain', session: marker, client: null,
+        model: null, effort: null, since: null, headless: false }] }, { queued: 1 }, { queuedFamilies: 1 },
+      { lastLanding: { at: AT, run: marker, n: 1 } }, { recentJobs: [marker] }, { asOf: AT },
+      { activity: { ...activity, v: 2 } }, { activity: { ...activity, phase: marker } },
+      { activity: { ...activity, title: marker } }, { activity: { ...activity, tool: marker } },
+    ]) {
+      const body = canonicalNdjsonBytes([{ ...row, data: { ...data, ...delta } }]);
+      for (const stripDevOnly of [true, false]) {
+        const result = await v2.prepareForStorage(body, { stripDevOnly });
+        expect(result.ok, JSON.stringify(delta)).toBe(false);
+        expect(result.storedNdjson).toBe('');
+      }
+    }
+    for (const envelope of [{ key: marker }, { at: AT }, { source: { sha: SHA } }]) {
+      expect(v2.check({ ...row, ...envelope })).not.toEqual([]);
+    }
+  });
+
+  it('keeps the safe summary and publication times on the stripped wire alongside legacy records', async () => {
+    for (const phase of ['preparing', 'running', 'checking']) {
+      const event = { ...row, data: { ...data, activity: { ...activity, phase } } };
+      const stored = await v2.prepareForStorage(canonicalNdjsonBytes([event]), { stripDevOnly: true });
+      expect(stored.ok).toBe(true);
+      expect(parseNdjson(stored.storedNdjson)).toEqual([event]);
+    }
+    const publication = { v: 1, occurredAt: asOf, publishedAt: AT, gitAvailable: false };
+    for (const record of buildSharedInteropRecords().filter(r => ['issue', 'change', 'case'].includes(r.type))) {
+      const legacy = { ...row, ...record, at: AT, source: { sha: SHA } };
+      expect(v2.check(legacy)).toEqual([]);
+      const enriched = { ...legacy, data: { ...record.data, publication } };
+      const stored = await v2.prepareForStorage(canonicalNdjsonBytes([enriched]), { stripDevOnly: true });
+      expect(stored.ok).toBe(true);
+      expect(parseNdjson(stored.storedNdjson)[0]).toMatchObject({ data: { publication } });
+      for (const extra of [{ decision: 'private' }, { occurredAt: '2026-12-10T00:00:00Z' }]) {
+        expect(v2.check({ ...legacy, data: { ...record.data, publication: { ...publication, ...extra } } })).not.toEqual([]);
+      }
+    }
+  });
+});

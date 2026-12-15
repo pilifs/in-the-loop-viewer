@@ -576,6 +576,33 @@
         "expected",
         "polarity"
       ]
+    },
+    "publication": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "type": "integer",
+          "const": 1
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "gitAvailable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "v",
+        "occurredAt",
+        "publishedAt",
+        "gitAvailable"
+      ]
     }
   },
   "required": [

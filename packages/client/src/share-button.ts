@@ -2,7 +2,7 @@
  * <share-button><button>Share</button></share-button>
  *
  * On touch devices, the system share sheet (navigator.share) with the page title and URL, filters
- * included. Elsewhere, copy the link and show a 3 s role=status toast.
+ * included. Elsewhere, copy the link and say so in a toast.
  */
 import { toast } from './toast.ts';
 

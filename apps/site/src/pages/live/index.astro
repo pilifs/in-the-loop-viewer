@@ -66,9 +66,9 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
         </section>
       )}
       <section class="sec" data-recent-streams>
-        <div class="sec-h"><h2>Most recent logs</h2></div>
+        <div class="sec-h"><h2>Most recent logs</h2><a href="/live?tab=family">Family view</a></div>
         {d.logs.length === 0 ? <p class="note">No logs are published yet.</p> : d.logs.map((l) => (
-          <a class="link-row" href={href('/live', {}, { agent: l.key })}>
+          <a class="link-row" href={href('/live', {}, { agent: l.key })} data-row={l.streamId}>
             <span>
               <b class="mono">{l.key.slice(0, 8)}</b>
               <span class="label block">
@@ -87,7 +87,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
         <div class="hd"><h1 class="lv">Live</h1><span class="small" data-live-status>{idle ? 'Viewing recorded stream' : 'What the factory is working on now'}</span></div>
         <section class="case" data-live-case>
           <span class="label">{caseDoc?.workflow ?? (idle ? 'Recorded stream' : 'Active run')}{member && parent ? ` · case ${member.slot} of ${parent.members.length}` : ''}</span>
-          <span class="case-t" data-case-title>{now.run?.label ?? caseDoc?.title ?? displayRun ?? 'Between briefs'}</span>
+          <span class="case-t" data-case-title data-run={now.run?.id ?? ''}>{now.run?.label ?? caseDoc?.title ?? displayRun ?? 'Between briefs'}</span>
           {caseDoc?.briefPending && <span class="small">{PENDING_BRIEF}</span>}
           {parent && health.current && <span class="small" data-queue-until={health.until}>In the family {`briefs/${parent.run}` in c.snap.documents ? <a href={`/briefs/${parent.run}`}>{parent.title}</a> : parent.title}</span>}
         </section>
@@ -102,7 +102,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
           <div class="row"><span class="label">Agents</span></div>
           <nav class="agents" aria-label="Agents" data-agents-nav>
             {d.agents.map((a) => (
-              <a href={href('/live', params, { agent: a.key, tab: null })} aria-current={selected?.key === a.key ? 'true' : undefined} data-stream-id={a.streamId ?? undefined}>
+              <a href={href('/live', params, { agent: a.key, tab: null })} aria-current={selected?.key === a.key ? 'true' : undefined} data-stream-id={a.streamId ?? undefined} data-row={a.streamId ?? undefined}>
                 <span class="an">{a.name}<span class="st"><span class:list={['dot', { on: a.running }]}></span>{a.running ? 'running' : 'done'}</span></span>
                 <span class="am">{a.meta}</span>
               </a>
@@ -131,7 +131,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
             <div class="row"><span class="label">Recent logs</span></div>
             <nav class="agents" aria-label="Recent logs" data-recent-logs-nav>
               {d.logs.map((l) => (
-                <a href={href('/live', {}, { agent: l.key })} aria-current={activeStream === l.streamId && (!selected || !selected.running) ? 'true' : undefined} data-stream-id={l.streamId}>
+                <a href={href('/live', {}, { agent: l.key })} aria-current={activeStream === l.streamId && (!selected || !selected.running) ? 'true' : undefined} data-stream-id={l.streamId} data-row={l.streamId}>
                   <span class="an mono">{l.key.slice(0, 8)}<span class="st"><span class:list={['dot', { on: l.running }]}></span>{l.running ? 'live' : 'ended'}</span></span>
                   <span class="am">{l.step ? `${l.step} · ` : ''}{l.session ? `sess ${l.session.slice(0, 8)} · ` : ''}{dayTime(l.lastAt)} · {int(l.events)} events</span>
                 </a>
@@ -142,15 +142,16 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
       </aside>
 
       <section class="main">
-        <nav class="vtabs" aria-label="Case views">
-          {(['log', 'family', 'settings'] as const).map((t) => (
-            <a href={href('/live', params, { tab: t })} aria-current={tab === t ? 'page' : undefined}>{t === 'log' ? 'Log' : t === 'family' ? 'Family' : 'Settings'}</a>
+        <nav class="vtabs" data-marker aria-label="Case views">
+          {(['Log', 'Family', 'Settings'] as const).map((t) => (
+            <a href={href('/live', params, { tab: t.toLowerCase() })} data-t={t} aria-current={tab === t.toLowerCase() ? 'page' : undefined}>{t}</a>
           ))}
         </nav>
 
         {tab === 'log' && (
           <agent-log
             class="log"
+            data-part={`log ${activeStream}`}
             stream={activeStream}
             session={session ?? ''}
             last="0"

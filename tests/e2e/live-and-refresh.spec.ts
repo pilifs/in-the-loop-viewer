@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { settled } from './settled.ts';
 
 const STREAM_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const STREAM_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -192,6 +193,7 @@ test('idle -> first run (without case doc), simultaneous same-phase agents, sess
   await expect(page.locator('agent-log .lg-msg').first()).toContainText('Ended stream preserved line 1', { timeout: 8000 });
 
   // Accessibility check on the active live workspace
+  await settled(page);
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 });

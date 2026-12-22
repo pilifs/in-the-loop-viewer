@@ -11,12 +11,18 @@ import { href } from '@loop/contract/canonical';
 import { dayTime, escHtml, hhmm, int } from '@loop/contract/format';
 import type { LiveStateDoc, LiveStreamSummary } from '@loop/contract/live';
 import { getViewerIndex } from './browse-store.ts';
+import { fadeIn } from './motion.ts';
+import { runTitle } from './screens/coverage.ts';
 import { activityHeader, activityPanel } from './screens/publication.ts';
 import { store } from './store.ts';
+import { updateInPlace } from './update-in-place.ts';
 
 function cap(s: string): string {
   return s ? s[0]!.toUpperCase() + s.slice(1) : s;
 }
+
+/** These lists refresh every few seconds: rows keep their focus, and only new ones draw the eye. */
+const LIVE = { news: true, quiet: true };
 
 class LiveWorkspace extends HTMLElement {
   private off: (() => void) | null = null;
@@ -59,14 +65,15 @@ class LiveWorkspace extends HTMLElement {
       if (mode === 'activity' && selected && !current) {
         const header = this.querySelector<HTMLElement>('[data-activity-header]');
         if (header) {
-          const html = activityHeader(s.activity);
-          if (header.innerHTML !== html) header.innerHTML = html;
+          updateInPlace(header, activityHeader(s.activity));
           return;
         }
       }
       const key = JSON.stringify([s.activity, publications]);
       if (key !== this.panelKey || mode !== 'activity') {
-        this.innerHTML = activityPanel(s.activity, publications);
+        const html = activityPanel(s.activity, publications);
+        if (mode === 'activity') updateInPlace(this, html, { news: true });
+        else this.mount(html);
         this.dataset.mode = 'activity';
         this.dataset.selected = '';
         this.dataset.explicit = '0';
@@ -121,11 +128,13 @@ class LiveWorkspace extends HTMLElement {
       }
     }
 
+    // The live label and the snapshot's title word the same run differently, so only a new run changes it.
     const caseTitleEl = this.querySelector<HTMLElement>('[data-case-title]');
-    if (caseTitleEl && s.now.label) {
-      caseTitleEl.textContent = s.now.label;
-    } else if (caseTitleEl && s.now.run) {
-      caseTitleEl.textContent = s.now.run;
+    const run = s.now.run ?? '';
+    if (caseTitleEl && run && caseTitleEl.dataset.run !== run) {
+      caseTitleEl.dataset.run = run;
+      caseTitleEl.textContent = runTitle(s.now, getViewerIndex()?.doc.queue.active);
+      fadeIn(caseTitleEl);
     }
 
     this.updateRoster(s, running, ended, selectedStream);
@@ -169,7 +178,7 @@ class LiveWorkspace extends HTMLElement {
         .slice(0, 8)
         .map((l) => {
           const ev = l.lastSeq >= l.firstSeq && l.firstSeq > 0 ? l.lastSeq - l.firstSeq + 1 : 0;
-          return `<a class="link-row" href="${escHtml(href('/live', {}, { agent: l.streamId.slice(0, 12) }))}">
+          return `<a class="link-row" href="${escHtml(href('/live', {}, { agent: l.streamId.slice(0, 12) }))}" data-row="${escHtml(l.streamId)}">
             <span>
               <b class="mono">${escHtml(l.streamId.slice(0, 8))}</b>
               <span class="label block">${l.phase ? `${escHtml(l.phase)} step · ` : ''}${l.entry ? `${escHtml(l.entry)} · ` : ''}${l.lastAt ? `last event ${escHtml(dayTime(l.lastAt))} UTC · ` : ''}${int(ev)} events${l.dropped > 0 ? ` · ${int(l.dropped)} dropped` : ''}</span>
@@ -178,11 +187,12 @@ class LiveWorkspace extends HTMLElement {
           </a>`;
         })
         .join('');
-      recentHost.innerHTML = `<div class="sec-h"><h2>Most recent logs</h2></div>${listHtml}<p class="note">Logs stay readable after a session ends while retained.</p>`;
+      updateInPlace(recentHost, `<div class="sec-h"><h2>Most recent logs</h2><a href="/live?tab=family">Family view</a></div>${listHtml}<p class="note">Logs stay readable after a session ends while retained.</p>`, LIVE);
     }
   }
 
   private renderAgentLinks(
+    run: string | null,
     running: LiveStreamSummary[],
     ended: LiveStreamSummary[],
     selectedStream: string,
@@ -208,7 +218,7 @@ class LiveWorkspace extends HTMLElement {
       const dup = (stepCounts.get(b) ?? 0) > 1;
       const base = r.headless ? `${cap(step)} (headless)` : cap(step);
       const label = dup ? `${base} #${ord}` : base;
-      const meta = [r.entry, r.client, r.model?.replace(/^claude-/, ''), r.effort, dup ? r.streamId.slice(0, 8) : null]
+      const meta = [r.entry !== run && r.entry, r.client, r.model?.replace(/^claude-/, ''), r.effort, dup ? r.streamId.slice(0, 8) : null]
         .filter(Boolean)
         .join(' · ');
       return { stream: r, label, meta };
@@ -230,7 +240,7 @@ class LiveWorkspace extends HTMLElement {
       .map(({ stream, label, meta }) => {
         const key = stream.streamId.slice(0, 12);
         const cur = selectedStream === stream.streamId || selectedStream === key;
-        return `<a href="${escHtml(href('/live', baseParams, { agent: key }))}"${cur ? ' aria-current="true"' : ''} data-stream-id="${escHtml(stream.streamId)}">
+        return `<a href="${escHtml(href('/live', baseParams, { agent: key }))}"${cur ? ' aria-current="true"' : ''} data-stream-id="${escHtml(stream.streamId)}" data-row="${escHtml(stream.streamId)}">
           <span class="an">${escHtml(label)}<span class="st"><span class="dot${stream.running ? ' on' : ''}"></span>${stream.running ? 'running' : 'done'}</span></span>
           <span class="am">${escHtml(meta)}</span>
         </a>`;
@@ -243,7 +253,7 @@ class LiveWorkspace extends HTMLElement {
         const key = l.streamId.slice(0, 12);
         const cur = selectedStream === l.streamId || selectedStream === key;
         const ev = l.lastSeq >= l.firstSeq && l.firstSeq > 0 ? l.lastSeq - l.firstSeq + 1 : 0;
-        return `<a href="${escHtml(href('/live', {}, { agent: key }))}"${cur ? ' aria-current="true"' : ''} data-stream-id="${escHtml(l.streamId)}">
+        return `<a href="${escHtml(href('/live', {}, { agent: key }))}"${cur ? ' aria-current="true"' : ''} data-stream-id="${escHtml(l.streamId)}" data-row="${escHtml(l.streamId)}">
           <span class="an mono">${escHtml(key.slice(0, 8))}<span class="st"><span class="dot${l.running ? ' on' : ''}"></span>${l.running ? 'live' : 'ended'}</span></span>
           <span class="am">${l.phase ? `${escHtml(l.phase)} · ` : ''}${l.session ? `sess ${escHtml(l.session.slice(0, 8))} · ` : ''}${l.lastAt ? `${escHtml(dayTime(l.lastAt))} · ` : ''}${int(ev)} events${l.dropped > 0 ? ` · ${int(l.dropped)} dropped` : ''}</span>
         </a>`;
@@ -254,20 +264,26 @@ class LiveWorkspace extends HTMLElement {
   }
 
   private updateRoster(
-    _s: LiveStateDoc,
+    s: LiveStateDoc,
     running: LiveStreamSummary[],
     ended: LiveStreamSummary[],
     selectedStream: string,
   ) {
     const tab = this.dataset.tab || 'log';
     const ioOnly = this.dataset.show === 'io';
-    const { agentsHtml, recentHtml } = this.renderAgentLinks(running, ended, selectedStream, tab, ioOnly);
+    const { agentsHtml, recentHtml } = this.renderAgentLinks(s.now.run, running, ended, selectedStream, tab, ioOnly);
 
     const agentsNav = this.querySelector<HTMLElement>('[data-agents-nav]');
-    if (agentsNav && agentsHtml) agentsNav.innerHTML = agentsHtml;
+    if (agentsNav && agentsHtml) updateInPlace(agentsNav, agentsHtml, LIVE);
 
     const recentNav = this.querySelector<HTMLElement>('[data-recent-logs-nav]');
-    if (recentNav && recentHtml) recentNav.innerHTML = recentHtml;
+    if (recentNav && recentHtml) updateInPlace(recentNav, recentHtml, LIVE);
+  }
+
+  /** Another kind of view altogether. */
+  private mount(html: string) {
+    this.innerHTML = html;
+    for (const el of this.children) fadeIn(el);
   }
 
   private mountIdleView(s: LiveStateDoc) {
@@ -276,14 +292,14 @@ class LiveWorkspace extends HTMLElement {
     const statusText = s.asOf
       ? `Nothing running · last activity <span data-asof-hhmm>${hhmm(s.asOf)}</span> UTC`
       : 'Live status unavailable';
-    this.innerHTML = `<div class="idle">
+    this.mount(`<div class="idle">
       <span class="label" data-live-status>${statusText}</span>
       <h1 class="title big">${s.asOf ? 'The factory is between briefs' : 'Live status unavailable'}</h1>
       <section class="sec" data-recent-streams>
-        <div class="sec-h"><h2>Most recent logs</h2></div>
+        <div class="sec-h"><h2>Most recent logs</h2><a href="/live?tab=family">Family view</a></div>
         <p class="note">No logs are published yet.</p>
       </section>
-    </div>`;
+    </div>`);
   }
 
   private mountActiveWorkspace(
@@ -297,15 +313,15 @@ class LiveWorkspace extends HTMLElement {
     this.dataset.mode = 'workspace';
     this.dataset.selected = primary.streamId;
 
-    const { agentsHtml, recentHtml } = this.renderAgentLinks(running, ended, primary.streamId, tab, ioOnly);
+    const { agentsHtml, recentHtml } = this.renderAgentLinks(s.now.run, running, ended, primary.streamId, tab, ioOnly);
     const title = primary.phase ? `${cap(primary.phase)} agent` : `Stream ${primary.streamId.slice(0, 8)}`;
 
-    this.innerHTML = `<div class="live-grid live-part">
+    this.mount(`<div class="live-grid live-part">
       <aside class="side">
         <div class="hd"><h1 class="lv">Live</h1><span class="small" data-live-status>${s.asOf ? `Live · as of <span data-asof-hhmm>${hhmm(s.asOf)}</span> UTC` : 'Live · running'}</span></div>
         <section class="case" data-live-case>
           <span class="label">Active run</span>
-          <span class="case-t" data-case-title>${escHtml(s.now.label ?? primary.entry ?? 'Active run')}</span>
+          <span class="case-t" data-case-title data-run="${escHtml(s.now.run ?? '')}">${escHtml(runTitle(s.now, getViewerIndex()?.doc.queue.active) ?? primary.entry ?? 'Active run')}</span>
         </section>
         <section data-agents-section>
           <div class="row"><span class="label">Agents</span></div>
@@ -325,13 +341,14 @@ class LiveWorkspace extends HTMLElement {
         </section>
       </aside>
       <section class="main">
-        <nav class="vtabs" aria-label="Case views">
-          <a href="/live" aria-current="page">Log</a>
-          <a href="/live?tab=family">Family</a>
-          <a href="/live?tab=settings">Settings</a>
+        <nav class="vtabs" data-marker aria-label="Case views">
+          <a href="/live" data-t="Log" aria-current="page">Log</a>
+          <a href="/live?tab=family" data-t="Family">Family</a>
+          <a href="/live?tab=settings" data-t="Settings">Settings</a>
         </nav>
         <agent-log
           class="log"
+          data-part="log ${escHtml(primary.streamId)}"
           stream="${escHtml(primary.streamId)}"
           session="${escHtml(primary.session ?? '')}"
           last="0"
@@ -368,7 +385,7 @@ class LiveWorkspace extends HTMLElement {
           </footer>
         </agent-log>
       </section>
-    </div>`;
+    </div>`);
   }
 }
 

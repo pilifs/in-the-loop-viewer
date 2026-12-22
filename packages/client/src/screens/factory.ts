@@ -149,9 +149,9 @@ export function renderFactoryScreen(
           <thead class="sr-only"><tr><th>Model</th><th>Share of tokens in</th><th>Tokens in</th><th>Tokens out</th></tr></thead>
           <tbody>${sum.byModel
             .map(
-              (m) => `<tr>
+              (m) => `<tr data-row="${escHtml(m.model)}">
                 <th scope="row" class="n">${escHtml(model(m.model))}</th>
-                <td class="bar"><span class="meter"><span style="width:${((m.tokensIn / maxIn) * 100).toFixed(1)}%"></span></span></td>
+                <td class="bar"><span class="meter"><span style="transform:scaleX(${(m.tokensIn / maxIn).toFixed(3)})"></span></span></td>
                 <td class="num">${escHtml(compact(m.tokensIn))}</td>
                 <td class="num muted">${escHtml(tokens(m.tokensOut))}</td>
               </tr>`,

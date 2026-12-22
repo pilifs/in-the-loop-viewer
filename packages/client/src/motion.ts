@@ -77,12 +77,31 @@ export function arrive(el: Element, direction: Direction): void {
   el.animate([{ opacity: 0, transform: `translateX(${direction * 16}px)` }, { opacity: 1, transform: 'none' }], { duration: MOTION.enter, easing: EASE });
 }
 
-/** An element that changed place moves there from where it was. */
-export function slideFrom(el: Element, by: number): void {
-  if (!reducedMotion()) el.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: MOTION.enter, easing: EASE });
+/** An element that changed place moves there from where it was, or stops short at `to` when the rest is off screen. */
+export function slideFrom(el: Element, by: number, to = 0): void {
+  if (reducedMotion()) return;
+  el.animate([{ transform: `translateY(${by}px)` }, { transform: to ? `translateY(${to}px)` : 'none' }], { id: 'slide', duration: MOTION.enter, easing: EASE });
 }
 
-/** Point out the row a reader came back to. */
+/** Where elements are on screen now, mid-slide or not. After a change, call the result to learn how far back each one was. */
+export function track(els: Iterable<Element>): () => Array<{ el: Element; by: number }> {
+  const before = [...els].map((el) => ({ el, top: el.getBoundingClientRect().top }));
+  return () => {
+    const here = before.filter(({ el }) => el.isConnected);
+    for (const { el } of here) for (const a of el.getAnimations()) if (a.id === 'slide') a.cancel();
+    return here.map(({ el, top }) => ({ el, by: top - el.getBoundingClientRect().top }));
+  };
+}
+
+/** Fade an element out, then remove it. It stops responding at once. */
+export function leave(el: HTMLElement): void {
+  el.inert = true;
+  const out = reducedMotion() ? null : el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(8px)' }], { duration: MOTION.exit, easing: EASE, fill: 'forwards' });
+  if (out) out.onfinish = () => el.remove();
+  else el.remove();
+}
+
+/** Point out a row: the one a reader came back to, or one that has just arrived. */
 export function markReturn(el: Element): void {
   if (!reducedMotion()) el.animate([{ backgroundColor: 'var(--hover)' }, { backgroundColor: 'transparent' }], { duration: 900, easing: 'ease-in' });
 }

@@ -233,7 +233,7 @@ export function renderJobsList(
   return `${header}<ul class="rows jobs">${jobs
     .map(
       (j) =>
-        `<li><span class="what"><span class="k">${escHtml(j.kind)}</span> · ${escHtml(j.subject)}</span><span class="t">${escHtml(j.status)} · <time datetime="${escHtml(j.at ?? '')}">${hhmm(j.at)}</time></span></li>`,
+        `<li data-row="${escHtml(j.id)}"><span class="what"><span class="k">${escHtml(j.kind)}</span> · ${escHtml(j.subject)}</span><span class="t">${escHtml(j.status)} · <time datetime="${escHtml(j.at ?? '')}">${hhmm(j.at)}</time></span></li>`,
     )
     .join('')}</ul>`;
 }
@@ -269,7 +269,7 @@ export function renderQueueHead(active: QueueDoc['active'], running: Record<stri
       <tbody>${active.members
         .map(
           (m) =>
-            `<tr><td class="slot">${escHtml(m.slot)}</td><th scope="row" class="mname">${m.url ? `<a href="${escHtml(m.url)}">${escHtml(m.label)}</a>` : escHtml(m.label)}${m.briefPending ? `<span class="small block">${PENDING_BRIEF}</span>` : ''}</th>${names
+            `<tr data-row="${escHtml(m.run ?? m.slot)}"><td class="slot">${escHtml(m.slot)}</td><th scope="row" class="mname">${m.url ? `<a href="${escHtml(m.url)}">${escHtml(m.label)}</a>` : escHtml(m.label)}${m.briefPending ? `<span class="small block">${PENDING_BRIEF}</span>` : ''}</th>${names
               .map((n) => {
                 const s = stateOf(m, n);
                 const wText = s === 'aside' ? 'set aside' : (word[s] ?? s);

@@ -1,5 +1,6 @@
 import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { settled } from './settled.ts';
 
 const PAGES = ['/', '/live', '/proofs', '/proofs?source=open-source&outcome=refuted', '/proofs/projects', '/issues', '/issues/RC-06f827b619', '/factory', '/trends', '/queue', '/briefs', '/throughput', '/about'];
 
@@ -13,6 +14,7 @@ for (const path of PAGES) {
       await page.waitForFunction(() => performance.getEntriesByName('viewer:ready').length > 0);
     }
     // label-content-name-mismatch (WCAG 2.5.3, Label in Name) is experimental in axe, so name it.
+    await settled(page);
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'experimental']).analyze();
     expect(results.violations.map((v) => `${v.id}: ${v.nodes.length} × ${v.help}`)).toEqual([]);
   });
@@ -81,6 +83,7 @@ test('brief search, filters and completed history work across direct and warm na
   await page.locator('.pf-title a').first().click();
   await expect(page.getByRole('heading', { name: 'Execution history' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Outcome and limits' })).toBeVisible();
+  await settled(page);
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']).analyze();
   expect(axe.violations.map((v) => v.id)).toEqual([]);
   // Request the direct entry independently of the warm tab and its Navigation API.

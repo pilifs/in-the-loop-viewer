@@ -5,8 +5,10 @@
  * Press feedback starts first, so controls respond before anything else is ready.
  */
 import './proof-explorer.ts';
+import { initDisclosure } from './disclosure.ts';
 import { initPress } from './press.ts';
 import { viewerNav } from './viewer-nav.ts';
 
 initPress();
+initDisclosure();
 viewerNav.init();

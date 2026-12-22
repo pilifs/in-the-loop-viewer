@@ -4,7 +4,7 @@
  * survive, and figures, squares, rows and markers can move from where they are.
  */
 import { BOARD_ORDER } from './claim-grid.ts';
-import { arrive, countTo, fadeIn, lightTo, MOTION, riseIn, slideFrom, slideMarkers } from './motion.ts';
+import { arrive, countTo, fadeIn, lightTo, markReturn, MOTION, riseIn, slideFrom, slideMarkers, track } from './motion.ts';
 import type { Direction } from './travel.ts';
 
 interface Changes {
@@ -14,18 +14,28 @@ interface Changes {
   added: Set<Element>;
 }
 
-/** `settle` puts the scroll position right once the new content is in, before anything moves. */
-export function updateInPlace(main: HTMLElement, html: string, direction: Direction = 0, settle: () => void = () => {}): void {
+interface Options {
+  direction?: Direction;
+  /** Puts the scroll position right once the new content is in, before anything moves. */
+  settle?: () => void;
+  /** The change is news rather than the reader's own choice, so new rows are pointed out. */
+  news?: boolean;
+  /** For figures that tick every few seconds: words change without a fade. */
+  quiet?: boolean;
+}
+
+/** `main` is whichever part of the page is changing: a whole screen, or one live list. */
+export function updateInPlace(main: HTMLElement, html: string, { direction = 0, settle, news, quiet }: Options = {}): void {
   const next = document.createElement('template');
   next.innerHTML = html;
   const figures = new Map([...main.querySelectorAll<HTMLElement>('[data-n]')].map((el) => [el, Number(el.dataset.n)]));
   const squares = new Map([...main.querySelectorAll<SVGElement>('[data-lit]')].map((el) => [el, Number(el.dataset.lit)]));
-  const rows = new Map([...main.querySelectorAll('[data-row]')].map((el) => [el, el.getBoundingClientRect().top]));
+  const rows = track(main.querySelectorAll('[data-row]'));
   const changes: Changes = { text: new Set(), added: new Set() };
 
   slideMarkers(main, () => {
     patchChildren(main, next.content, changes);
-    settle();
+    settle?.();
   });
 
   // Outcomes ripple across the board in order; each figure counts in step with its squares.
@@ -34,22 +44,22 @@ export function updateInPlace(main: HTMLElement, html: string, direction: Direct
   for (const [el, from] of figures) {
     if (el.isConnected) countTo(el, from, delay(el.closest<HTMLElement>('[data-outcome-key]')?.dataset.outcomeKey));
   }
-  for (const el of changes.text) if (el.isConnected && !figures.has(el as HTMLElement)) fadeIn(el);
+  if (!quiet) for (const el of changes.text) if (el.isConnected && !figures.has(el as HTMLElement)) fadeIn(el);
   for (const el of changes.added) if (!el.hasAttribute('data-row')) arrive(el, direction);
-  moveRows(rows, [...changes.added].filter((el) => el.hasAttribute('data-row')));
+  const added = [...changes.added].filter((el) => el.hasAttribute('data-row'));
+  moveRows(rows(), added);
+  if (news) added.forEach(markReturn);
 }
 
 /** Rows that stay close up the gaps, and new ones ease in. A new order fades in as a whole, since crossing rows can't be read. */
-function moveRows(before: Map<Element, number>, added: Element[]): void {
+function moveRows(kept: ReturnType<ReturnType<typeof track>>, added: Element[]): void {
   const inView = (el: Element) => {
     const box = el.getBoundingClientRect();
     return box.bottom > 0 && box.top < innerHeight;
   };
-  const kept = [...before.keys()].filter((el) => el.isConnected);
-  const sameOrder = kept.every((el, i) => !i || kept[i - 1]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-  if (!sameOrder) return new Set(kept.map((el) => el.parentElement!)).forEach(fadeIn);
-  const visible = kept.filter(inView).map((el) => ({ el, by: before.get(el)! - el.getBoundingClientRect().top }));
-  for (const { el, by } of visible) if (Math.abs(by) > 0.5) slideFrom(el, by);
+  const sameOrder = kept.every(({ el }, i) => !i || kept[i - 1]!.el.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+  if (!sameOrder) return new Set(kept.map(({ el }) => el.parentElement!)).forEach(fadeIn);
+  for (const { el, by } of kept.filter(({ el, by }) => Math.abs(by) > 0.5 && inView(el))) slideFrom(el, by);
   riseIn(added.filter(inView));
 }
 
@@ -65,6 +75,9 @@ function kind(n: Node): string {
   const name = el.getAttribute('data-row') ?? el.getAttribute('data-part') ?? el.classList[0] ?? '';
   return `${el.nodeName} ${name.startsWith('pg-') ? 'page' : name}`;
 }
+
+/** Parts that already follow the live state, and would only fall back to the older snapshot. */
+const SELF_KEEPING = 'agent-log, live-fragment:not([hash=""])';
 
 function patchChildren(from: ParentNode & Node, to: ParentNode, changes: Changes): void {
   const old = new Map<string, ChildNode[]>();
@@ -94,6 +107,7 @@ function patchNode(mine: ChildNode, node: ChildNode, changes: Changes): void {
   }
   const from = mine as Element;
   const to = node as Element;
+  if (from.matches(SELF_KEEPING)) return;
   patchAttributes(from, to);
   if (words(from) !== words(to) && (isProse(from) || isProse(to))) {
     from.replaceChildren(...[...to.childNodes].map((n) => document.importNode(n, true)));

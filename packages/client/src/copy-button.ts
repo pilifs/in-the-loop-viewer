@@ -1,8 +1,13 @@
 /**
  * <copy-button><button data-copy-from="id">Copy prompt</button></copy-button>
  * Copies the text of the element named by data-copy-from (or data-copy-text), confirms in the button
- * for 2 s, and announces it once in the page's polite status region.
+ * for 2 s, and announces it once in the page's polite status region. The button keeps its width.
  */
+import { fadeIn } from './motion.ts';
+import { announce } from './toast.ts';
+
+const waiting = new WeakMap<Element, { words: string; timer: number }>();
+
 class CopyButton extends HTMLElement {
   connectedCallback() {
     this.addEventListener('click', this.onClick);
@@ -16,16 +21,28 @@ class CopyButton extends HTMLElement {
     const from = b.dataset.copyFrom ? document.getElementById(b.dataset.copyFrom) : null;
     const text = b.dataset.copyText ?? from?.textContent?.trim() ?? '';
     const label = b.querySelector('[data-label]') ?? b;
-    const before = label.textContent;
+    // A second press while it says "Copied" must not take that for the button's own label.
+    const words = waiting.get(b)?.words ?? label.textContent!;
+    clearTimeout(waiting.get(b)?.timer);
+    b.style.minWidth = `${b.getBoundingClientRect().width}px`;
+    const say = (s: string) => {
+      label.textContent = s;
+      fadeIn(label);
+    };
+    let copied = true;
     try {
       await navigator.clipboard.writeText(text);
-      label.textContent = 'Copied';
-      const status = document.getElementById('live-status');
-      if (status) status.textContent = 'Copied to the clipboard.';
     } catch {
-      label.textContent = 'Select and copy';
+      copied = false;
+      if (from) getSelection()?.selectAllChildren(from);
     }
-    setTimeout(() => (label.textContent = before), 2000);
+    say(copied ? 'Copied' : "Can't copy");
+    announce(copied ? 'Copied to the clipboard.' : from ? "This browser won't copy for you. The text is selected, so you can copy it yourself." : "This browser won't copy for you.");
+    const timer = window.setTimeout(() => {
+      waiting.delete(b);
+      say(words);
+    }, 2000);
+    waiting.set(b, { words, timer });
   };
 }
 

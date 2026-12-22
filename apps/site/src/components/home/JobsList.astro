@@ -17,7 +17,7 @@ const { jobs, source, asOf } = Astro.props;
 ) : (
   <ul class="rows jobs">
     {jobs.map((j) => (
-      <li>
+      <li data-row={j.id}>
         <span class="what"><span class="k">{j.kind}</span> · {j.subject}</span>
         <span class="t">{j.status} · <time datetime={j.at ?? ''}>{hhmm(j.at)}</time></span>
       </li>

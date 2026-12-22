@@ -19,7 +19,7 @@ import {
 import { arrive, slideMarkers } from './motion.ts';
 import { setLivePollingMode, store, type SnapshotVersion } from './store.ts';
 import { toast } from './toast.ts';
-import { direction, isList, sharesFrame, type Direction } from './travel.ts';
+import { direction, isList, isPortfolio, sharesFrame } from './travel.ts';
 import { updateInPlace } from './update-in-place.ts';
 import { GIVE_UP_MS, nextStep, PageWaiting } from './waiting.ts';
 import type { DrawerController, PeekPayload, ScreenRenderContext, ScreenRegistry, ViewerEntryState } from './screens/types.ts';
@@ -185,6 +185,7 @@ class ViewerNavigationController {
       }
       this.nav.addEventListener('navigate', this.onNavigate);
       window.addEventListener('scroll', this.onWindowScroll, { passive: true });
+      document.addEventListener('submit', this.onSubmit);
     }
 
     // Schedule parallel warmup after first paint (never blocking initial render).
@@ -286,6 +287,9 @@ class ViewerNavigationController {
     this.ready = Boolean(this.screens);
     this.updateFooterProvenance(nextIndex);
 
+    // News changes the page where it stands. A withdrawal replaces it outright, so nothing withdrawn can linger.
+    const quietly = guarded ? undefined : { news: true, settle: this.holdPlace() };
+
     // Re-render current screen in place (preserving period, filters, scroll, focus, and selected agent).
     // On /live, avoid tearing down an active <agent-log> scrollback; let live elements update reactively.
     if (curRoute && curRoute.kind !== 'live') {
@@ -315,7 +319,7 @@ class ViewerNavigationController {
           const wantBase = this.getCurrentState().baseUrl || this.mountedMainUrl || '/';
           const baseRoute = parseViewerRoute(wantBase, location.origin);
           if (baseRoute && routeExistsInIndex(baseRoute, nextIndex)) {
-            this.commitMainScreen(nextIndex, baseRoute, false);
+            this.commitMainScreen(nextIndex, baseRoute, false, quietly);
           } else if (guarded) {
             this.drawer.closeSilent();
             this.commitMainScreen(nextIndex, curRoute, true);
@@ -327,14 +331,25 @@ class ViewerNavigationController {
             this.drawer.closeSilent();
           }
         } else if (routeExistsInIndex(curRoute, nextIndex)) {
-          this.commitMainScreen(nextIndex, curRoute, true);
-          window.scrollTo(0, prevScroll);
-          if (prevFocus) this.restoreFocus(prevFocus);
+          this.commitMainScreen(nextIndex, curRoute, true, quietly);
+          if (guarded) window.scrollTo(0, prevScroll);
+          if (prevFocus && document.activeElement === document.body) this.restoreFocus(prevFocus);
         }
       }
     }
 
     return 'applied';
+  }
+
+  /** Whatever the reader is looking at stays put while the page above it grows or shrinks. */
+  private holdPlace(): () => void {
+    if (window.scrollY < 1) return () => {};
+    const y = (el: Element) => el.getBoundingClientRect().top;
+    const at = [...document.querySelectorAll('main :is([data-row], h2, h3, p)')].find((el) => y(el) >= 0);
+    const was = at ? y(at) : 0;
+    return () => {
+      if (at?.isConnected) window.scrollBy(0, y(at) - was);
+    };
   }
 
   /** Apply a deferred snapshot update (e.g., when the user clicks "Apply update" on a proof page). */
@@ -672,6 +687,16 @@ class ViewerNavigationController {
     });
   };
 
+  /** The Briefs filters are a plain form. Without its empty fields the address is one the app knows, so the list changes in place. */
+  private onSubmit = (e: SubmitEvent) => {
+    const form = e.target as HTMLFormElement;
+    if (e.defaultPrevented || !form.matches('.pf-filter')) return;
+    const url = new URL(form.action);
+    for (const [name, value] of new FormData(form)) if (typeof value === 'string' && value.trim()) url.searchParams.set(name, value.trim());
+    e.preventDefault();
+    this.nav!.navigate(canonicalPath(url));
+  };
+
   /** Navigation before the app is ready: previews work already, and everything else is held. */
   private beforeReady(e: NavigateEventLike, url: URL): void {
     const route = parseViewerRoute(url);
@@ -706,6 +731,7 @@ class ViewerNavigationController {
   /** Show where the reader is going now, and take them there when the data arrives. */
   private hold(next: HeldNavigation): void {
     this.waiting.cancel();
+    this.closeOverlays();
     this.held = next;
     if (next.state.presentation === 'drawer') this.drawer?.showWaiting(next.state, next.title);
     else {
@@ -749,7 +775,8 @@ class ViewerNavigationController {
 
   private showPageWaiting(route: ViewerRoute): void {
     const inPlace = sharesFrame(this.mountedRoute(), route);
-    this.waiting.start(!inPlace ? 'page' : isList(route) ? 'list' : 'dashboard', () => (inPlace ? this.markChoice(route.canonical) : this.markSection(route.section)));
+    const dashboard = route.kind === 'home' || route.kind === 'factory';
+    this.waiting.start(!inPlace ? 'page' : isList(route) ? 'list' : dashboard ? 'dashboard' : 'page', () => (inPlace ? this.markChoice(route.canonical) : this.markSection(route.section)));
   }
 
   /** Move the marker to a choice on this screen (a period, tab or sort), returning how to move it back. */
@@ -814,11 +841,14 @@ class ViewerNavigationController {
     const from = this.mountedRoute();
     const toward = direction(from, route);
     const main = document.getElementById('main')!;
-    const list = isList(route);
+    const list = isList(route) || isPortfolio(route);
     const inPlace = !mainAlreadyMounted && sharesFrame(from, route) && (list || !route.hash);
     const hadFocus = main.contains(document.activeElement);
 
-    if (inPlace) this.commitMainScreen(idx, route, true, { toward, settle: () => list && this.settleList(route, state, meta) });
+    if (inPlace) {
+      this.commitMainScreen(idx, route, true, { direction: toward, settle: () => list && this.settleList(route, state, meta) });
+      for (const form of main.querySelectorAll('form')) form.reset(); // back to the choices this address names
+    }
     else if (!mainAlreadyMounted) {
       this.commitMainScreen(idx, route, true);
       if (!meta.animated) for (const el of main.children) arrive(el, toward);
@@ -835,7 +865,7 @@ class ViewerNavigationController {
       // "Show more" links to the first new row. Otherwise focus stays put, unless its control has gone.
       const row = list && !meta.isTraverse && route.hash ? document.getElementById(route.hash.slice(1)) : null;
       row?.setAttribute('tabindex', '-1');
-      const lost = hadFocus && !main.contains(document.activeElement) ? main.querySelector<HTMLElement>('.filters-btn') : null;
+      const lost = hadFocus && !main.contains(document.activeElement) ? (main.querySelector<HTMLElement>('.filters-btn') ?? main) : null;
       (row ?? lost)?.focus({ preventScroll: true });
       return;
     }
@@ -885,7 +915,7 @@ class ViewerNavigationController {
   private settleList(route: ViewerRoute, state: ViewerEntryState, meta: { isTraverse: boolean; navId: number }): void {
     if (meta.isTraverse) return this.scrollBack(state.scrollMain ?? 0, route, meta.navId);
     const toolbar = document.querySelector('.ph-head .toolbar')?.getBoundingClientRect();
-    const inView = toolbar && toolbar.bottom > 64 && toolbar.top < innerHeight;
+    const inView = !toolbar || (toolbar.bottom > 64 && toolbar.top < innerHeight);
     if (!route.hash && !inView) window.scrollTo(0, 0);
   }
 
@@ -908,12 +938,12 @@ class ViewerNavigationController {
     return this.screens(route, idx, ctx);
   }
 
-  private commitMainScreen(idx: ViewerIndex, route: ViewerRoute, applyMeta: boolean, inPlace?: { toward: Direction; settle: () => void }) {
+  private commitMainScreen(idx: ViewerIndex, route: ViewerRoute, applyMeta: boolean, inPlace?: Parameters<typeof updateInPlace>[2]) {
     const res = this.renderScreenMeta(idx, route);
     if (!res) throw new Error(`No screen rendered for ${route.canonical}`);
     const main = document.getElementById('main');
     if (!main) throw new Error('Missing #main');
-    if (inPlace) updateInPlace(main, res.html, inPlace.toward, inPlace.settle);
+    if (inPlace) updateInPlace(main, res.html, inPlace);
     else main.innerHTML = res.html;
     this.mountedMainUrl = route.canonical;
     if (applyMeta) {

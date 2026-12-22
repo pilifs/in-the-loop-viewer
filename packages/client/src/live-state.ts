@@ -13,8 +13,10 @@
  */
 import { POLL_FAST_MS, POLL_SLOW_MS, freshness, type Freshness, type LiveStateDoc } from '@loop/contract/live';
 import { fetchViewerForVersion } from './browse-store.ts';
-import { sameSnapshotVersion, store, versionKey, type PendingSnapshotUpdate, type SnapshotVersion } from './store.ts';
+import { reducedMotion, sameSnapshotVersion, store, versionKey, type PendingSnapshotUpdate, type SnapshotVersion } from './store.ts';
+import { fadeIn, leave, MOTION, EASE } from './motion.ts';
 import { expireQueueClaims } from './screens/coverage.ts';
+import { announce } from './toast.ts';
 import { viewerNav } from './viewer-nav.ts';
 
 const MAX_BACKOFF = 120_000;
@@ -54,6 +56,9 @@ class LiveState extends HTMLElement {
   private offOffered: (() => void) | null = null;
   private offAdopted: (() => void) | null = null;
   private fast = false;
+  /** What the chip says, and which kind of status that is. */
+  private said = '';
+  private kind = '';
 
   connectedCallback() {
     this.asOf = this.getAttribute('asof') || null;
@@ -84,8 +89,7 @@ class LiveState extends HTMLElement {
       }
       this.removeUpdateBanner();
       this.tick();
-      const status = document.getElementById('live-status');
-      if (status) status.textContent = `Updated to snapshot ${v.snapshot.slice(0, 12)}.`;
+      announce(`Updated to snapshot ${v.snapshot.slice(0, 12)}.`);
     });
 
     document.addEventListener('visibilitychange', this.onVisibility);
@@ -266,35 +270,49 @@ class LiveState extends HTMLElement {
   }
 
   private removeUpdateBanner() {
-    document.querySelector('.snap-refresh')?.remove();
+    const bar = document.querySelector<HTMLElement>('.snap-refresh:not([inert])');
+    if (bar) leave(bar);
   }
 
   private renderUpdateBanner(update: PendingSnapshotUpdate) {
-    const status = document.getElementById('live-status');
-    if (status) status.textContent = 'An updated assessment is available for this proof.';
+    announce('An updated assessment is available for this proof.');
     this.removeUpdateBanner();
-    const bar = document.createElement('div');
-    bar.className = 'toast snap-refresh';
-    bar.setAttribute('role', 'status');
-    bar.innerHTML =
-      '<span>Updated assessment available</span> · <button type="button" data-apply-snapshot style="background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font-weight:600;min-height:44px;padding:0 6px">Apply update</button>';
-    bar.querySelector<HTMLButtonElement>('[data-apply-snapshot]')?.addEventListener('click', () => {
+    this.offer('Updated assessment available', '<button type="button" data-apply-snapshot>Apply update</button>', () => {
       if (store.pendingUpdate === update) viewerNav.applyPendingUpdate();
     });
-    document.body.appendChild(bar);
   }
 
   private renderReloadBanner() {
-    const status = document.getElementById('live-status');
-    if (status) status.textContent = 'A newer factory snapshot is available. Reload to view updated figures.';
     if (document.querySelector('.snap-refresh')) return;
+    announce('A newer factory snapshot is available. Reload to view updated figures.');
+    this.offer('Newer snapshot available', '<button type="button">Refresh</button>', (button) => {
+      button.textContent = 'Refreshing…';
+      location.reload();
+    });
+  }
+
+  /** A message with one button, which stays until it is used or no longer applies. */
+  private offer(text: string, button: string, choose: (button: HTMLButtonElement) => void) {
     const bar = document.createElement('div');
     bar.className = 'toast snap-refresh';
-    bar.setAttribute('role', 'status');
-    bar.innerHTML =
-      '<span>Newer snapshot available</span> · <button type="button" style="background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font-weight:600;min-height:44px;padding:0 6px">Refresh</button>';
-    bar.querySelector('button')?.addEventListener('click', () => location.reload());
-    document.body.appendChild(bar);
+    bar.innerHTML = `<span>${text}</span>${button}`;
+    const b = bar.querySelector('button')!;
+    b.addEventListener('click', () => choose(b));
+    document.body.append(bar);
+  }
+
+  /** Change the chip's words. A tick just changes them; a new kind of status moves the dot to its new place. */
+  private say(kind: string, html: string) {
+    const text = this.querySelector<HTMLElement>('[data-ago]');
+    if (!text || html === this.said) return;
+    const dot = kind !== this.kind && this.kind && !reducedMotion() ? this.querySelector('.dot') : null;
+    const from = dot?.getBoundingClientRect().left ?? 0;
+    text.innerHTML = this.said = html;
+    this.kind = kind;
+    if (!dot) return;
+    const by = from - dot.getBoundingClientRect().left;
+    if (by) dot.animate([{ transform: `translateX(${by}px)` }, { transform: 'none' }], { duration: MOTION.enter, easing: EASE });
+    fadeIn(text);
   }
 
   /** Update the chip text and freshness attribute; clearly distinguish snapshot time, live activity, and disconnection. */
@@ -308,30 +326,17 @@ class LiveState extends HTMLElement {
         ? freshness(this.asOf, Date.now())
         : 'unknown';
 
-    const text = this.querySelector<HTMLElement>('[data-ago]');
-    if (text) {
-      if (offline) {
-        const snapDt = this.snapAsOf ? shortDayTime(this.snapAsOf) : { day: '', time: '' };
-        text.innerHTML = `Offline${snapDt.day ? ` · Snapshot ${snapDt.day}` : ''}`;
-      } else if (this.failures > 0) {
-        text.textContent = 'Reconnecting…';
-      } else if (this.asOf) {
-        const age = Date.now() - Date.parse(this.asOf);
-        if (f === 'reconnecting') {
-          text.textContent = 'Reconnecting…';
-        } else if (f === 'live') {
-          text.textContent = `Live · ${rel(age)}`;
-        } else {
-          const dt = shortDayTime(this.asOf);
-          text.innerHTML = `Paused${dt.day ? ` · ${dt.day}<span class="wide">${dt.time}</span>` : ''}`;
-        }
-      } else if (this.snapAsOf) {
-        const dt = shortDayTime(this.snapAsOf);
-        text.innerHTML = `Snapshot${dt.day ? ` · ${dt.day}<span class="wide">${dt.time}</span>` : ''}`;
-      } else {
-        text.textContent = 'Status unavailable';
-      }
-    }
+    const dated = (word: string, iso: string | null) => {
+      const { day, time } = iso ? shortDayTime(iso) : { day: '', time: '' };
+      return `${word}${day ? ` · ${day}<span class="wide">${time}</span>` : ''}`;
+    };
+    if (offline) this.say('offline', dated('Offline', this.snapAsOf));
+    else if (f === 'reconnecting') this.say('reconnecting', 'Reconnecting…');
+    else if (this.asOf) {
+      if (f === 'live') this.say('live', `Live · ${rel(Date.now() - Date.parse(this.asOf))}`);
+      else this.say('paused', dated('Paused', this.asOf));
+    } else if (this.snapAsOf) this.say('snapshot', dated('Snapshot', this.snapAsOf));
+    else this.say('none', 'Status unavailable');
 
     if (this.asOf) {
       const t = new Date(this.asOf);
@@ -358,9 +363,8 @@ class LiveState extends HTMLElement {
       this.setAttribute('fresh', f);
       const chip = this.querySelector<HTMLElement>('.chip-live');
       if (chip) chip.dataset.fresh = f;
-      const status = document.getElementById('live-status');
-      if (status && prev !== 'unknown') {
-        status.textContent =
+      if (prev !== 'unknown') {
+        announce(
           offline
             ? 'Offline. Showing cached snapshot.'
             : f === 'reconnecting'
@@ -369,7 +373,8 @@ class LiveState extends HTMLElement {
                 ? 'Live activity paused.'
                 : f === 'live'
                   ? 'Live updates connected.'
-                  : '';
+                  : '',
+        );
       }
     }
   };

@@ -6,6 +6,7 @@ import { claimPath, PITCH } from '../src/claim-grid.ts';
 import { EASE, MOTION } from '../src/motion.ts';
 import { renderHomeScreen } from '../src/screens/home.ts';
 import { renderProofsAllScreen } from '../src/screens/proofs.ts';
+import { renderJobsList } from '../src/screens/shared.ts';
 import { direction, sharesFrame } from '../src/travel.ts';
 import { nextStep, waitingBody } from '../src/waiting.ts';
 
@@ -77,6 +78,15 @@ describe('motion', () => {
     expect(direction(at('/proofs?outcome=formal'), at('/proofs'))).toBe(0);
     expect(sharesFrame(at('/proofs'), at('/issues'))).toBe(true);
     expect(sharesFrame(at('/'), at('/factory'))).toBe(false);
+    expect(direction(at('/live'), at('/live?tab=settings'))).toBe(1);
+    expect(sharesFrame(at('/live'), at('/live?tab=family'))).toBe(true);
+    expect(sharesFrame(at('/briefs'), at('/throughput'))).toBe(true);
+  });
+
+  it('knows each live row again when news arrives', () => {
+    // Rows without a key would be rebuilt every few seconds, losing focus and drawing the eye for nothing.
+    const job = (id: string, status: string) => ({ id, kind: 'verify', subject: id, status, at });
+    expect(renderJobsList([job('a', 'running'), job('b', 'done')]).match(/data-row="[^"]+"/g)).toEqual(['data-row="a"', 'data-row="b"']);
   });
 
   it('uses one set of timings in styles and scripts', () => {

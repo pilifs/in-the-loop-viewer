@@ -1,6 +1,6 @@
 /** Projection rules shared by server entry, SPA navigation and in-place updates. */
 import { STALE_PAUSED_MS } from '@loop/contract/live';
-import type { MetaDoc } from '@loop/contract';
+import type { MetaDoc, QueueDoc } from '@loop/contract';
 
 export const PENDING_BRIEF = 'Brief pending publication';
 export const STALE_QUEUE = 'Queue update overdue';
@@ -29,6 +29,11 @@ export function expireQueueClaims(root: ParentNode, now = Date.now()): void {
     node.removeAttribute('data-hint-body');
     node.textContent = STALE_QUEUE;
   }
+}
+
+/** A run goes by its title in its family. The live label is in capitals and repeats the step, so it only stands in. */
+export function runTitle(now: { run: string | null; label: string | null }, active: QueueDoc['active'] | undefined): string | null {
+  return active?.members.find((m) => m.run && m.run === now.run)?.label ?? now.label ?? now.run;
 }
 
 export function usageCoverage(meta: Evidence) {

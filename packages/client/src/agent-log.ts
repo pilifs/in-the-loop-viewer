@@ -13,6 +13,7 @@
  */
 import { escHtml, hhmm, int } from '@loop/contract/format';
 import type { LiveStateDoc, LiveStreamSummary } from '@loop/contract/live';
+import { fadeIn, riseIn } from './motion.ts';
 import { store } from './store.ts';
 
 const MAX_RANGE = 250;
@@ -497,7 +498,10 @@ class AgentLog extends HTMLElement {
         }
 
         const prevScroll = this.scroller?.scrollTop ?? 0;
+        const fresh = [...parsed.fragment.children];
         rows.appendChild(parsed.fragment);
+        if (prevLast === 0) fadeIn(rows);
+        else if (this.follow) riseIn(fresh.slice(-8)); // what is in view at the end of the log
 
         if (this.num('first') === 0 || parsed.minSeq < this.num('first')) {
           this.setAttribute('first', String(parsed.minSeq));
@@ -543,10 +547,17 @@ class AgentLog extends HTMLElement {
     this.abort?.abort();
     const ac = new AbortController();
     this.abort = ac;
+    const label = button.textContent!;
     button.disabled = true;
+    button.textContent = 'Loading earlier events…';
     const res = await this.fetchRange(stream, from, to, ac.signal);
     button.disabled = false;
-    if (!res || gen !== this.fetchGen || ac.signal.aborted || !this.isConnected || this.streamKey !== stream) return;
+    button.textContent = label;
+    if (gen !== this.fetchGen || ac.signal.aborted || !this.isConnected || this.streamKey !== stream) return;
+    if (!res) {
+      button.textContent = "Couldn't load earlier events. Try again";
+      return;
+    }
     if (res.paused) {
       this.enterPausedState();
       return;
@@ -603,7 +614,10 @@ class AgentLog extends HTMLElement {
     if (earlier) return void this.earlier(earlier);
     if (t.closest('[data-follow]')) {
       this.setFollow(!this.follow);
-      if (this.follow) this.toBottom();
+      if (this.follow) {
+        this.toBottom();
+        if (this.rows) fadeIn(this.rows);
+      }
       return;
     }
     const show = t.closest<HTMLAnchorElement>('a[data-show]');
@@ -622,6 +636,7 @@ class AgentLog extends HTMLElement {
         history.replaceState(null, '', show.href);
       }
       if (this.follow) this.toBottom();
+      if (this.rows) fadeIn(this.rows);
     }
   };
 }

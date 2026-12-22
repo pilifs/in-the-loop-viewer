@@ -2,10 +2,11 @@
  * <live-fragment section="now" hash="abc…">server-rendered HTML</live-fragment>
  *
  * When the live state names a new hash for this section, fetch the immutable fragment at
- * /f/<section>/<hash> and swap it in place without a page-wide view transition. Aborts stale
- * fetches cleanly on disconnect or newer hash arrival.
+ * /f/<section>/<hash> and change what differs, so rows that stay keep focus and new ones stand out.
+ * Aborts stale fetches cleanly on disconnect or newer hash arrival.
  */
 import { store } from './store.ts';
+import { updateInPlace } from './update-in-place.ts';
 
 class LiveFragment extends HTMLElement {
   private off: (() => void) | null = null;
@@ -40,7 +41,7 @@ class LiveFragment extends HTMLElement {
       const html = await r.text();
       if (ac.signal.aborted || !this.isConnected || this.loading !== hash) return;
       const served = new URL(r.url).pathname.split('/').pop() || hash;
-      this.innerHTML = html;
+      updateInPlace(this, html, { news: true });
       this.setAttribute('hash', served);
     } catch {
       // Ignore abort or offline failures; last rendered snapshot content remains visible.

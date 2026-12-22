@@ -4,7 +4,8 @@
   .pf, .pf-title, .pf-record, .pf-stats > div { min-width: 0; overflow-wrap: anywhere; }
   .pf-nav { display: flex; flex-wrap: wrap; gap: 0 24px; }
   .pf-nav a, .pf-filter a { min-height: 44px; display: inline-flex; align-items: center; font-size: 14px; color: var(--accent); font-weight: 600; }
-  .pf-nav a[aria-current] { border-bottom: 2px solid var(--accent); color: var(--ink); text-decoration: none; }
+  .pf-nav a[aria-current] { color: var(--ink); text-decoration: none; }
+  .pf-nav a[aria-current]::after { content: ''; position: absolute; inset: auto 0 0; height: 2px; background: var(--accent); }
   .pf-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; padding: 22px 0 8px; border-top: 1px solid var(--ink); }
   .pf h1 { font: 400 clamp(2.5rem,5vw,4.5rem)/1.08 var(--display); letter-spacing: -.045em; }
   .pf h2 { font: 400 1.6rem/1.25 var(--display); letter-spacing: -.02em; }

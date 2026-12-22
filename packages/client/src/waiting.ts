@@ -52,7 +52,7 @@ export class PageWaiting {
     if (!this.bar) {
       this.bar = document.createElement('div');
       this.bar.className = 'wait-bar';
-      document.body.append(this.bar);
+      document.body.appendChild(this.bar);
     }
     this.since = performance.now();
     document.documentElement.dataset.waiting = kind;

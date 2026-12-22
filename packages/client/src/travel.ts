@@ -8,7 +8,10 @@ const ORDER: Record<ViewerSection, number> = { home: 0, proofs: 1, issues: 1, fa
 const DEEPER = new Set<ViewerRoute['kind']>(['change', 'issue', 'brief', 'live']);
 const TAB: Partial<Record<ViewerRoute['kind'], number>> = { projects: 1, issues: 2, throughput: 1 };
 
-const place = (r: ViewerRoute) => ORDER[r.section] * 100 + (DEEPER.has(r.kind) ? 10 : 0) + (TAB[r.kind] ?? 0);
+const LIVE_TABS = ['log', 'family', 'settings'];
+const tab = (r: ViewerRoute) => (r.kind === 'live' ? LIVE_TABS.indexOf(r.tab) : (TAB[r.kind] ?? 0));
+
+const place = (r: ViewerRoute) => ORDER[r.section] * 100 + (DEEPER.has(r.kind) ? 10 : 0) + tab(r);
 
 /** 1 when the next screen is to the right or deeper, -1 when it is to the left or back out. */
 export function direction(from: ViewerRoute | null, to: ViewerRoute): Direction {
@@ -18,8 +21,12 @@ export function direction(from: ViewerRoute | null, to: ViewerRoute): Direction 
 /** The three lists under Proofs, which share one header, toolbar and filter panel. */
 export const isList = (r: ViewerRoute | null) => r?.kind === 'proofs' || r?.kind === 'projects' || r?.kind === 'issues';
 
-/** Screens with the same frame change in place: a dashboard's periods, and the lists under Proofs. */
+/** The brief catalogue and its throughput figures, which share one heading and filter form. */
+export const isPortfolio = (r: ViewerRoute | null) => r?.kind === 'catalogue' || r?.kind === 'throughput';
+
+/** Screens with the same frame change in place: a dashboard's periods, and views that share a heading and filters. */
 export function sharesFrame(from: ViewerRoute | null, to: ViewerRoute): boolean {
   if (isList(from)) return isList(to);
-  return (to.kind === 'home' || to.kind === 'factory') && from?.kind === to.kind;
+  if (isPortfolio(from)) return isPortfolio(to);
+  return (to.kind === 'home' || to.kind === 'factory' || to.kind === 'live') && from?.kind === to.kind;
 }

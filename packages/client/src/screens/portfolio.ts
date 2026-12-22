@@ -145,7 +145,7 @@ function catalogue(filtered: BriefHistory[], url: URL, meta: MetaDoc) {
         ? `<p class="pf-early"${until}>Early setup · ${active && !health.current ? 'see recorded history' : latest?.draining ? 'stopping' : h(preparationLabel(latest?.state))}</p>`
         : '';
     const title = canRoute(r.name) ? `<a href="${entryUrl(r.name)}">${h(r.title)}</a>` : h(r.title);
-    return `<li>
+    return `<li data-row="${h(r.name)}">
       <div class="pf-date">${r.added ? dayMonthYear(r.added) : 'Date unknown'}<br> ${hhmm(r.added)}</div>
       <div class="pf-title"><h2>${title}</h2>
         ${r.title === r.name ? '' : `<span class="pf-id">${h(r.name)}</span>`}
@@ -255,7 +255,7 @@ export function renderPortfolio(url: URL, meta: MetaDoc, portfolio?: PortfolioDo
   const filtered = filterPortfolio(entries, url);
   const count = filtered.filter((r) => r.lifecycle?.history === 'complete').length;
   const q = queueAvailability(meta);
-  const nav = `<nav class="pf-nav" aria-label="Brief views">
+  const nav = `<nav class="pf-nav" data-marker aria-label="Brief views">
     <a href="${h(href('/briefs', params(url), { show: null }))}"${mode ? '' : ' aria-current="page"'}>Catalogue</a>
     <a href="${h(href('/throughput', params(url), { show: null }))}"${mode ? ' aria-current="page"' : ''}>Throughput</a>
     <a href="/queue">Current queue</a></nav>`;

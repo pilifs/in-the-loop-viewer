@@ -10,7 +10,7 @@ import type { LiveStreamSummary } from '@loop/contract/live';
 import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
 import { activityPanel } from './publication.ts';
 import { store } from '../store.ts';
-import { PENDING_BRIEF, queueAvailability, runTitle, usageCoverage } from './coverage.ts';
+import { liveStatusLine, PENDING_BRIEF, queueAvailability, runTitle, usageCoverage } from './coverage.ts';
 import { renderQueueHead } from './shared.ts';
 import type { ScreenResult } from './types.ts';
 
@@ -74,19 +74,10 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
 
   const caseTitle = liveState && runTitle(liveState.now, queue.active);
 
-  const statusLine = isOffline
-    ? `Offline · showing snapshot context from ${hhmm(snapAsOf)} UTC`
-    : !liveState
-      ? `Connecting · snapshot from ${hhmm(snapAsOf)} UTC`
-      : idle
-        ? asOf
-          ? `Nothing running · last activity <span data-asof-hhmm>${hhmm(asOf)}</span> UTC`
-          : `Live status unavailable · snapshot <span data-snap-asof-hhmm>${hhmm(snapAsOf)}</span> UTC`
-        : asOf
-          ? `Live · as of <span data-asof-hhmm>${hhmm(asOf)}</span> UTC`
-          : 'Live · running';
-
   const showWorkspace = !idle || tab !== 'log' || Boolean(want);
+  const statusLine = liveState || isOffline
+    ? liveStatusLine({ offline: isOffline, running: runningStreams.length > 0, asOf, snapAsOf, workspace: showWorkspace })
+    : `Connecting · snapshot from ${hhmm(snapAsOf)} UTC`;
 
   // Build disambiguated roster labels for simultaneous same-phase agents.
   const stepCounts = new Map<string, number>();

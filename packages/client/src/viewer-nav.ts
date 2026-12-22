@@ -145,6 +145,11 @@ interface HeldNavigation {
   title: string;
 }
 
+/** A newer navigation cancels the last one, whose promises then reject. That is expected, so it isn't an error. */
+function begin({ committed, finished }: ReturnType<NavigationLike['navigate']>): void {
+  for (const p of [committed, finished]) p.catch(() => {});
+}
+
 class ViewerNavigationController {
   private held: HeldNavigation | null = null;
   private waiting = new PageWaiting();
@@ -542,11 +547,11 @@ class ViewerNavigationController {
       originKey,
       peek,
     };
-    this.nav.navigate(location.href, {
+    begin(this.nav.navigate(location.href, {
       state: mergeRawState(null, nextState),
       history: curState.presentation === 'peek' ? 'replace' : 'push',
       info: { source: 'peek' },
-    });
+    }));
     return true;
   }
 
@@ -573,7 +578,7 @@ class ViewerNavigationController {
     const cur = this.nav.currentEntry;
     const entries = this.nav.entries();
     if (cur && cur.index > 0 && entries[cur.index - 1]) {
-      this.nav.back();
+      begin(this.nav.back());
     } else {
       this.closeDrawer();
     }
@@ -598,7 +603,7 @@ class ViewerNavigationController {
       const target = entries.find((e) => e.key === originKey);
       const targetState = target ? readViewerState(target.getState()) : null;
       if (target && target.index < cur.index && (!targetState || targetState.presentation === 'page')) {
-        this.nav.traverseTo(originKey, { info: { source: 'close-drawer' } });
+        begin(this.nav.traverseTo(originKey, { info: { source: 'close-drawer' } }));
         return;
       }
     }
@@ -694,7 +699,7 @@ class ViewerNavigationController {
     const url = new URL(form.action);
     for (const [name, value] of new FormData(form)) if (typeof value === 'string' && value.trim()) url.searchParams.set(name, value.trim());
     e.preventDefault();
-    this.nav!.navigate(canonicalPath(url));
+    begin(this.nav!.navigate(canonicalPath(url)));
   };
 
   /** Navigation before the app is ready: previews work already, and everything else is held. */
@@ -770,7 +775,7 @@ class ViewerNavigationController {
   }
 
   private go(next: Omit<HeldNavigation, 'title'>, info?: unknown): void {
-    this.nav!.navigate(next.url, { state: mergeRawState(null, next.state), history: next.history, info });
+    begin(this.nav!.navigate(next.url, { state: mergeRawState(null, next.state), history: next.history, info }));
   }
 
   private showPageWaiting(route: ViewerRoute): void {

@@ -1,4 +1,5 @@
 /** Projection rules shared by server entry, SPA navigation and in-place updates. */
+import { hhmm } from '@loop/contract/format';
 import { STALE_PAUSED_MS } from '@loop/contract/live';
 import type { MetaDoc, QueueDoc } from '@loop/contract';
 
@@ -34,6 +35,16 @@ export function expireQueueClaims(root: ParentNode, now = Date.now()): void {
 /** A run goes by its title in its family. The live label is in capitals and repeats the step, so it only stands in. */
 export function runTitle(now: { run: string | null; label: string | null }, active: QueueDoc['active'] | undefined): string | null {
   return active?.members.find((m) => m.run && m.run === now.run)?.label ?? now.label ?? now.run;
+}
+
+/** The Live status line, in the same words whether a page change or a live update writes it. */
+export function liveStatusLine(o: { offline: boolean; running: boolean; asOf: string | null; snapAsOf: string | null; workspace: boolean }): string {
+  const at = (iso: string, name: string) => `<span data-${name}asof-hhmm>${hhmm(iso)}</span> UTC`;
+  if (o.offline) return o.workspace ? 'Offline · live updates paused' : 'Offline · showing cached snapshot';
+  if (o.running) return o.asOf ? `Live · as of ${at(o.asOf, '')}` : 'Live · running';
+  if (o.workspace) return o.asOf ? `Ended · last activity ${at(o.asOf, '')}` : 'Viewing recorded stream';
+  if (o.asOf) return `Nothing running · last activity ${at(o.asOf, '')}`;
+  return `Live status unavailable${o.snapAsOf ? ` · snapshot ${at(o.snapAsOf, 'snap-')}` : ''}`;
 }
 
 export function usageCoverage(meta: Evidence) {

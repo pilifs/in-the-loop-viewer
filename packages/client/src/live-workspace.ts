@@ -8,11 +8,11 @@
  *    and without tearing down the mounted <agent-log>.
  */
 import { href } from '@loop/contract/canonical';
-import { dayTime, escHtml, hhmm, int } from '@loop/contract/format';
+import { dayTime, escHtml, int } from '@loop/contract/format';
 import type { LiveStateDoc, LiveStreamSummary } from '@loop/contract/live';
 import { getViewerIndex } from './browse-store.ts';
 import { fadeIn } from './motion.ts';
-import { runTitle } from './screens/coverage.ts';
+import { liveStatusLine, runTitle } from './screens/coverage.ts';
 import { activityHeader, activityPanel } from './screens/publication.ts';
 import { store } from './store.ts';
 import { updateInPlace } from './update-in-place.ts';
@@ -115,17 +115,7 @@ class LiveWorkspace extends HTMLElement {
     // Active workspace: update status, case title, and roster in place while preserving <agent-log>.
     const statusEl = this.querySelector<HTMLElement>('[data-live-status]');
     if (statusEl) {
-      if (navigator.onLine === false) {
-        statusEl.textContent = 'Offline · live updates paused';
-      } else if (running.length > 0) {
-        statusEl.innerHTML = s.asOf
-          ? `Live · as of <span data-asof-hhmm>${hhmm(s.asOf)}</span> UTC`
-          : 'Live · running';
-      } else {
-        statusEl.innerHTML = s.asOf
-          ? `Ended · last activity <span data-asof-hhmm>${hhmm(s.asOf)}</span> UTC`
-          : 'Viewing recorded stream';
-      }
+      statusEl.innerHTML = this.status(s, running.length > 0, true);
     }
 
     // The live label and the snapshot's title word the same run differently, so only a new run changes it.
@@ -157,16 +147,14 @@ class LiveWorkspace extends HTMLElement {
     }
   }
 
+  private status(s: LiveStateDoc, running: boolean, workspace: boolean): string {
+    return liveStatusLine({ offline: navigator.onLine === false, running, asOf: s.asOf, snapAsOf: s.snapshotAt ?? null, workspace });
+  }
+
   private updateIdleStatus(s: LiveStateDoc, ended: LiveStreamSummary[]) {
     const statusEl = this.querySelector<HTMLElement>('[data-live-status]');
     if (statusEl) {
-      if (navigator.onLine === false) {
-        statusEl.textContent = 'Offline · showing cached snapshot';
-      } else if (!s.asOf) {
-        statusEl.textContent = 'Live status unavailable';
-      } else {
-        statusEl.innerHTML = `Nothing running · last activity <span data-asof-hhmm>${hhmm(s.asOf)}</span> UTC`;
-      }
+      statusEl.innerHTML = this.status(s, false, false);
     }
     const heading = this.querySelector<HTMLElement>('.idle h1');
     if (heading) heading.textContent = s.asOf ? 'The factory is between briefs' : 'Live status unavailable';
@@ -289,11 +277,8 @@ class LiveWorkspace extends HTMLElement {
   private mountIdleView(s: LiveStateDoc) {
     this.dataset.mode = 'idle';
     this.dataset.selected = '';
-    const statusText = s.asOf
-      ? `Nothing running · last activity <span data-asof-hhmm>${hhmm(s.asOf)}</span> UTC`
-      : 'Live status unavailable';
     this.mount(`<div class="idle">
-      <span class="label" data-live-status>${statusText}</span>
+      <span class="label" data-live-status>${this.status(s, false, false)}</span>
       <h1 class="title big">${s.asOf ? 'The factory is between briefs' : 'Live status unavailable'}</h1>
       <section class="sec" data-recent-streams>
         <div class="sec-h"><h2>Most recent logs</h2><a href="/live?tab=family">Family view</a></div>
@@ -318,7 +303,7 @@ class LiveWorkspace extends HTMLElement {
 
     this.mount(`<div class="live-grid live-part">
       <aside class="side">
-        <div class="hd"><h1 class="lv">Live</h1><span class="small" data-live-status>${s.asOf ? `Live · as of <span data-asof-hhmm>${hhmm(s.asOf)}</span> UTC` : 'Live · running'}</span></div>
+        <div class="hd"><h1 class="lv">Live</h1><span class="small" data-live-status>${this.status(s, true, true)}</span></div>
         <section class="case" data-live-case>
           <span class="label">Active run</span>
           <span class="case-t" data-case-title data-run="${escHtml(s.now.run ?? '')}">${escHtml(runTitle(s.now, getViewerIndex()?.doc.queue.active) ?? primary.entry ?? 'Active run')}</span>

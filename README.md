@@ -38,7 +38,7 @@ the ingest Worker runs as an auxiliary Worker, and its hot reload doesn't surviv
 | `npm run project` | Projects `raw/in-the-loop` in-process into `.data/` (add `--strict` to fail on placeholders and drafts) |
 | `npm run recopy` | Rewrites snapshot 0 with the current `stand-in-copy.json`, carrying every other element over unchanged. Reads nothing from in-the-loop |
 | `npm run pull` | The one-off pull of snapshot 0 from `~/code/in-the-loop` (records from git objects; the queue, landings and logs from its working tree as they are now) |
-| `tools/itl run -- COMMAND` | Optional. Records a check in a private history on this machine. See [its guide](.itl/README.md) |
+| `itl run -- COMMAND` | Optional. Records a check in a private history on this machine. See [its guide](.itl/README.md) |
 
 ## Layout
 

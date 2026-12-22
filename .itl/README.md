@@ -1,18 +1,16 @@
 # Record work with itl
 
-`tools/itl` records commands in a private history on this machine. Use it when a result is worth finding again: the checks behind a change, an experiment, another agent's run. It is optional, and no build or test needs it.
-
-The program's help and hints say `itl`. Here you type `tools/itl`, from the root of the checkout.
+`itl` records commands in a private history on this machine. Use it when a result is worth finding again: the checks behind a change, an experiment, another agent's run. It is optional, and no build or test needs it.
 
 | To | Run |
 |---|---|
-| Record a command | `tools/itl run --label "unit tests" -- npm test` |
-| Add a command to the same session | `tools/itl run --session SESSION --label "types" -- npm run typecheck` |
-| See recent sessions and how they ended | `tools/itl sessions` |
-| Open one session or command | `tools/itl show ID`, or `tools/itl show` for the latest session |
-| Link a command to the commit it supports | `tools/itl link --invocation INVOCATION HEAD` |
-| See what supports a commit | `tools/itl why HEAD` |
-| Take back a link | `tools/itl withdraw ASSERTION` |
+| Record a command | `itl run --label "unit tests" -- npm test` |
+| Add a command to the same session | `itl run --session SESSION --label "types" -- npm run typecheck` |
+| See recent sessions and how they ended | `itl sessions` |
+| Open one session or command | `itl show ID`, or `itl show` for the latest session |
+| Link a command to the commit it supports | `itl link --invocation INVOCATION HEAD` |
+| See what supports a commit | `itl why HEAD` |
+| Take back a link | `itl withdraw ASSERTION` |
 
 Each recorded command is an *invocation*. A *session* groups the ones that belong together. `run` prints both IDs first. The command then behaves as usual and keeps its exit status. Recording adds less than a tenth of a second.
 
@@ -27,17 +25,17 @@ Each recorded command is an *invocation*. A *session* groups the ones that belon
 For a run without a conversation, `--tools` also records which tools the agent used and whether each one succeeded. The agent's output still appears as usual.
 
 ```sh
-tools/itl run --tools claude --label "review" -- claude -p "PROMPT" --output-format stream-json --verbose
-tools/itl run --tools codex --label "review" -- codex exec --json "PROMPT"
-tools/itl run --tools agy --label "review" -- agy -p "PROMPT" --output-format stream-json
-tools/itl show --tools
+itl run --tools claude --label "review" -- claude -p "PROMPT" --output-format stream-json --verbose
+itl run --tools codex --label "review" -- codex exec --json "PROMPT"
+itl run --tools agy --label "review" -- agy -p "PROMPT" --output-format stream-json
+itl show --tools
 ```
 
 ## Record a result from a script
 
 ```sh
-echo '[{"source": "viewer/cards", "key": "2026-12-22/1", "kind": "CardsDrawn", "version": 1, "inputs": ["INVOCATION"], "data": {"count": 12}}]' | tools/itl events append
-tools/itl events --from INVOCATION
+echo '[{"source": "viewer/cards", "key": "2026-12-22/1", "kind": "CardsDrawn", "version": 1, "inputs": ["INVOCATION"], "data": {"count": 12}}]' | itl events append
+itl events --from INVOCATION
 ```
 
 `inputs` lists the IDs of the commands or earlier events this result came from. Use `[]` if there are none. `events --from` finds the result again from any of them.
@@ -56,4 +54,4 @@ The history is in `~/.local/state/itl`, outside the project. Never commit, uploa
 - **`skipped launch`**: your command did not run. With `--tools`, a command only starts if it can be recorded.
 - **`no readable Git worktree`**: you are outside the project.
 
-For everything else, run `tools/itl help`.
+For everything else, run `itl help`.

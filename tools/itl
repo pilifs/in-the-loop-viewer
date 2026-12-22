@@ -1,8 +1,0 @@
-#!/bin/sh
-# Runs the itl program this project uses. Guide: .itl/README.md
-program="$HOME/.local/bin/itl-7d5b99fc2647"
-if [ ! -x "$program" ]; then
-  echo "tools/itl: $program is not installed here. Run your command without tools/itl." >&2
-  exit 127
-fi
-exec "$program" "$@"

@@ -9,6 +9,7 @@
 import { compact, int } from '@loop/contract/format';
 import { claimPath } from './claim-grid.ts';
 import { reducedMotion } from './store.ts';
+import type { Direction } from './travel.ts';
 
 /** Durations in ms. */
 export const MOTION = { press: 220, quick: 140, base: 220, enter: 280, exit: 200, count: 520, stagger: 45 } as const;
@@ -68,6 +69,17 @@ export function riseIn(items: Iterable<Element>): void {
       duration: MOTION.base, delay: Math.min(i, 6) * 25, easing: EASE, fill: 'backwards',
     }),
   );
+}
+
+/** New content comes in from the way the reader is going, over a header that stays put. */
+export function arrive(el: Element, direction: Direction): void {
+  if (reducedMotion()) return;
+  el.animate([{ opacity: 0, transform: `translateX(${direction * 16}px)` }, { opacity: 1, transform: 'none' }], { duration: MOTION.enter, easing: EASE });
+}
+
+/** An element that changed place moves there from where it was. */
+export function slideFrom(el: Element, by: number): void {
+  if (!reducedMotion()) el.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: MOTION.enter, easing: EASE });
 }
 
 /** Point out the row a reader came back to. */

@@ -17,30 +17,38 @@ class FilterCount extends HTMLElement {
   private keep = new Map<string, string>();
   private seq = 0;
 
-  connectedCallback() {
+  /** `q` is the page's own query, so the panel follows when the page changes around it. */
+  static observedAttributes = ['q'];
+
+  attributeChangedCallback() {
+    this.seq++;
     this.staged.clear();
     this.keep.clear();
-    const q = new URLSearchParams(location.search);
+    const q = new URLSearchParams(this.getAttribute('q') ?? '');
     for (const k of ORDER) {
       const v = q.get(k);
       if (v) (k === 'sort' ? this.keep : this.staged).set(k, v);
     }
-    this.addEventListener('click', this.onClick);
     const search = this.querySelector<HTMLInputElement>('.proj-search');
-    if (search) {
-      search.hidden = false;
-      search.addEventListener('input', this.onSearch);
-    }
+    if (search) search.value = '';
+  }
+
+  connectedCallback() {
+    this.addEventListener('click', this.onClick);
+    this.addEventListener('input', this.onSearch);
   }
 
   disconnectedCallback() {
     this.removeEventListener('click', this.onClick);
-    this.querySelector<HTMLInputElement>('.proj-search')?.removeEventListener('input', this.onSearch);
+    this.removeEventListener('input', this.onSearch);
   }
 
   private onSearch = (e: Event) => {
     const t = (e.target as HTMLInputElement).value.trim().toLowerCase();
-    this.querySelectorAll<HTMLElement>('.proj-list .opt').forEach((o) => {
+    const list = this.querySelector<HTMLElement>('.proj-list');
+    if (!list) return;
+    list.style.minHeight ||= `${list.offsetHeight}px`; // fewer matches don't pull up the groups below
+    list.querySelectorAll<HTMLElement>('.opt').forEach((o) => {
       o.hidden = !!t && !(o.dataset.name ?? '').includes(t);
     });
   };

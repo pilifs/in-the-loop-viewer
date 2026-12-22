@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Period } from '@loop/contract/browse';
+import { parseViewerRoute } from '@loop/contract/viewer';
 import { claimPath, PITCH } from '../src/claim-grid.ts';
 import { EASE, MOTION } from '../src/motion.ts';
 import { renderHomeScreen } from '../src/screens/home.ts';
+import { renderProofsAllScreen } from '../src/screens/proofs.ts';
+import { direction, sharesFrame } from '../src/travel.ts';
 import { nextStep, waitingBody } from '../src/waiting.ts';
 
 const at = '2026-12-09T13:00:00.000Z';
@@ -47,6 +50,33 @@ describe('motion', () => {
     expect(nextStep(true, true)).toBe('show');
     expect(nextStep(false, true)).toBe('load'); // slow or failed: load the page itself
     expect(nextStep(false, false)).toBe('explain'); // offline: say so, and stay put
+  });
+
+  it('holds the Proofs frame still while filters change', () => {
+    const change = (key: string, established: number) => ({ key, name: key, ref: '#1', src: 'os', owner: 'o', assessments: [], title: key, date: '2026-12-01', outcomes: outcomes(established, 1, 0, 0), claims: [], issues: 0 });
+    const lists = {
+      ...index, projectNames: new Map(),
+      doc: { ...index.doc, changes: [change('a', 1), change('b', 0)], projects: [], projectLabels: [], regressions: { rows: [] }, proofs: { all: { ...index.doc.proofs.all, issues: { all: 0, projects: [] } } } },
+    } as unknown as Parameters<typeof renderProofsAllScreen>[1];
+    const html = (url: string) => renderProofsAllScreen(parseViewerRoute(url, 'https://x.test') as Parameters<typeof renderProofsAllScreen>[0], lists).html;
+    for (const url of ['/proofs', '/proofs?outcome=formal', '/proofs?outcome=refuted']) {
+      const page = html(url);
+      expect(page).toContain('class="match-bar"'); // even with no matches
+      expect(page).toContain('class="legend"');
+      expect(Number(page.includes('class="chips"')) + Number(page.includes('label count'))).toBe(1); // one takes the other's place
+    }
+    expect(html('/proofs?outcome=formal')).toContain('data-row="a"');
+    expect(html('/proofs?outcome=formal')).not.toContain('data-row="b"');
+  });
+
+  it('moves content the way the reader is going', () => {
+    const at = (url: string) => parseViewerRoute(url, 'https://x.test')!;
+    expect(direction(at('/'), at('/proofs'))).toBe(1);
+    expect(direction(at('/trends'), at('/proofs'))).toBe(-1);
+    expect(direction(at('/proofs/projects'), at('/proofs/changes/a-1'))).toBe(1); // deeper
+    expect(direction(at('/proofs?outcome=formal'), at('/proofs'))).toBe(0);
+    expect(sharesFrame(at('/proofs'), at('/issues'))).toBe(true);
+    expect(sharesFrame(at('/'), at('/factory'))).toBe(false);
   });
 
   it('uses one set of timings in styles and scripts', () => {

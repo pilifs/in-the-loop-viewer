@@ -22,10 +22,11 @@ const issueWhere =
 const cur = current(Astro.url);
 delete cur.show;
 delete cur.sort;
-const tabs: Array<[View, string, number]> = [
-  ['proofs', 'All changes', d.counts.proofs],
-  ['projects', 'Projects', d.counts.projects],
-  ['issues', 'Confirmed findings', d.counts.issues],
+// Each count keeps the width of its unfiltered total, so filtering never nudges the tabs.
+const tabs: Array<[View, string, number, number]> = [
+  ['proofs', 'All changes', d.counts.proofs, all.changes],
+  ['projects', 'Projects', d.counts.projects, all.projects.all],
+  ['issues', 'Confirmed findings', d.counts.issues, all.issues.all],
 ];
 const n = d.chips.length;
 const shown = d.rows[view].length;
@@ -34,7 +35,7 @@ const prCount = all.pullRequests ?? all.mergedPrs;
 const prProjects = all.projects.pullRequests ?? all.projects.openSource;
 ---
 <div class="ph-head">
-<span class="kicker-accent kicker">{label} · ALL TIME · SINCE {dayMonthYear(d.c.meta.started).toUpperCase()}</span>
+<span class="kicker-accent kicker">{label}<span class="desk-only">{view === 'issues' && ` · ${d.c.meta.tenant.name.toUpperCase()}`} · ALL TIME</span> · SINCE {dayMonthYear(d.c.meta.started).toUpperCase()}</span>
 <h1 class="title big">{title}</h1>
 <p class="lead tight">{intro}</p>
 
@@ -53,42 +54,43 @@ const prProjects = all.projects.pullRequests ?? all.projects.openSource;
 )}
 
 <div class="toolbar">
-  <nav class="seg" aria-label="Proof views">
-    {tabs.map(([v, l, k]) => (
-      <a href={href(VIEW_PATH[v], cur)} aria-current={v === view ? 'page' : undefined}>{l}<span class="k">({int(k)})</span></a>
+  <nav class="seg" data-marker aria-label="Proof views">
+    {tabs.map(([v, l, k, total]) => (
+      <a href={href(VIEW_PATH[v], cur)} aria-current={v === view ? 'page' : undefined}>{v === 'issues' ? <><span class="desk-only">{l}</span><span class="phone-only">Findings</span></> : l}<span class="k" style={`min-width:${int(total).length + 2}ch`}>({int(k)})</span></a>
     ))}
   </nav>
   <div class="tools-r">
     {sorts && (
-      <div class="sorts" role="group" aria-label="Sort">
+      <div class="sorts" data-marker role="group" aria-label="Sort">
         <span class="small">Sort</span>
-        {sorts.map((s) => <a href={href(VIEW_PATH[view], cur, { sort: s.key })} aria-current={s.key === sort ? 'true' : undefined}>{s.label}</a>)}
+        {sorts.map((s) => <a href={href(VIEW_PATH[view], cur, { sort: s.key })} aria-current={s.key === sort ? 'true' : undefined} data-t={s.label}>{s.label}</a>)}
       </div>
     )}
-    <span class="label count">{countLabel(view, shown)}{view === 'proofs' ? ' · NEWEST FIRST' : ''}</span>
+    {/* The tab already shows the count, so the filters can take the label's place without adding a line. */}
+    {n > 0 ? (
+      <div class="chips" role="group" aria-label="Filters applied">
+        <span class="small">Filtered by</span>
+        <div class="chip-list">
+          {d.chips.map((c) => (
+            <a
+              class:list={['chip', c.state]}
+              href={c.href}
+              aria-label={`Remove filter ${c.label}`}
+              title={c.state === 'unused' ? 'Kept from another view; it does not apply to this table' : c.state === 'highlighted' ? 'Kept from another view; its row is highlighted' : undefined}
+            >
+              <span class="t">{c.label}</span><span aria-hidden="true" class="x">×</span>
+            </a>
+          ))}
+          <a class="small clear" href={VIEW_PATH[view]}>Clear all</a>
+        </div>
+      </div>
+    ) : (
+      <span class="label count">{countLabel(view, shown)}{view === 'proofs' ? ' · NEWEST FIRST' : ''}</span>
+    )}
     <button class:list={['filters-btn', { on: n > 0 }]} popovertarget="filters" aria-haspopup="dialog">
       <Icon name="filter" size={16} />Filters{n > 0 && <span class="badge">{n}</span>}{n > 0 && <span class="sr-only"> applied</span>}
     </button>
   </div>
   <FilterPanel d={d} view={view} />
 </div>
-
-{n > 0 && (
-  <div class="chips" role="group" aria-label="Filters applied">
-    <span class="small">Filtered by</span>
-    <div class="chip-list">
-      {d.chips.map((c) => (
-        <a
-          class:list={['chip', c.state]}
-          href={c.href}
-          aria-label={`Remove filter ${c.label}`}
-          title={c.state === 'unused' ? 'Kept from another view; it does not apply to this table' : c.state === 'highlighted' ? 'Kept from another view; its row is highlighted' : undefined}
-        >
-          <span class="t">{c.label}</span><span aria-hidden="true" class="x">×</span>
-        </a>
-      ))}
-    </div>
-    <a class="small clear" href={VIEW_PATH[view]}>Clear all</a>
-  </div>
-)}
 </div>

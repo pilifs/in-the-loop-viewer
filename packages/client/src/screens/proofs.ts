@@ -58,15 +58,13 @@ export function renderProofsAllScreen(route: Extract<ViewerRoute, { kind: 'proof
   const left = list.length - rows.length;
   const more = left > 0 ? href('/proofs', current(route.url), { show: String(rows.length + 20) }) + `#r${rows.length + 1}` : null;
 
-  const matchBar = list.length
-    ? `<div class="match-bar" role="status">${
+  const matchBar = `<div class="match-bar" role="status">${
         activeOutcomeKey
           ? `<p><strong>${int(matchedTotal)} ${activeOutcomeName === 'left open' ? (matchedTotal === 1 ? 'claim left open' : 'claims left open') : `${activeOutcomeName} ${matchedTotal === 1 ? 'claim' : 'claims'}`}</strong> across <strong>${int(list.length)} ${list.length === 1 ? 'change' : 'changes'}</strong> <span class="muted">(${int(totalAllClaims)} total claims across those ${list.length === 1 ? 'change' : 'changes'})</span></p>`
           : f.claims === 'any'
             ? `<p><strong>${int(totalAllClaims)} claims</strong> across <strong>${int(list.length)} changes</strong>${zeroClaimRecords > 0 ? ` <span class="muted">· ${int(zeroClaimRecords)} further records have no claims yet (<a href="/proofs">show all ${int(doc.proofs.all.changes)}</a>)</span>` : ''}</p>`
             : `<p><strong>${int(list.length)} ${list.length === 1 ? 'change' : 'changes'}</strong> · <strong>${int(totalAllClaims)} claims</strong></p>`
-      }</div>`
-    : '';
+      }</div>`;
 
   const listHtml =
     list.length === 0
@@ -81,7 +79,7 @@ export function renderProofsAllScreen(route: Extract<ViewerRoute, { kind: 'proof
               const allN = totalClaims(r.outcomes);
               const matchN = activeOutcomeKey ? (r.outcomes[activeOutcomeKey] ?? 0) : allN;
               const chHref = `/proofs/changes/${r.key}`;
-              return `<li id="r${i + 1}" class="pr-row">
+              return `<li id="r${i + 1}" class="pr-row" data-row="${escHtml(r.key)}">
                 <div class="pr-proj">
                   <a class="pr-title-link" href="${escHtml(chHref)}" data-explore-change="${escHtml(r.key)}"><b>${escHtml(r.name)} <span class="accent">${escHtml(r.ref)}</span></b></a>
                   <span class="sub">${escHtml(r.src === 'syn' ? 'synthetic' : (r.owner ?? ''))}${r.issues > 0 ? `<span class="iss-dot"> · ${r.issues} ${r.issues === 1 ? 'finding' : 'findings'}</span>` : ''}</span>
@@ -172,7 +170,7 @@ export function renderProofsProjectsScreen(route: Extract<ViewerRoute, { kind: '
             </tr></thead>
             <tbody>${rows
               .map(
-                (r) => `<tr${r.key === f.project ? ' class="hl"' : ''}>
+                (r) => `<tr data-row="${escHtml(r.key)}"${r.key === f.project ? ' class="hl"' : ''}>
                   <td><a class="pj" href="${escHtml(href('/proofs', drillQuery, { project: r.key }))}"><b>${escHtml(r.name)}</b><span class="sub">${escHtml(r.src === 'syn' ? 'synthetic' : (r.owner ?? ''))}</span><span class="sr-only">: see its changes in All</span></a></td>
                   <td class="num">${int(r.changes)}</td>
                   <td class="num">${int(r.claims)}</td>
@@ -242,7 +240,7 @@ export function renderIssuesScreen(route: Extract<ViewerRoute, { kind: 'issues' 
       counts,
       chipList,
       shown: list.length,
-      label: `CONFIRMED FINDINGS · ${doc.meta.tenant.name.toUpperCase()}`,
+      label: 'CONFIRMED FINDINGS',
       title: 'Findings',
       intro,
     })}

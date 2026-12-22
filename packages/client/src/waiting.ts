@@ -47,7 +47,7 @@ export class PageWaiting {
   }
 
   /** `mark` points the navigation at the destination and returns how to point it back. */
-  start(kind: 'page' | 'dashboard', mark: () => () => void): void {
+  start(kind: 'page' | 'dashboard' | 'list', mark: () => () => void): void {
     this.cancel();
     if (!this.bar) {
       this.bar = document.createElement('div');

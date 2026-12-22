@@ -14,7 +14,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:issues'];
 ---
 <Base c={d.c} section="issues" title="Open-source issues found" description={intro} og="issues">
   <div class="pg-issues">
-  <ProofsHeader d={d} view="issues" label={`CONFIRMED FINDINGS · ${d.c.meta.tenant.name.toUpperCase()}`} title="Findings" intro={intro} />
+  <ProofsHeader d={d} view="issues" label="CONFIRMED FINDINGS" title="Findings" intro={intro} />
   <Fragment set:html={findingSections(d.regressions, list, d.f, d.c.meta)} />
   <a class="live-link" href="/live">Found by the {d.c.meta.tenant.name} factory · <span>see it live</span></a>
   </div>

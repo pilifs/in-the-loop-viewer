@@ -97,7 +97,7 @@
   .skip { position: absolute; left: 8px; top: -60px; z-index: 100; background: var(--ink); color: var(--paper); padding: 10px 14px; text-decoration: none; }
   .skip:focus { top: 8px; color: var(--paper); }
   .wrap { width: 100%; max-width: var(--page); margin: 0 auto; padding: 0 var(--gutter); }
-  main { flex: 1; width: 100%; max-width: var(--page); margin: 0 auto; padding: 0 var(--gutter) 64px; display: flex; flex-direction: column; }
+  main { flex: 1; width: 100%; max-width: var(--page); margin: 0 auto; padding: 0 var(--gutter) 64px; display: flex; flex-direction: column; overflow-x: clip; }
   @media (max-width: 759px) { main { padding-bottom: 100px; } }
   .cols { display: flex; flex-wrap: wrap; gap: 0 48px; }
   .cols > * { flex: 1 1 440px; min-width: 0; }
@@ -332,7 +332,9 @@
   table.data th { text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); padding: 10px 12px 10px 0; border-bottom: 1px solid var(--ink); white-space: nowrap; }
   table.data td { padding: 14px 12px 14px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
   table.data .num { text-align: right; }
-  .long-list > * { content-visibility: auto; contain-intrinsic-size: auto 72px; }
+  /* Rows vary in height, so a guess would move the page. Only very long lists skip drawing what's off screen. */
+  .long-list > :nth-child(n + 61) { content-visibility: auto; contain-intrinsic-size: auto 105px; }
+  @media (max-width: 759px) { .long-list > :nth-child(n + 61) { contain-intrinsic-size: auto 163px; } }
 
   /* interactive hover preview tooltip & slide-over explorer drawer */
   .proof-hint {
@@ -382,6 +384,8 @@
   [data-waiting='page'] main { opacity: 0.45; transition: opacity var(--t-enter) var(--ease) 80ms; }
   [data-n], .claim-matrix .cm-lit { transition: opacity var(--t-base) var(--ease); }
   [data-waiting='dashboard'] :is([data-n], .cm-lit) { opacity: 0.3; transition-delay: 80ms; }
+  .ph-head ~ * { transition: opacity var(--t-base) var(--ease); }
+  [data-waiting='list'] .ph-head ~ * { opacity: 0.4; transition-delay: 80ms; }
   [data-count][aria-busy='true'] { opacity: 0.5; }
   .wait-bar { position: fixed; inset: 0 0 auto; height: 3px; z-index: 90; background: var(--accent); opacity: 0; transform: scaleX(0); transform-origin: 0 50%; pointer-events: none; }
   [data-waiting] .wait-bar { opacity: 1; animation: wait-bar 7s cubic-bezier(0.1, 0.7, 0.2, 1) 120ms both; }

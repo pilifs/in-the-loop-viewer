@@ -58,28 +58,26 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
   <div class="pg-proofs">
   <ProofsHeader d={d} view="proofs" label="PROOFS" title="Proofs" intro={d.c.t('proofs.intro')} />
 
-  {list.length > 0 && (
-    <div class="match-bar" role="status">
-      {activeOutcomeKey ? (
-        <p>
-          <strong>{int(matchedTotal)} {activeOutcomeName === 'left open' ? (matchedTotal === 1 ? 'claim left open' : 'claims left open') : `${activeOutcomeName} ${matchedTotal === 1 ? 'claim' : 'claims'}`}</strong> across{' '}
-          <strong>{int(list.length)} {list.length === 1 ? 'change' : 'changes'}</strong>
-          <span class="muted"> ({int(totalAllClaims)} total claims across those {list.length === 1 ? 'change' : 'changes'})</span>
-        </p>
-      ) : d.f.claims === 'any' ? (
-        <p>
-          <strong>{int(totalAllClaims)} claims</strong> across <strong>{int(list.length)} changes</strong>
-          {zeroClaimRecords > 0 && (
-            <span class="muted"> · {int(zeroClaimRecords)} further records have no claims yet (<a href="/proofs">show all {int(d.all.changes)}</a>)</span>
-          )}
-        </p>
-      ) : (
-        <p>
-          <strong>{int(list.length)} {list.length === 1 ? 'change' : 'changes'}</strong> · <strong>{int(totalAllClaims)} claims</strong>
-        </p>
-      )}
-    </div>
-  )}
+  <div class="match-bar" role="status">
+    {activeOutcomeKey ? (
+      <p>
+        <strong>{int(matchedTotal)} {activeOutcomeName === 'left open' ? (matchedTotal === 1 ? 'claim left open' : 'claims left open') : `${activeOutcomeName} ${matchedTotal === 1 ? 'claim' : 'claims'}`}</strong> across{' '}
+        <strong>{int(list.length)} {list.length === 1 ? 'change' : 'changes'}</strong>
+        <span class="muted"> ({int(totalAllClaims)} total claims across those {list.length === 1 ? 'change' : 'changes'})</span>
+      </p>
+    ) : d.f.claims === 'any' ? (
+      <p>
+        <strong>{int(totalAllClaims)} claims</strong> across <strong>{int(list.length)} changes</strong>
+        {zeroClaimRecords > 0 && (
+          <span class="muted"> · {int(zeroClaimRecords)} further records have no claims yet (<a href="/proofs">show all {int(d.all.changes)}</a>)</span>
+        )}
+      </p>
+    ) : (
+      <p>
+        <strong>{int(list.length)} {list.length === 1 ? 'change' : 'changes'}</strong> · <strong>{int(totalAllClaims)} claims</strong>
+      </p>
+    )}
+  </div>
 
   <Legend totals={totals} t={d.c.t} activeOutcome={activeOutcomeKey} />
 
@@ -99,7 +97,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
           const allN = totalClaims(r.outcomes);
           const matchN = activeOutcomeKey ? (r.outcomes[activeOutcomeKey] ?? 0) : allN;
           return (
-            <li id={`r${i + 1}`} class="pr-row">
+            <li id={`r${i + 1}`} class="pr-row" data-row={r.key}>
               <div class="pr-proj">
                 <a class="pr-title-link" href={changeHref(r.key)} data-explore-change={r.key}>
                   <b>{r.name} <span class="accent">{r.ref}</span></b>

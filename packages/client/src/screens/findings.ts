@@ -26,7 +26,7 @@ function findingRow(r: IssueRow): string {
   const same = r.before !== null && r.before === r.after;
   const witnesses = r.witnesses && r.witnesses > 1 ? ` · ${int(r.witnesses)} witnesses` : '';
   const origin = origins[r.kind] ?? esc(String(r.kind));
-  return `<li><a href="/issues/${esc(r.id)}" class="row">
+  return `<li data-row="${esc(r.id)}"><a href="/issues/${esc(r.id)}" class="row">
     <span class="pr">${esc(r.name)}${r.pr != null ? ` #${r.pr}` : ''}</span>
     <span class="what"><span class="t">${esc(r.title)}</span>
       <span class="sec">${origin}${witnesses}${r.status === 'history' && r.disposition ? ' · ' + esc(r.disposition) : ''}</span>
@@ -40,7 +40,7 @@ function findingRow(r: IssueRow): string {
 
 function section(name: FindingSection, rows: IssueRow[]) {
   if (!rows.length) return '';
-  return `<section class="findings-section"><h2>${headings[name]} <span>${int(rows.length)}</span></h2>
+  return `<section class="findings-section" data-part="${name}"><h2>${headings[name]} <span>${int(rows.length)}</span></h2>
     <ul class="issues">
       <li class="head desk-only" aria-hidden="true"><span>Project and PR</span><span>Observation</span><span>Parent</span><span>Compared revision</span><span>Decision</span></li>
       ${rows.map(findingRow).join('')}

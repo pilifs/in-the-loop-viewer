@@ -16,9 +16,10 @@ import { parseViewerRoute, routeExistsInIndex, type ViewerIndex, type ViewerRout
 import {
   adoptViewerVersion, armVisibilityWarmup, getViewerIndex, isConstrainedNetwork, viewerUrl, warmViewer,
 } from './browse-store.ts';
-import { slideMarkers } from './motion.ts';
+import { arrive, slideMarkers } from './motion.ts';
 import { setLivePollingMode, store, type SnapshotVersion } from './store.ts';
 import { toast } from './toast.ts';
+import { direction, isList, sharesFrame, type Direction } from './travel.ts';
 import { updateInPlace } from './update-in-place.ts';
 import { GIVE_UP_MS, nextStep, PageWaiting } from './waiting.ts';
 import type { DrawerController, PeekPayload, ScreenRenderContext, ScreenRegistry, ViewerEntryState } from './screens/types.ts';
@@ -134,12 +135,6 @@ function parseBootstrapMaps(): {
     summaryHashes,
     ogCards,
   };
-}
-
-/** Another period of the same dashboard, which changes in place: scroll and focus stay put. */
-function sameDashboard(mounted: string, next: ViewerRoute): boolean {
-  const from = parseViewerRoute(mounted, location.origin);
-  return (next.kind === 'home' || next.kind === 'factory') && from?.kind === next.kind;
 }
 
 /** A choice made before the app was ready, kept until it can be shown. */
@@ -753,22 +748,22 @@ class ViewerNavigationController {
   }
 
   private showPageWaiting(route: ViewerRoute): void {
-    const dashboard = !route.hash && sameDashboard(this.mountedMainUrl, route);
-    this.waiting.start(dashboard ? 'dashboard' : 'page', () => (dashboard ? this.markPeriod(route.canonical) : this.markSection(route.section)));
+    const inPlace = sharesFrame(this.mountedRoute(), route);
+    this.waiting.start(!inPlace ? 'page' : isList(route) ? 'list' : 'dashboard', () => (inPlace ? this.markChoice(route.canonical) : this.markSection(route.section)));
   }
 
-  /** Move the period marker, returning how to move it back. */
-  private markPeriod(canonical: string): () => void {
+  /** Move the marker to a choice on this screen (a period, tab or sort), returning how to move it back. */
+  private markChoice(canonical: string): () => void {
     const main = document.getElementById('main')!;
-    const links = [...main.querySelectorAll<HTMLAnchorElement>('[data-marker] > a')];
-    const old = links.find((a) => a.hasAttribute('aria-current'));
-    const next = links.find((a) => a.pathname + a.search === canonical);
-    const move = (from?: Element, to?: Element) =>
+    const next = [...main.querySelectorAll<HTMLAnchorElement>('[data-marker] > a:not([aria-current])')].find((a) => a.pathname + a.search === canonical);
+    const old = next?.parentElement!.querySelector(':scope > [aria-current]');
+    if (!next || !old) return () => {};
+    const current = old.getAttribute('aria-current')!;
+    const move = (from: Element, to: Element) =>
       slideMarkers(main, () => {
-        from?.removeAttribute('aria-current');
-        to?.setAttribute('aria-current', 'true');
+        from.removeAttribute('aria-current');
+        to.setAttribute('aria-current', current);
       });
-    if (!next) return () => {};
     move(old, next);
     return () => move(next, old);
   }
@@ -816,9 +811,18 @@ class ViewerNavigationController {
     const targetUrlKey = route.canonical;
     const mainAlreadyMounted = targetUrlKey === this.mountedMainUrl && meta.wasDrawerOpen;
 
-    const inPlace = !mainAlreadyMounted && !route.hash && sameDashboard(this.mountedMainUrl, route);
+    const from = this.mountedRoute();
+    const toward = direction(from, route);
+    const main = document.getElementById('main')!;
+    const list = isList(route);
+    const inPlace = !mainAlreadyMounted && sharesFrame(from, route) && (list || !route.hash);
+    const hadFocus = main.contains(document.activeElement);
 
-    if (!mainAlreadyMounted) this.commitMainScreen(idx, route, true, inPlace);
+    if (inPlace) this.commitMainScreen(idx, route, true, { toward, settle: () => list && this.settleList(route, state, meta) });
+    else if (!mainAlreadyMounted) {
+      this.commitMainScreen(idx, route, true);
+      if (!meta.animated) for (const el of main.children) arrive(el, toward);
+    }
     const screenRes = mainAlreadyMounted ? this.renderScreenMeta(idx, route) : null;
     if (screenRes) {
       // Restore full page metadata & shell state after closing the drawer.
@@ -827,14 +831,22 @@ class ViewerNavigationController {
     }
 
     // Focus and scroll management
-    if (inPlace) return;
+    if (inPlace) {
+      // "Show more" links to the first new row. Otherwise focus stays put, unless its control has gone.
+      const row = list && !meta.isTraverse && route.hash ? document.getElementById(route.hash.slice(1)) : null;
+      row?.setAttribute('tabindex', '-1');
+      const lost = hadFocus && !main.contains(document.activeElement) ? main.querySelector<HTMLElement>('.filters-btn') : null;
+      (row ?? lost)?.focus({ preventScroll: true });
+      return;
+    }
     if (mainAlreadyMounted) {
       // Returning from drawer to mounted page behind it: restore opening trigger focus if known.
       this.restoreFocus(state.focusKey);
       return;
     }
 
-    if (route.hash) {
+    // Going back returns to where the reader was, even if the address also names a row.
+    if (route.hash && !(meta.isTraverse && typeof state.scrollMain === 'number')) {
       const targetId = decodeURIComponent(route.hash.slice(1));
       const el = targetId ? document.getElementById(targetId) : null;
       if (el) {
@@ -847,7 +859,7 @@ class ViewerNavigationController {
 
     if (meta.isTraverse) {
       if (typeof state.scrollMain === 'number') {
-        window.scrollTo(0, state.scrollMain);
+        this.scrollBack(state.scrollMain, route, meta.navId);
       }
       if (!this.restoreFocus(state.focusKey)) {
         document.getElementById('main')?.focus({ preventScroll: true });
@@ -857,6 +869,24 @@ class ViewerNavigationController {
 
     window.scrollTo(0, 0);
     document.getElementById('main')?.focus({ preventScroll: true });
+  }
+
+  private mountedRoute(): ViewerRoute | null {
+    return parseViewerRoute(this.mountedMainUrl, location.origin);
+  }
+
+  private scrollBack(y: number, route: ViewerRoute, navId: number): void {
+    window.scrollTo(0, y);
+    // Safari then jumps to a row named in the address, even though scrolling is ours. Undo that before it is drawn.
+    if (route.hash) requestAnimationFrame(() => navId === this.navSeq && window.scrollTo(0, y));
+  }
+
+  /** A changed list stays where it is while its toolbar is in view. Back returns to where the reader was. */
+  private settleList(route: ViewerRoute, state: ViewerEntryState, meta: { isTraverse: boolean; navId: number }): void {
+    if (meta.isTraverse) return this.scrollBack(state.scrollMain ?? 0, route, meta.navId);
+    const toolbar = document.querySelector('.ph-head .toolbar')?.getBoundingClientRect();
+    const inView = toolbar && toolbar.bottom > 64 && toolbar.top < innerHeight;
+    if (!route.hash && !inView) window.scrollTo(0, 0);
   }
 
   private canGoBackInsideDrawer(state: ViewerEntryState): boolean {
@@ -878,12 +908,12 @@ class ViewerNavigationController {
     return this.screens(route, idx, ctx);
   }
 
-  private commitMainScreen(idx: ViewerIndex, route: ViewerRoute, applyMeta: boolean, inPlace = false) {
+  private commitMainScreen(idx: ViewerIndex, route: ViewerRoute, applyMeta: boolean, inPlace?: { toward: Direction; settle: () => void }) {
     const res = this.renderScreenMeta(idx, route);
     if (!res) throw new Error(`No screen rendered for ${route.canonical}`);
     const main = document.getElementById('main');
     if (!main) throw new Error('Missing #main');
-    if (inPlace) updateInPlace(main, res.html);
+    if (inPlace) updateInPlace(main, res.html, inPlace.toward, inPlace.settle);
     else main.innerHTML = res.html;
     this.mountedMainUrl = route.canonical;
     if (applyMeta) {

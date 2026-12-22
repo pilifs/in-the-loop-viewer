@@ -15,15 +15,15 @@ delete cur.show;
 const opt = (k: FilterKey, v: string) => href(path, cur, { [k]: d.f[k] === v ? null : v });
 const projects = d.reviews.projects;
 ---
-<filter-count view={view} base={path}>
+<filter-count view={view} base={path} q={Astro.url.search}>
   <div id="filters" class="fpanel" popover role="dialog" aria-label="Filters">
     <div class="fp-head"><b>Filters</b><button type="button" class="fp-x" popovertarget="filters" popovertargetaction="hide" aria-label="Close filters">×</button></div>
     {PANEL[view].map((k) => (
-      <div class="fg" role="group" aria-label={GROUP_LABEL[k]}>
+      <div class="fg" data-part={k} role="group" aria-label={GROUP_LABEL[k]}>
         <span class="label">{GROUP_LABEL[k]}</span>
         {k === 'project' ? (
           <>
-            <input type="search" class="proj-search" aria-label="Search projects" placeholder={`Search ${projects.length} projects`} hidden />
+            <input type="search" class="proj-search" aria-label="Search projects" placeholder={`Search ${projects.length} projects`} />
             <div class="opts proj-list">
               {projects.map((p) => (
                 <a class="opt" data-k="project" data-v={p.key} data-name={`${p.name} ${p.owner ?? ''}`.toLowerCase()} href={opt('project', p.key)} aria-current={d.f.project === p.key ? 'true' : undefined}>{p.name}</a>

@@ -72,7 +72,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr class:list={{ hl: r.key === d.f.project }}>
+            <tr data-row={r.key} class:list={{ hl: r.key === d.f.project }}>
               <td>
                 <a class="pj" href={href('/proofs', drillQuery, { project: r.key })}>
                   <b>{r.name}</b>

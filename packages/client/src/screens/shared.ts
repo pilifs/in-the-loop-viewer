@@ -339,10 +339,11 @@ export function renderProofsHeader(opts: {
   const cur = current(url);
   delete cur.show;
   delete cur.sort;
-  const tabs: Array<[View, string, number]> = [
-    ['proofs', 'All changes', counts.proofs],
-    ['projects', 'Projects', counts.projects],
-    ['issues', 'Confirmed findings', counts.issues],
+  // Each count keeps the width of its unfiltered total, so filtering never nudges the tabs.
+  const tabs: Array<[View, string, number, number]> = [
+    ['proofs', 'All changes', counts.proofs, all.changes],
+    ['projects', 'Projects', counts.projects, all.projects.all],
+    ['issues', '<span class="desk-only">Confirmed findings</span><span class="phone-only">Findings</span>', counts.issues, all.issues.all],
   ];
   const n = chipList.length;
   const sort = url.searchParams.get('sort') ?? 'reviewed';
@@ -357,14 +358,14 @@ export function renderProofsHeader(opts: {
   const optHref = (k: FilterKey, v: string) => href(path, fpCur, { [k]: f[k] === v ? null : v });
   const projects = idx.doc.projectLabels;
 
-  const filterPanelHtml = `<filter-count view="${view}" base="${path}">
+  const filterPanelHtml = `<filter-count view="${view}" base="${path}" q="${escHtml(url.search)}">
     <div id="filters" class="fpanel" popover role="dialog" aria-label="Filters">
       <div class="fp-head"><b>Filters</b><button type="button" class="fp-x" popovertarget="filters" popovertargetaction="hide" aria-label="Close filters">×</button></div>
       ${PANEL[view]
         .map((k) => {
           const inner =
             k === 'project'
-              ? `<input type="search" class="proj-search" aria-label="Search projects" placeholder="Search ${projects.length} projects" hidden />
+              ? `<input type="search" class="proj-search" aria-label="Search projects" placeholder="Search ${projects.length} projects" />
                  <div class="opts proj-list">${projects
                    .map(
                      (p) =>
@@ -377,7 +378,7 @@ export function renderProofsHeader(opts: {
                       `<a class="opt" data-k="${k}" data-v="${v}" href="${escHtml(optHref(k, v))}"${f[k] === v ? ' aria-current="true"' : ''}>${escHtml(l)}</a>`,
                   )
                   .join('')}</div>`;
-          return `<div class="fg" role="group" aria-label="${escHtml(GROUP_LABEL[k])}">
+          return `<div class="fg" data-part="${k}" role="group" aria-label="${escHtml(GROUP_LABEL[k])}">
             <span class="label">${escHtml(GROUP_LABEL[k])}</span>
             ${inner}
             ${k === 'source' ? `<span class="small">${escHtml(idx.t('proofs.synthetic-note'))}</span>` : ''}
@@ -406,26 +407,30 @@ export function renderProofsHeader(opts: {
         </div>`;
 
   return `<div class="ph-head">
-    <span class="kicker-accent kicker">${escHtml(label)} · ALL TIME · SINCE ${escHtml(dayMonthYear(idx.doc.meta.started).toUpperCase())}</span>
+    <span class="kicker-accent kicker">${escHtml(label)}<span class="desk-only">${view === 'issues' ? ` · ${escHtml(idx.doc.meta.tenant.name.toUpperCase())}` : ''} · ALL TIME</span> · SINCE ${escHtml(dayMonthYear(idx.doc.meta.started).toUpperCase())}</span>
     <h1 class="title big">${escHtml(title)}</h1>
     <p class="lead tight">${escHtml(intro)}</p>
     ${figuresHtml}
     <div class="toolbar">
-      <nav class="seg" aria-label="Proof views">${tabs
+      <nav class="seg" data-marker aria-label="Proof views">${tabs
         .map(
-          ([v, l, k]) =>
-            `<a href="${escHtml(href(VIEW_PATH[v], cur))}"${v === view ? ' aria-current="page"' : ''}>${escHtml(l)}<span class="k">(${int(k)})</span></a>`,
+          ([v, l, k, total]) =>
+            `<a href="${escHtml(href(VIEW_PATH[v], cur))}"${v === view ? ' aria-current="page"' : ''}>${l}<span class="k" style="min-width:${int(total).length + 2}ch">(${int(k)})</span></a>`,
         )
         .join('')}</nav>
       <div class="tools-r">
-        ${sorts ? `<div class="sorts" role="group" aria-label="Sort"><span class="small">Sort</span>${sorts.map((s) => `<a href="${escHtml(href(VIEW_PATH[view], cur, { sort: s.key }))}"${s.key === sort ? ' aria-current="true"' : ''}>${escHtml(s.label)}</a>`).join('')}</div>` : ''}
-        <span class="label count">${escHtml(countLabel(view, shown))}${view === 'proofs' ? ' · NEWEST FIRST' : ''}</span>
+        ${sorts ? `<div class="sorts" data-marker role="group" aria-label="Sort"><span class="small">Sort</span>${sorts.map((s) => `<a href="${escHtml(href(VIEW_PATH[view], cur, { sort: s.key }))}"${s.key === sort ? ' aria-current="true"' : ''} data-t="${escHtml(s.label)}">${escHtml(s.label)}</a>`).join('')}</div>` : ''}
+        ${
+          // The tab already shows the count, so the filters can take the label's place without adding a line.
+          n > 0
+            ? `<div class="chips" role="group" aria-label="Filters applied"><span class="small">Filtered by</span><div class="chip-list">${chipList.map((ch) => `<a class="chip ${ch.state}" href="${escHtml(ch.href)}" aria-label="${escHtml(`Remove filter ${ch.label}`)}"${ch.state === 'unused' ? ' title="Kept from another view; it does not apply to this table"' : ch.state === 'highlighted' ? ' title="Kept from another view; its row is highlighted"' : ''}><span class="t">${escHtml(ch.label)}</span><span aria-hidden="true" class="x">×</span></a>`).join('')}<a class="small clear" href="${path}">Clear all</a></div></div>`
+            : `<span class="label count">${escHtml(countLabel(view, shown))}${view === 'proofs' ? ' · NEWEST FIRST' : ''}</span>`
+        }
         <button class="filters-btn${n > 0 ? ' on' : ''}" popovertarget="filters" aria-haspopup="dialog">
           ${iconSvg('filter', 16)}Filters${n > 0 ? `<span class="badge">${n}</span><span class="sr-only"> applied</span>` : ''}
         </button>
       </div>
       ${filterPanelHtml}
     </div>
-    ${n > 0 ? `<div class="chips" role="group" aria-label="Filters applied"><span class="small">Filtered by</span><div class="chip-list">${chipList.map((ch) => `<a class="chip ${ch.state}" href="${escHtml(ch.href)}" aria-label="${escHtml(`Remove filter ${ch.label}`)}"${ch.state === 'unused' ? ' title="Kept from another view; it does not apply to this table"' : ch.state === 'highlighted' ? ' title="Kept from another view; its row is highlighted"' : ''}><span class="t">${escHtml(ch.label)}</span><span aria-hidden="true" class="x">×</span></a>`).join('')}</div><a class="small clear" href="${path}">Clear all</a></div>` : ''}
   </div>`;
 }

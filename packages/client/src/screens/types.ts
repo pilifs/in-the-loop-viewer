@@ -57,14 +57,25 @@ export interface ScreenResult {
 
 export type ScreenRegistry = (route: ViewerRoute, idx: ViewerIndex, ctx: ScreenRenderContext) => ScreenResult | null;
 
+export interface DrawerEntryOptions {
+  showBack: boolean;
+  isTraverse: boolean;
+  navId: number;
+  /** Direction of travel for content already on screen; `none` updates it in place. */
+  travel: 'deeper' | 'back' | 'none';
+}
+
 export interface DrawerController {
   renderEntry(
     idx: ViewerIndex,
     route: ViewerRoute,
     state: ViewerEntryState,
-    opts: { showBack: boolean; isTraverse: boolean; navId: number },
+    opts: DrawerEntryOptions,
   ): void;
+  /** Remove the panel and its content at once, as when its proof is withdrawn. */
   closeSilent(): void;
+  /** Close for the reader: the page is usable immediately while the panel slides away. */
+  leave(instant?: boolean): void;
   isOpen(): boolean;
   isReadingProof?(): boolean;
   refreshWithIndex?(idx: ViewerIndex): void;

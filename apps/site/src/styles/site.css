@@ -3,6 +3,9 @@
    Lora display serif paired with IBM Plex Sans body and IBM Plex Mono metadata. */
 @layer reset, tokens, base, layout, components, utilities;
 
+/* How strongly a control shows a press: 1 while held, fading to 0 on release (press.ts). */
+@property --press { syntax: '<number>'; inherits: false; initial-value: 0; }
+
 @layer reset {
   *, *::before, *::after { box-sizing: border-box; }
   body, h1, h2, h3, h4, p, ol, ul, dl, dd, figure { margin: 0; }
@@ -45,7 +48,13 @@
     --serif: 'Lora', 'IBM Plex Serif', Georgia, serif;
     --page: 1180px;
     --gutter: 32px;
+    /* Motion: the same values as MOTION in packages/client/src/motion.ts. */
     --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+    --t-press: 220ms;
+    --t-quick: 140ms;
+    --t-base: 220ms;
+    --t-enter: 280ms;
+    --t-exit: 200ms;
     --shadow: 0 8px 28px rgb(20 47 41 / 0.12);
     color-scheme: light;
   }
@@ -70,9 +79,9 @@
     background: var(--paper); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.5;
     font-variant-numeric: tabular-nums; min-height: 100dvh; display: flex; flex-direction: column;
   }
-  a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; -webkit-tap-highlight-color: rgb(9 104 83 / 0.14); transition: color 120ms var(--ease), background-color 120ms var(--ease), border-color 120ms var(--ease), box-shadow 120ms var(--ease); }
+  a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; -webkit-tap-highlight-color: var(--tap, rgb(9 104 83 / 0.14)); transition: color 120ms var(--ease), background-color 120ms var(--ease), border-color 120ms var(--ease), box-shadow 120ms var(--ease); }
   a:hover { color: var(--accent); text-decoration-color: currentColor; }
-  button { touch-action: manipulation; -webkit-tap-highlight-color: rgb(9 104 83 / 0.14); transition: color 120ms var(--ease), background-color 120ms var(--ease), border-color 120ms var(--ease), box-shadow 120ms var(--ease), transform 120ms var(--ease); }
+  button { touch-action: manipulation; -webkit-tap-highlight-color: var(--tap, rgb(9 104 83 / 0.14)); transition: color 120ms var(--ease), background-color 120ms var(--ease), border-color 120ms var(--ease), box-shadow 120ms var(--ease), transform 120ms var(--ease); }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   [hidden] { display: none !important; }
   h1, h2 { font-family: var(--display); font-weight: 400; letter-spacing: -0.03em; }
@@ -113,6 +122,7 @@
   }
   .nav a:hover, .nav button.more:hover { color: var(--accent); }
   .nav a[aria-current='page'] { color: var(--accent); font-weight: 600; }
+  .nav > a { flex-direction: column; align-items: center; justify-content: center; }
   .nav a[aria-current='page']::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2.5px; background: var(--accent); }
   .tools { display: flex; align-items: center; gap: 4px; }
   .icon-btn { width: 44px; height: 44px; border-radius: 6px; display: flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--ink); cursor: pointer; text-decoration: none; }
@@ -200,6 +210,15 @@
   .tabs nav a:hover { color: var(--accent); }
   .tabs nav a[aria-current='page'], .tabs nav a[aria-current='true'] { color: var(--accent); font-weight: 600; border-bottom-color: var(--accent); }
   @media (max-width: 759px) { .tabs nav { gap: 16px; font-size: 13.5px; } }
+
+  /* Links whose current item turns bold: an unseen bold copy (data-t) holds the width, so choosing one
+     never nudges its neighbours. ::after is the marker, which slides between items (motion.ts). */
+  [data-marker] { position: relative; isolation: isolate; }
+  [data-marker] > a { position: relative; }
+  [data-marker] > a[data-t]::before { content: attr(data-t); height: 0; overflow: hidden; visibility: hidden; font-weight: 700; }
+  [data-marker] > a::after { transform-origin: 0 50%; }
+  .tabs nav[data-marker] a { flex-direction: column; justify-content: center; border-bottom: 0; }
+  .tabs nav[data-marker] a[aria-current]::after { content: ''; position: absolute; inset: auto 0 0; height: 2px; background: var(--accent); }
 
   /* stat tiles */
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); border-bottom: 1px solid var(--rule); }
@@ -325,27 +344,38 @@
   .proof-hint.show { opacity: 1; visibility: visible; }
   .proof-hint b { display: block; margin-bottom: 3px; color: #a8dccb; font-size: 12px; font-family: var(--mono); letter-spacing: 0.02em; }
 
+  /* The proof panel: a drawer from the right, or a card from below on phones. drawer-motion.ts moves
+     it. The scrim is separate from ::backdrop so it can fade after the dialog has closed. */
+  .ed-scrim { position: fixed; inset: 0; z-index: 75; background: rgb(20 47 41 / 0.36); opacity: 0; pointer-events: none; transition: opacity var(--t-exit) var(--ease); }
+  .ed-scrim.on { opacity: 1; transition-duration: var(--t-enter); }
   dialog.explorer-dialog {
     background: var(--paper); color: var(--ink); position: fixed; inset: 0 0 0 auto; margin: 0; border: 0;
     border-left: 1px solid var(--rule); box-shadow: -8px 0 42px rgb(20 47 41 / 0.16);
-    max-width: min(100%, 510px); width: 100%; max-height: none; height: 100dvh; padding: 0; overscroll-behavior: contain;
+    max-width: min(100%, 510px); width: 100%; max-height: none; height: 100dvh; padding: 0;
+    overflow: hidden auto; overscroll-behavior: contain;
   }
-  dialog.explorer-dialog::backdrop { background: rgb(20 47 41 / 0.36); }
-  dialog.explorer-dialog[open]::backdrop { animation: drawer-fade 80ms var(--ease); }
+  dialog.explorer-dialog::backdrop { background: transparent; }
+  dialog.explorer-dialog.leaving { display: block; z-index: 80; pointer-events: none; }
   dialog.explorer-dialog.peek {
     inset: auto 0 0; margin: 0 auto; height: auto; max-height: 84dvh; max-width: min(100%, 520px);
     border-left: 0; border-top: 1px solid var(--ink); border-radius: 14px 14px 0 0;
   }
-  @keyframes drawer-fade { from { opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) {
-    dialog.explorer-dialog[open], dialog.explorer-dialog[open]::backdrop { animation: none !important; }
+  @media (max-width: 759px) {
+    /* A sliver of the page stays in view above the card. */
+    dialog.explorer-dialog:not(.peek) {
+      inset: auto 0 0; height: calc(100dvh - 24px); max-width: none;
+      border-left: 0; border-top: 1px solid var(--ink); border-radius: 14px 14px 0 0;
+    }
   }
+  .ed-ghost { position: absolute; left: 0; right: 0; overflow: hidden; pointer-events: none; }
   .ed-statements { margin-top: 24px; border-top: 1px solid var(--rule); }
   .ed-statements > summary { cursor: pointer; min-height: 44px; padding: 12px 0; font-weight: 600; color: var(--accent); }
   .ed-statements > summary:hover { text-decoration: underline; }
   body:has(dialog.explorer-dialog[open]) { overflow: hidden; }
-  .ed-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 18px; border-bottom: 1px solid var(--rule); position: sticky; top: 0; background: var(--paper); z-index: 3; }
-  .ed-crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .ed-top { display: flex; justify-content: flex-end; align-items: center; min-height: 65px; padding: 10px 18px; border-bottom: 1px solid var(--rule); position: sticky; top: 0; background: var(--paper); z-index: 3; }
+  /* The title is centred on its own, so the Back button can come and go without moving it. */
+  .ed-crumbs { margin-right: auto; }
+  .ed-crumbs .label { position: absolute; left: 50%; top: 50%; translate: -50% -50%; white-space: nowrap; }
   .ed-back { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; background: none; border: 0; color: var(--accent); font-weight: 600; font-size: 14px; cursor: pointer; }
   .ed-back:hover { text-decoration: underline; }
   .ed-body { padding: 22px 24px 40px; overflow-wrap: anywhere; }
@@ -379,6 +409,11 @@
 }
 
 @layer utilities {
+  [data-press] {
+    --press: 1; --tint: 9 104 83;
+    background-image: linear-gradient(rgb(var(--tint) / calc(var(--press) * 0.16)), rgb(var(--tint) / calc(var(--press) * 0.16)));
+  }
+  :is(.btn.solid, .btn.dark, .btn.blue, .fab, .sheet-close, .filters-btn.on, .opt[aria-current], .seg a[aria-current])[data-press] { --tint: 251 250 244; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   .muted { color: var(--muted); }
   .nowrap { white-space: nowrap; }

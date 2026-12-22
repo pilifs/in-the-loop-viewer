@@ -23,11 +23,13 @@ const q = Astro.url.searchParams.get('period');
 const period: Period = (PERIODS as readonly string[]).includes(q ?? '') ? (q as Period) : 'all';
 
 const snap = await measure(Astro.locals.timings, 'snap', () => snapshot(tenant));
-const [c, sum, proofs, home, trends, queue] = await measure(Astro.locals.timings, 'docs', () =>
+const [c, sum, proofs, allProofs, home, trends, queue] = await measure(Astro.locals.timings, 'docs', () =>
   Promise.all([
     chromeFromSnapshot(tenant, snap),
     doc(tenant, 'summary', `summary/${period}`, snap),
     doc(tenant, 'proofs', `proofs/${period}`, snap),
+    // The board always shows every claim and lights the chosen period's.
+    doc(tenant, 'proofs', 'proofs/all', snap),
     doc(tenant, 'home', 'home', snap),
     doc(tenant, 'trends', 'trends', snap),
     doc(tenant, 'queue', 'queue', snap),
@@ -37,6 +39,7 @@ const [c, sum, proofs, home, trends, queue] = await measure(Astro.locals.timings
 const verifiedParam = periodToVerified(period);
 const baseQuery: Record<string, string> = verifiedParam ? { verified: verifiedParam } : {};
 const claimTotal = totalClaims(proofs.outcomes);
+const inPeriod = period === 'all' ? '' : ` from this ${period}`;
 const prCount = proofs.pullRequests ?? proofs.mergedPrs;
 const prProjects = proofs.projects.pullRequests ?? proofs.projects.openSource;
 
@@ -114,12 +117,12 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
     <div class="editorial-bar">
       <span class="kicker-accent">From the Java proof factory</span>
       <div class="period-bar">
-        <nav class="period-links" aria-label="Time range">
+        <span class="label range-dates">{rangeLabel}</span>
+        <nav class="period-links" data-marker aria-label="Time range">
           {periodTabs.map(([p, label]) => (
-            <a href={href('/', {}, { period: p })} aria-current={p === period ? 'true' : undefined}>{label}</a>
+            <a href={href('/', {}, { period: p })} data-t={label} aria-current={p === period ? 'true' : undefined}>{label}</a>
           ))}
         </nav>
-        <span class="label range-dates">{rangeLabel}</span>
       </div>
     </div>
 
@@ -130,38 +133,31 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
 
     <section class="hero-board" aria-label="Proof board and featured proof">
       <div class="board-panel">
-        {claimTotal > 0 ? (
-          <a
-            class="plot-link tile-interactive"
-            href={claimsHref}
-            data-explore="claims"
-            data-period={period}
-            data-peek="true"
-            data-hint-title={`${int(claimTotal)} claims examined`}
-            data-hint-body={`Across ${int(proofs.withClaims)} claim-bearing changes (${int(proofs.withoutClaims)} further records have no claims yet). Each square represents one claim.`}
-            data-peek-cta={`Browse ${int(proofs.withClaims)} changes`}
-          >
-            <span class="plot-top">
-              <span class="plot-figure">
-                <b class="plot-num">{int(claimTotal)}</b>
-                <span class="plot-label">claims examined</span>
-              </span>
-              <span class="label">1 square = 1 claim</span>
-            </span>
-            <ClaimBoardSvg outcomes={proofs.outcomes} idPrefix={`hm-${period}`} />
-          </a>
-        ) : (
-          <div class="plot-empty">
+        <a
+          class="plot-link tile-interactive"
+          {...(claimTotal > 0 && {
+            href: claimsHref,
+            'data-explore': 'claims',
+            'data-period': period,
+            'data-peek': 'true',
+            'data-hint-title': `${int(claimTotal)} claims examined`,
+            'data-hint-body': `Across ${int(proofs.withClaims)} claim-bearing changes (${int(proofs.withoutClaims)} further records have no claims yet). Each ${inPeriod ? 'lit ' : ''}square represents one claim${inPeriod}.`,
+            'data-peek-cta': `Browse ${int(proofs.withClaims)} changes`,
+          })}
+        >
+          <span class="plot-top">
             <span class="plot-figure">
-              <b class="plot-num">0</b>
-              <span class="plot-label">claims examined in this UTC {period}</span>
+              <span class="plot-label">Claims examined</span>
+              <b class="plot-num" data-n={claimTotal}>{int(claimTotal)}</b>
             </span>
-            <p class="note">
-              No changes were recorded on {dayMonthYear(sum.window.to)} (UTC). Try a broader window:{' '}
-              <a href="/?period=week">Week</a> · <a href="/?period=month">Month</a> · <a href="/">All time</a>.
-            </p>
-          </div>
-        )}
+            <span class="label">{inPeriod ? `Lit = this ${period}` : '1 square = 1 claim'}</span>
+          </span>
+          <ClaimBoardSvg lit={proofs.outcomes} all={allProofs.outcomes} />
+        </a>
+        <p class="plot-note note" hidden={claimTotal > 0}>
+          No changes were recorded on {dayMonthYear(sum.window.to)} (UTC). Try a broader window:{' '}
+          <a href="/?period=week">Week</a> · <a href="/?period=month">Month</a> · <a href="/">All time</a>.
+        </p>
 
         <div class="outcome-grid">
           {outcomeItems.map((o) => (
@@ -182,7 +178,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
                 <span class="swatch" aria-hidden="true"></span>
                 <span>{o.label}</span>
               </span>
-              <b class="out-num">{int(o.count)}</b>
+              <b class="out-num" data-n={o.count}>{int(o.count)}</b>
             </a>
           ))}
         </div>
@@ -195,7 +191,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
               <Icon name="pr" size={14} />
               <span>Featured proof · {featured.name} {featured.ref}</span>
             </span>
-            {period !== 'all' && <span class="label fc-exc">All time</span>}
+            <span class="label fc-exc" data-quiet={period === 'all' ? '' : undefined}>All time</span>
           </div>
 
           <h2 id="featured-heading" class="fc-title">
@@ -238,7 +234,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
         data-peek-cta={`Browse ${int(proofs.changes)} changes`}
       >
         <span class="m-label"><Icon name="check" size={16} /><span>Changes reviewed</span></span>
-        <b class="m-num">{int(proofs.changes)}</b>
+        <b class="m-num" data-n={proofs.changes}>{int(proofs.changes)}</b>
         <small>Open source + synthetic</small>
       </a>
 
@@ -253,7 +249,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
         data-peek-cta={`Browse ${int(prCount)} pull requests`}
       >
         <span class="m-label"><Icon name="pr" size={16} /><span>Pull requests</span></span>
-        <b class="m-num">{int(prCount)}</b>
+        <b class="m-num" data-n={prCount}>{int(prCount)}</b>
         <small>Open source</small>
       </a>
 
@@ -268,7 +264,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
         data-peek-cta={`Browse ${int(prProjects)} projects`}
       >
         <span class="m-label"><Icon name="book" size={16} /><span>Java projects</span></span>
-        <b class="m-num">{int(prProjects)}</b>
+        <b class="m-num" data-n={prProjects}>{int(prProjects)}</b>
         <small>With pull requests</small>
       </a>
 
@@ -281,7 +277,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
         data-peek-cta="See factory jobs"
       >
         <span class="m-label"><Icon name="jobs" size={16} /><span>Factory jobs</span></span>
-        <b class="m-num">{int(sum.jobs)}</b>
+        <b class="m-num" data-n={sum.jobs}>{int(sum.jobs)}</b>
         <small>{period === 'all' ? 'All recorded jobs' : `In this ${period}`}</small>
       </a>
     </section>
@@ -328,7 +324,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
             data-peek-cta="View commit trends"
           >
             <span class="m-label"><Icon name="commits" size={15} /><span>Commits</span></span>
-            <b class="f-num">{int(sum.commits)}</b>
+            <b class="f-num" data-n={sum.commits}>{int(sum.commits)}</b>
             <small>{int(commits7)} in the last week</small>
           </a>
 
@@ -343,7 +339,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
             data-peek-cta="Explore model usage"
           >
             <span class="m-label"><Icon name="calls" size={15} /><span>Model calls</span></span>
-            <b class="f-num">{compact(sum.modelCalls)}</b>
+            <b class="f-num" data-n={sum.modelCalls} data-fmt="compact">{compact(sum.modelCalls)}</b>
             <small>Across {sum.byModel.length} models</small>
           </a>
 
@@ -356,7 +352,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
             data-peek-cta="Explore token usage"
           >
             <span class="m-label"><Icon name="code" size={15} /><span>Input tokens</span></span>
-            <b class="f-num">{compact(sum.tokensIn)}</b>
+            <b class="f-num" data-n={sum.tokensIn} data-fmt="compact">{compact(sum.tokensIn)}</b>
             <small>{pct(sum.cacheHitRatio)} cache hits</small>
           </a>
 

@@ -15,7 +15,10 @@
 
   /* ---- Shared components ------------------------------------------------------------------- */
   .claim-matrix { width: 100%; height: auto; display: block; margin-top: 12px; }
-  .claim-matrix [data-mark] { transition: opacity 140ms var(--ease); }
+  .claim-matrix [data-mark] { transition: opacity var(--t-quick) var(--ease); }
+  /* Claims outside the chosen period stay in place, dimmed. */
+  .claim-matrix .cm-rest { opacity: 0.2; }
+  .claim-matrix [data-mark='open'] .cm-rest { opacity: 0.38; }
 
   .schematic-box {
     background-color: var(--schematic);
@@ -264,7 +267,9 @@
   .pg-home .period-links { display: flex; align-items: center; gap: 2px; }
   .pg-home .period-links a {
     display: inline-flex;
+    flex-direction: column;
     align-items: center;
+    justify-content: center;
     min-height: 44px;
     padding: 0 10px;
     font-size: 13.5px;
@@ -273,7 +278,8 @@
     border-radius: 5px;
   }
   .pg-home .period-links a:hover { background: var(--hover); color: var(--accent); }
-  .pg-home .period-links a[aria-current='true'] { color: var(--accent); font-weight: 700; background: var(--wash); }
+  .pg-home .period-links a[aria-current='true'] { color: var(--accent); font-weight: 700; }
+  .pg-home .period-links a[aria-current='true']::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 5px; background: var(--hover); }
   .pg-home .range-dates { white-space: nowrap; }
 
   .pg-home .masthead { padding: 18px 0 20px; display: flex; flex-direction: column; gap: 8px; }
@@ -288,8 +294,8 @@
   }
 
   .pg-home .board-panel {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-rows: 1fr auto;
     min-width: 0;
     border: 1px solid var(--rule);
     border-radius: 8px;
@@ -297,25 +303,36 @@
     overflow: hidden;
   }
   .pg-home .plot-link {
+    grid-area: 1 / 1;
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 14px;
-    flex: 1;
-    padding: 20px 24px 14px;
+    gap: 6px;
+    min-width: 0;
+    padding: 18px 24px 14px;
     text-decoration: none;
     color: var(--ink);
   }
-  .pg-home .plot-empty {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    flex: 1;
-    padding: 24px;
+  .pg-home .plot-link:not([href]) { pointer-events: none; }
+  /* Sits over the dimmed squares, so a quiet period keeps the board's size. */
+  .pg-home .plot-note {
+    grid-area: 1 / 1;
+    place-self: center;
+    z-index: 1;
+    max-width: min(46ch, 100% - 48px);
+    margin-top: 72px;
+    padding: 14px 18px;
+    text-align: center;
+    background: var(--paper);
+    border: 1px solid var(--rule-2);
+    border-radius: 6px;
+    animation: appear var(--t-enter) var(--ease);
   }
-  .pg-home .plot-empty a { color: var(--accent); font-weight: 600; }
-  .pg-home .plot-top { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
-  .pg-home .plot-figure { display: flex; align-items: baseline; gap: 10px; }
+  @keyframes appear { from { opacity: 0; transform: translateY(6px); } }
+  .pg-home .plot-note a { color: var(--accent); font-weight: 600; }
+  .pg-home .plot-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .pg-home .plot-top .label { white-space: nowrap; }
+  .pg-home .plot-figure { display: flex; flex-direction: column; gap: 4px; }
   .pg-home .plot-num { font-family: var(--display); font-size: clamp(2.1rem, 3.2vw, 2.85rem); font-weight: 400; line-height: 1; letter-spacing: -0.04em; }
   .pg-home .plot-label { font-size: 16px; font-weight: 600; color: var(--ink); }
 
@@ -359,7 +376,8 @@
   }
   .pg-home .fc-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .pg-home .fc-kicker { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; }
-  .pg-home .fc-exc { padding: 2px 7px; border: 1px solid var(--rule-2); border-radius: 999px; background: var(--paper); font-size: 10.5px; }
+  .pg-home .fc-exc[data-quiet] { visibility: hidden; }
+  .pg-home .fc-exc { white-space: nowrap; padding: 2px 7px; border: 1px solid var(--rule-2); border-radius: 999px; background: var(--paper); font-size: 10.5px; }
   .pg-home .fc-title { font-family: var(--display); font-size: clamp(1.75rem, 2.35vw, 2.25rem); font-weight: 400; line-height: 1.07; letter-spacing: -0.04em; color: var(--ink); }
   .pg-home .fc-title a { color: inherit; text-decoration: none; display: inline-block; }
   .pg-home .fc-title a:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
@@ -470,13 +488,22 @@
   }
   @media (max-width: 759px) {
     .pg-home { padding-top: 10px; }
-    .pg-home .editorial-bar { padding-bottom: 6px; gap: 4px 10px; }
-    .pg-home .range-dates { display: none; }
+    /* One column: the featured proof, then the period filter directly above the board it changes. */
+    .pg-home .editorial-bar, .pg-home .hero-board { display: contents; }
+    .pg-home .editorial-bar .kicker-accent { padding: 8px 0 10px; border-bottom: 1px solid var(--ink); }
+    .pg-home .masthead { order: 1; }
+    .pg-home .featured-card { order: 2; }
+    .pg-home .period-bar { order: 3; margin: 18px 0 8px; }
+    .pg-home .board-panel { order: 4; }
+    .pg-home .metric-strip { order: 5; }
+    .pg-home .lower-pair { order: 6; }
+    .pg-home .period-links { width: 100%; }
+    .pg-home .period-links a { flex: 1; }
+    .pg-home .range-dates, .pg-home .fc-exc { display: none; }
     .pg-home .masthead { padding: 10px 0 12px; gap: 5px; }
     .pg-home .masthead h1 { font-size: 1.75rem; }
     .pg-home .subtitle { font-size: 14.5px; line-height: 1.42; }
-    .pg-home .hero-board { gap: 14px; }
-    .pg-home .featured-card { order: -1; padding: 14px 16px; gap: 8px; }
+    .pg-home .featured-card { padding: 14px 16px; gap: 8px; }
     .pg-home .fc-title { font-size: 1.6rem; }
     .pg-home .fc-summary { font-size: 14px; }
     .pg-home .plot-link { padding: 14px 14px 10px; }

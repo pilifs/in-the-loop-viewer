@@ -3,6 +3,7 @@
  * in structure, classes, ARIA attributes, and canonical hrefs.
  */
 import type { BrowseChange, Period, PeriodWindow, QueueDoc, RecentDoc, TrendsDoc } from '@loop/contract';
+import { BOARD_ORDER, boardRows, claimPath, PITCH, SQUARE } from '../claim-grid.ts';
 import { PENDING_BRIEF } from './coverage.ts';
 import { href } from '@loop/contract/canonical';
 import {
@@ -84,74 +85,48 @@ export function renderMixBar(o: Record<string, number>): string {
   return `<span class="mix" aria-hidden="true"><span class="e" style="width:${w(o.established)}"></span><span class="b" style="width:${w(o.observed)}"></span><span class="r" style="width:${w(o.refuted)}"></span><span class="u" style="width:${w(o.open)}"></span></span>`;
 }
 
-export function renderClaimBoardSvg(outcomes: Record<string, number>, idPrefix = 'cb'): string {
-  const order = [
-    { key: 'established', label: 'Established', color: 'var(--est)' },
-    { key: 'observed', label: 'Observed', color: 'var(--obs)' },
-    { key: 'refuted', label: 'Refuted', color: 'var(--ref)' },
-    { key: 'open', label: 'Left open', color: 'var(--open)' },
-  ] as const;
-  const counts = order.map((o) => ({ ...o, count: Math.max(0, outcomes[o.key] ?? 0) }));
-  const total = counts.reduce((s, o) => s + o.count, 0);
+const BOARD_OUTCOMES: Record<(typeof BOARD_ORDER)[number], { label: string; color: string }> = {
+  established: { label: 'Established', color: 'var(--est)' },
+  observed: { label: 'Observed', color: 'var(--obs)' },
+  refuted: { label: 'Refuted', color: 'var(--ref)' },
+  open: { label: 'Left open', color: 'var(--open)' },
+};
+
+/**
+ * The claim board: one square for every claim in `all`, with those in `lit` (the chosen period) at
+ * full strength. Two paths per outcome under one square-grid mask, never one element per claim.
+ */
+export function renderClaimBoardSvg(lit: Record<string, number>, all: Record<string, number> = lit): string {
+  let start = 0;
+  const groups = BOARD_ORDER.map((key) => {
+    const count = Math.max(0, all[key] ?? 0);
+    const group = { key, ...BOARD_OUTCOMES[key], start, count, lit: Math.min(count, Math.max(0, lit[key] ?? 0)) };
+    start += count;
+    return group;
+  });
+  const total = start;
   if (total <= 0) return '';
-
-  const rows = total > 800 ? 28 : total > 240 ? 14 : total > 60 ? 8 : Math.max(1, Math.min(6, total));
+  const rows = boardRows(total);
   const cols = Math.ceil(total / rows);
-  const pitch = 10;
-  const sq = 7;
-  const vbW = cols * pitch - (pitch - sq);
-  const vbH = rows * pitch - (pitch - sq);
+  const width = cols * PITCH - (PITCH - SQUARE);
+  const height = rows * PITCH - (PITCH - SQUARE);
+  const litTotal = groups.reduce((sum, g) => sum + g.lit, 0);
+  const summary = `${litTotal === total ? int(total) : `${int(litTotal)} of ${int(total)}`} claims grouped by outcome: ${groups.map((g) => `${int(g.lit)} ${g.label.toLowerCase()}`).join(', ')}. Each square represents one claim.`;
 
-  const spanRects = (start: number, count: number) => {
-    if (count <= 0) return '';
-    const end = start + count;
-    const c0 = Math.floor(start / rows);
-    const r0 = start % rows;
-    const c1 = Math.floor((end - 1) / rows);
-    const r1 = (end - 1) % rows;
-    const rects: Array<{ x: number; y: number; w: number; h: number }> = [];
-    if (c0 === c1) {
-      rects.push({ x: c0 * pitch, y: r0 * pitch, w: pitch, h: (r1 - r0 + 1) * pitch });
-    } else {
-      let midStart = c0;
-      if (r0 > 0) {
-        rects.push({ x: c0 * pitch, y: r0 * pitch, w: pitch, h: (rows - r0) * pitch });
-        midStart = c0 + 1;
-      }
-      const midEnd = r1 < rows - 1 ? c1 : c1 + 1;
-      if (midEnd > midStart) {
-        rects.push({ x: midStart * pitch, y: 0, w: (midEnd - midStart) * pitch, h: rows * pitch });
-      }
-      if (r1 < rows - 1) {
-        rects.push({ x: c1 * pitch, y: 0, w: pitch, h: (r1 + 1) * pitch });
-      }
-    }
-    return rects.map((r) => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" />`).join('');
-  };
-
-  let cursor = 0;
-  const groups = counts
-    .map((o) => {
-      const rects = spanRects(cursor, o.count);
-      cursor += o.count;
-      return `<g data-mark="${o.key}" fill="${o.color}">${rects}</g>`;
-    })
-    .join('');
-
-  const patId = `${idPrefix}-pat`;
-  const maskId = `${idPrefix}-mask`;
-  const ariaSummary = `${int(total)} claims grouped by outcome: ${counts.map((c) => `${int(c.count)} ${c.label.toLowerCase()}`).join(', ')}. Each square represents one claim.`;
-
-  return `<svg class="claim-matrix" viewBox="0 0 ${vbW} ${vbH}" role="img" aria-label="${escHtml(ariaSummary)}" data-rows="${rows}" data-cols="${cols}" data-counts="${counts.map((c) => `${c.key}:${c.count}`).join(',')}">
+  return `<svg class="claim-matrix" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escHtml(summary)}" data-rows="${rows}" data-cols="${cols}" data-counts="${groups.map((g) => `${g.key}:${g.count}`).join(',')}">
     <defs>
-      <pattern id="${patId}" width="${pitch}" height="${pitch}" patternUnits="userSpaceOnUse">
-        <rect width="${sq}" height="${sq}" rx="1" fill="#ffffff" />
+      <pattern id="cm-pat" width="${PITCH}" height="${PITCH}" patternUnits="userSpaceOnUse">
+        <rect width="${SQUARE}" height="${SQUARE}" rx="1" fill="#ffffff" />
       </pattern>
-      <mask id="${maskId}">
-        <rect width="${vbW}" height="${vbH}" fill="url(#${patId})" />
+      <mask id="cm-mask">
+        <rect width="${width}" height="${height}" fill="url(#cm-pat)" />
       </mask>
     </defs>
-    <g mask="url(#${maskId})">${groups}</g>
+    <g mask="url(#cm-mask)">${groups
+      .map(
+        (g) => `<g data-mark="${g.key}" data-start="${g.start}" data-lit="${g.lit}" fill="${g.color}"><path class="cm-rest" d="${claimPath(g.start, g.count, rows)}" /><path class="cm-lit" d="${claimPath(g.start, g.lit, rows)}" /></g>`,
+      )
+      .join('')}</g>
   </svg>`;
 }
 
@@ -205,7 +180,7 @@ export function renderPeriodTabs(path: string, period: Period, w: PeriodWindow, 
         ? `DAY = ${dayMonthYear(w.to)} (UTC)`
         : `${period.toUpperCase()} = ${dayMonthYear(w.from)} – ${dayMonthYear(w.to)}`;
   return `<div class="tabs">
-    <nav aria-label="Time range">${tabs.map(([p, l]) => `<a href="${escHtml(href(path, {}, { period: p }))}"${p === period ? ' aria-current="true"' : ''}>${l}</a>`).join('')}</nav>
+    <nav data-marker aria-label="Time range">${tabs.map(([p, l]) => `<a href="${escHtml(href(path, {}, { period: p }))}" data-t="${l}"${p === period ? ' aria-current="true"' : ''}>${l}</a>`).join('')}</nav>
     <span class="label">${escHtml(label.toUpperCase())}</span>
     ${trendsLink ? '<a class="phone-only trends-link" href="/trends">Trends</a>' : ''}
   </div>`;

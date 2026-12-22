@@ -27,6 +27,7 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
   const verifiedParam = periodToVerified(period);
   const baseQuery: Record<string, string> = verifiedParam ? { verified: verifiedParam } : {};
   const claimTotal = totalClaims(proofs.outcomes);
+  const inPeriod = period === 'all' ? '' : ` from this ${period}`;
   const prCount = proofs.pullRequests ?? proofs.mergedPrs;
   const prProjects = proofs.projects.pullRequests ?? proofs.projects.openSource;
 
@@ -93,28 +94,28 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
   const jobsHref = period === 'all' ? '/factory#jobs' : `/factory?period=${period}#jobs`;
   const modelsHref = period === 'all' ? '/factory#models' : `/factory?period=${period}#models`;
 
-  const boardHtml =
+  // The same elements for every period: only text and attributes differ, so nothing can move.
+  const boardHtml = `<a class="plot-link tile-interactive"${
     claimTotal > 0
-      ? `<a class="plot-link tile-interactive" href="${escHtml(claimsHref)}" data-explore="claims" data-period="${period}" data-peek="true"
-           data-hint-title="${escHtml(`${int(claimTotal)} claims examined`)}"
-           data-hint-body="${escHtml(`Across ${int(proofs.withClaims)} claim-bearing changes (${int(proofs.withoutClaims)} further records have no claims yet). Each square represents one claim.`)}"
-           data-peek-cta="${escHtml(`Browse ${int(proofs.withClaims)} changes`)}">
+      ? ` href="${escHtml(claimsHref)}" data-explore="claims" data-period="${period}" data-peek="true"
+          data-hint-title="${escHtml(`${int(claimTotal)} claims examined`)}"
+          data-hint-body="${escHtml(`Across ${int(proofs.withClaims)} claim-bearing changes (${int(proofs.withoutClaims)} further records have no claims yet). Each ${inPeriod ? 'lit ' : ''}square represents one claim${inPeriod}.`)}"
+          data-peek-cta="${escHtml(`Browse ${int(proofs.withClaims)} changes`)}"`
+      : ''
+  }>
           <span class="plot-top">
-            <span class="plot-figure"><b class="plot-num">${int(claimTotal)}</b><span class="plot-label">claims examined</span></span>
-            <span class="label">1 square = 1 claim</span>
+            <span class="plot-figure"><span class="plot-label">Claims examined</span><b class="plot-num" data-n="${claimTotal}">${int(claimTotal)}</b></span>
+            <span class="label">${inPeriod ? `Lit = this ${period}` : '1 square = 1 claim'}</span>
           </span>
-          ${renderClaimBoardSvg(proofs.outcomes, `hm-${period}`)}
-        </a>`
-      : `<div class="plot-empty">
-          <span class="plot-figure"><b class="plot-num">0</b><span class="plot-label">claims examined in this UTC ${period}</span></span>
-          <p class="note">No changes were recorded on ${escHtml(dayMonthYear(sum.window.to))} (UTC). Try a broader window: <a href="/?period=week">Week</a> · <a href="/?period=month">Month</a> · <a href="/">All time</a>.</p>
-        </div>`;
+          ${renderClaimBoardSvg(proofs.outcomes, doc.proofs.all.outcomes)}
+        </a>
+        <p class="plot-note note"${claimTotal > 0 ? ' hidden' : ''}>No changes were recorded on ${escHtml(dayMonthYear(sum.window.to))} (UTC). Try a broader window: <a href="/?period=week">Week</a> · <a href="/?period=month">Month</a> · <a href="/">All time</a>.</p>`;
 
   const featuredHtml = featured
     ? `<article class="featured-card" aria-labelledby="featured-heading">
         <div class="fc-top">
           <span class="kicker-accent fc-kicker">${iconSvg('pr', 14)}<span>Featured proof · ${escHtml(featured.name)} ${escHtml(featured.ref)}</span></span>
-          ${period !== 'all' ? '<span class="label fc-exc">All time</span>' : ''}
+          <span class="label fc-exc"${period === 'all' ? ' data-quiet' : ''}>All time</span>
         </div>
         <h2 id="featured-heading" class="fc-title"><a href="${escHtml(featuredHref)}" data-explore-change="${escHtml(featured.changeKey)}">${featuredLines}</a></h2>
         <p class="fc-summary">${escHtml(featured.lead ?? featured.summary)}</p>
@@ -130,10 +131,10 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
     <div class="editorial-bar">
       <span class="kicker-accent">From the Java proof factory</span>
       <div class="period-bar">
-        <nav class="period-links" aria-label="Time range">${periodTabs
-          .map(([p, label]) => `<a href="${escHtml(href('/', {}, { period: p }))}"${p === period ? ' aria-current="true"' : ''}>${label}</a>`)
-          .join('')}</nav>
         <span class="label range-dates">${escHtml(rangeLabel)}</span>
+        <nav class="period-links" data-marker aria-label="Time range">${periodTabs
+          .map(([p, label]) => `<a href="${escHtml(href('/', {}, { period: p }))}" data-t="${label}"${p === period ? ' aria-current="true"' : ''}>${label}</a>`)
+          .join('')}</nav>
       </div>
     </div>
 
@@ -153,7 +154,7 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
               data-hint-body="${escHtml(o.desc)}"
               data-peek-cta="${escHtml(`Explore ${o.label.toLowerCase()} claims`)}">
               <span class="out-name"><span class="swatch" aria-hidden="true"></span><span>${o.label}</span></span>
-              <b class="out-num">${int(o.count)}</b>
+              <b class="out-num" data-n="${o.count}">${int(o.count)}</b>
             </a>`,
           )
           .join('')}</div>
@@ -167,7 +168,7 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
         data-hint-body="${escHtml(`Includes ${int(proofs.openSource)} open-source changes and ${int(proofs.synthetic)} synthetic examples (${int(proofs.withoutClaims)} records have no claims yet).`)}"
         data-peek-cta="${escHtml(`Browse ${int(proofs.changes)} changes`)}">
         <span class="m-label">${iconSvg('check', 16)}<span>Changes reviewed</span></span>
-        <b class="m-num">${int(proofs.changes)}</b>
+        <b class="m-num" data-n="${proofs.changes}">${int(proofs.changes)}</b>
         <small>Open source + synthetic</small>
       </a>
 
@@ -176,7 +177,7 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
         data-hint-body="${escHtml(`Open-source Java pull requests spanning ${int(prProjects)} projects. Each pull request can include multiple assessments.`)}"
         data-peek-cta="${escHtml(`Browse ${int(prCount)} pull requests`)}">
         <span class="m-label">${iconSvg('pr', 16)}<span>Pull requests</span></span>
-        <b class="m-num">${int(prCount)}</b>
+        <b class="m-num" data-n="${prCount}">${int(prCount)}</b>
         <small>Open source</small>
       </a>
 
@@ -185,7 +186,7 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
         data-hint-body="${escHtml(`Open-source Java projects represented in these ${int(prCount)} pull requests (${int(proofs.projects.all)} projects in the full catalogue).`)}"
         data-peek-cta="${escHtml(`Browse ${int(prProjects)} projects`)}">
         <span class="m-label">${iconSvg('book', 16)}<span>Java projects</span></span>
-        <b class="m-num">${int(prProjects)}</b>
+        <b class="m-num" data-n="${prProjects}">${int(prProjects)}</b>
         <small>With pull requests</small>
       </a>
 
@@ -194,7 +195,7 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
         data-hint-body="Builds, proof explorations, and replay checks executed by the factory."
         data-peek-cta="See factory jobs">
         <span class="m-label">${iconSvg('jobs', 16)}<span>Factory jobs</span></span>
-        <b class="m-num">${int(sum.jobs)}</b>
+        <b class="m-num" data-n="${sum.jobs}">${int(sum.jobs)}</b>
         <small>${period === 'all' ? 'All recorded jobs' : `In this ${period}`}</small>
       </a>
     </section>
@@ -228,7 +229,7 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
             data-hint-body="${escHtml(`The factory recorded ${int(commits7)} commits in the seven days ending with this snapshot.`)}"
             data-peek-cta="View commit trends">
             <span class="m-label">${iconSvg('commits', 15)}<span>Commits</span></span>
-            <b class="f-num">${int(sum.commits)}</b>
+            <b class="f-num" data-n="${sum.commits}">${int(sum.commits)}</b>
             <small>${int(commits7)} in the last week</small>
           </a>
           ${usage.notice ? `<p class="note">${escHtml(usage.notice)}</p>` : ''}
@@ -237,7 +238,7 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
             data-hint-body="Agents use models to build the verifier, plan checks, and interpret evidence."
             data-peek-cta="Explore model usage">
             <span class="m-label">${iconSvg('calls', 15)}<span>Model calls</span></span>
-            <b class="f-num">${escHtml(compact(sum.modelCalls))}</b>
+            <b class="f-num" data-n="${sum.modelCalls}" data-fmt="compact">${escHtml(compact(sum.modelCalls))}</b>
             <small>Across ${sum.byModel.length} models</small>
           </a>
           <a class="f-tile tile-interactive" href="${period === 'all' ? '/factory' : `/factory?period=${period}`}" data-peek="true"
@@ -245,7 +246,7 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
             data-hint-body="${escHtml(`Generated ${compact(sum.tokensOut)} output tokens with a ${pct(sum.cacheHitRatio)} input cache hit rate.`)}"
             data-peek-cta="Explore token usage">
             <span class="m-label">${iconSvg('code', 15)}<span>Input tokens</span></span>
-            <b class="f-num">${escHtml(compact(sum.tokensIn))}</b>
+            <b class="f-num" data-n="${sum.tokensIn}" data-fmt="compact">${escHtml(compact(sum.tokensIn))}</b>
             <small>${pct(sum.cacheHitRatio)} cache hits</small>
           </a>` : ''}
           ${health.current ? `<a class="f-tile tile-interactive" href="/queue"${until} data-peek="true"

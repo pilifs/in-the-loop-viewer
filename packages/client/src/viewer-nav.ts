@@ -16,7 +16,9 @@ import { parseViewerRoute, routeExistsInIndex, type ViewerIndex, type ViewerRout
 import {
   adoptViewerVersion, armVisibilityWarmup, getViewerIndex, isConstrainedNetwork, viewerUrl, warmViewer,
 } from './browse-store.ts';
+import { slideMarkers } from './motion.ts';
 import { setLivePollingMode, store, type SnapshotVersion } from './store.ts';
+import { updateInPlace } from './update-in-place.ts';
 import type { DrawerController, PeekPayload, ScreenRenderContext, ScreenRegistry, ViewerEntryState } from './screens/types.ts';
 
 // Minimal Navigation API types (supported in Chromium; feature-detected at runtime).
@@ -41,6 +43,8 @@ interface NavigateEventLike extends Event {
   readonly canIntercept: boolean;
   readonly userInitiated: boolean;
   readonly hashChange: boolean;
+  /** The browser already animated this navigation, as with an edge swipe. */
+  readonly hasUAVisualTransition?: boolean;
   readonly downloadRequest: string | null;
   readonly formData: FormData | null;
   readonly info: unknown;
@@ -128,6 +132,12 @@ function parseBootstrapMaps(): {
     summaryHashes,
     ogCards,
   };
+}
+
+/** Another period of the same dashboard, which changes in place: scroll and focus stay put. */
+function sameDashboard(mounted: string, next: ViewerRoute): boolean {
+  const from = parseViewerRoute(mounted, location.origin);
+  return (next.kind === 'home' || next.kind === 'factory') && from?.kind === next.kind;
 }
 
 class ViewerNavigationController {
@@ -537,7 +547,7 @@ class ViewerNavigationController {
   /** Drawer Back button: always traverses exactly one real history entry. */
   drawerBack(): void {
     if (!this.nav) {
-      this.drawer?.closeSilent();
+      this.drawer?.leave();
       return;
     }
     const cur = this.nav.currentEntry;
@@ -552,13 +562,13 @@ class ViewerNavigationController {
   /** Close or Escape: traverse directly to the verified opening entry for this drawer session. */
   closeDrawer(): void {
     if (!this.nav?.currentEntry) {
-      this.drawer?.closeSilent();
+      this.drawer?.leave();
       return;
     }
     const cur = this.nav.currentEntry;
     const state = this.getCurrentState();
     if (state.presentation === 'page') {
-      this.drawer?.closeSilent();
+      this.drawer?.leave();
       return;
     }
     const originKey = state.originKey;
@@ -572,7 +582,13 @@ class ViewerNavigationController {
       }
     }
     // Direct landing or unverifiable origin: never traverse over unknown browser history.
-    this.drawer?.closeSilent();
+    this.drawer?.leave();
+  }
+
+  /** Safari leaves the state off a Back or Forward destination, but the history entry itself has it. */
+  private destinationState(destination: NavigateEventLike['destination']): ViewerEntryState | null {
+    const entry = destination.key ? this.nav?.entries().find((e) => e.key === destination.key) : undefined;
+    return readViewerState(destination.getState()) ?? readViewerState(entry?.getState());
   }
 
   private onNavigate = (rawEvent: Event) => {
@@ -613,7 +629,7 @@ class ViewerNavigationController {
     if (!routeExistsInIndex(route, idx)) return;
 
     // Non-canonical push/replace (e.g. unknown query params): let edge redirect or normalize cleanly.
-    let destState = readViewerState(e.destination.getState()) ?? { v: 1, presentation: 'page' };
+    let destState = this.destinationState(e.destination) ?? { v: 1, presentation: 'page' };
     if (destState.presentation === 'peek' && document.documentElement.dataset.guarded === '1') {
       destState = { v: 1, presentation: 'page' };
     }
@@ -624,6 +640,8 @@ class ViewerNavigationController {
     const navId = ++this.navSeq;
     const isTraverse = e.navigationType === 'traverse';
     const wasDrawerOpen = Boolean(this.drawer?.isOpen());
+    const animated = Boolean(e.hasUAVisualTransition);
+    const back = isTraverse && e.destination.index < (this.nav?.currentEntry?.index ?? 0);
 
     // Capture departing entry scroll/drawer state before commit where allowed.
     const curState = this.getCurrentState();
@@ -639,7 +657,7 @@ class ViewerNavigationController {
       handler: () => {
         if (navId !== this.navSeq || e.signal.aborted) return;
         try {
-          this.commit(idx, route, destState, { navId, isTraverse, wasDrawerOpen, destUrl });
+          this.commit(idx, route, destState, { navId, isTraverse, wasDrawerOpen, destUrl, animated, back });
         } catch {
           // Recover once via native document navigation without creating an interception loop.
           this.bypassOnce = true;
@@ -653,7 +671,7 @@ class ViewerNavigationController {
     idx: ViewerIndex,
     route: ViewerRoute,
     state: ViewerEntryState,
-    meta: { navId: number; isTraverse: boolean; wasDrawerOpen: boolean; destUrl: URL },
+    meta: { navId: number; isTraverse: boolean; wasDrawerOpen: boolean; destUrl: URL; animated: boolean; back: boolean },
   ) {
     this.drawer?.hideHint();
     this.closeOverlays();
@@ -673,6 +691,7 @@ class ViewerNavigationController {
         showBack,
         isTraverse: meta.isTraverse,
         navId: meta.navId,
+        travel: meta.animated ? 'none' : meta.back ? 'back' : 'deeper',
       });
 
       if (state.presentation === 'drawer') {
@@ -685,20 +704,22 @@ class ViewerNavigationController {
     }
 
     // Standalone page presentation
-    this.drawer?.closeSilent();
+    this.drawer?.leave(meta.animated);
     const targetUrlKey = route.canonical;
     const mainAlreadyMounted = targetUrlKey === this.mountedMainUrl && meta.wasDrawerOpen;
 
-    let screenRes = this.renderScreenMeta(idx, route);
-    if (!mainAlreadyMounted) {
-      screenRes = this.commitMainScreen(idx, route, true);
-    } else if (screenRes) {
+    const inPlace = !mainAlreadyMounted && !route.hash && sameDashboard(this.mountedMainUrl, route);
+
+    if (!mainAlreadyMounted) this.commitMainScreen(idx, route, true, inPlace);
+    const screenRes = mainAlreadyMounted ? this.renderScreenMeta(idx, route) : null;
+    if (screenRes) {
       // Restore full page metadata & shell state after closing the drawer.
       this.applyHeadMeta(screenRes.fullTitle, screenRes.title, screenRes.description, route.canonical, screenRes.ogKey, screenRes.section);
       this.applyShellChrome(screenRes.section, Boolean(screenRes.fastPoll), Boolean(screenRes.fabAboveFooter));
     }
 
     // Focus and scroll management
+    if (inPlace) return;
     if (mainAlreadyMounted) {
       // Returning from drawer to mounted page behind it: restore opening trigger focus if known.
       this.restoreFocus(state.focusKey);
@@ -749,12 +770,13 @@ class ViewerNavigationController {
     return this.screens(route, idx, ctx);
   }
 
-  private commitMainScreen(idx: ViewerIndex, route: ViewerRoute, applyMeta: boolean) {
+  private commitMainScreen(idx: ViewerIndex, route: ViewerRoute, applyMeta: boolean, inPlace = false) {
     const res = this.renderScreenMeta(idx, route);
     if (!res) throw new Error(`No screen rendered for ${route.canonical}`);
     const main = document.getElementById('main');
     if (!main) throw new Error('Missing #main');
-    main.innerHTML = res.html;
+    if (inPlace) updateInPlace(main, res.html);
+    else main.innerHTML = res.html;
     this.mountedMainUrl = route.canonical;
     if (applyMeta) {
       this.applyHeadMeta(res.fullTitle, res.title, res.description, route.canonical, res.ogKey, res.section);
@@ -789,6 +811,7 @@ class ViewerNavigationController {
   }
 
   private applyShellChrome(section: ViewerSection, fastPoll: boolean, fabAboveFooter: boolean) {
+    const moved = document.body.dataset.section !== section;
     document.body.dataset.section = section;
     const sectionHref: Record<ViewerSection, string> = {
       home: '/',
@@ -807,14 +830,19 @@ class ViewerNavigationController {
       if (section === 'home') wordmark.setAttribute('aria-current', 'page');
       else wordmark.removeAttribute('aria-current');
     }
-    document
-      .querySelectorAll<HTMLAnchorElement>('header .nav a, #more-menu a, #burger-menu a, #menu .sheet-nav a')
-      .forEach((a) => {
-        const path = a.getAttribute('href') || '';
-        const match = Boolean(activeHref) && path === activeHref;
-        if (match) a.setAttribute('aria-current', 'page');
-        else a.removeAttribute('aria-current');
-      });
+    const markCurrent = () => {
+      document
+        .querySelectorAll<HTMLAnchorElement>('header .nav a, #more-menu a, #burger-menu a, #menu .sheet-nav a')
+        .forEach((a) => {
+          const path = a.getAttribute('href') || '';
+          const match = Boolean(activeHref) && path === activeHref;
+          if (match) a.setAttribute('aria-current', 'page');
+          else a.removeAttribute('aria-current');
+        });
+    };
+    const header = document.querySelector('header');
+    if (moved && header) slideMarkers(header, markCurrent);
+    else markCurrent();
     const fab = document.querySelector<HTMLElement>('.fab');
     if (fab) fab.classList.toggle('above-footer', fabAboveFooter);
     setLivePollingMode(fastPoll);

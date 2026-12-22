@@ -27,9 +27,9 @@ const cur = (s: string) => (s === section ? 'page' : undefined);
         <span>{c.meta.tenant.name}</span>
       </a>
     </div>
-    <nav class="nav" aria-label="Sections">
-      {near.map((l) => <a href={l.href} aria-current={cur(l.s)}>{l.label}</a>)}
-      {far.map((l) => <a class="far" href={l.href} aria-current={cur(l.s)}>{l.label}</a>)}
+    <nav class="nav" data-marker aria-label="Sections">
+      {near.map((l) => <a href={l.href} data-t={l.label} aria-current={cur(l.s)}>{l.label}</a>)}
+      {far.map((l) => <a class="far" href={l.href} data-t={l.label} aria-current={cur(l.s)}>{l.label}</a>)}
       <div class="more-wrap">
         <button class="more" popovertarget="more-menu" aria-haspopup="true">More ▾</button>
         <div id="more-menu" class="pop" popover>

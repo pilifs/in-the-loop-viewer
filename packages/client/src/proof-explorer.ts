@@ -24,7 +24,9 @@ import { href } from '@loop/contract/canonical';
 import { escHtml, int } from '@loop/contract/format';
 import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
 import { viewerNav } from './viewer-nav.ts';
-import type { DrawerController, PeekPayload, ViewerEntryState } from './screens/types.ts';
+import type { DrawerController, DrawerEntryOptions, PeekPayload, ViewerEntryState } from './screens/types.ts';
+import { DrawerMotion } from './drawer-motion.ts';
+import { markReturn, riseIn } from './motion.ts';
 
 const OUTCOME_META: Record<OutcomeKey, { label: string; filter: string; color: string; desc: string }> = {
   established: {
@@ -73,6 +75,7 @@ function triggerKeyOf(el: HTMLAnchorElement, mark: OutcomeKey | null): string {
 class ProofExplorer extends HTMLElement implements DrawerController {
   private hint: HTMLElement | null = null;
   private dialog: HTMLDialogElement | null = null;
+  private motion: DrawerMotion | null = null;
   private topEl: HTMLElement | null = null;
   private crumbsEl: HTMLElement | null = null;
   private bodyEl: HTMLElement | null = null;
@@ -93,6 +96,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     if (!this.hint || !this.dialog) return;
 
     this.ensureDialogChrome();
+    this.motion ??= new DrawerMotion(this.dialog);
     viewerNav.registerDrawer(this);
 
     document.addEventListener('pointerdown', this.onPointerDown, true);
@@ -464,18 +468,34 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     const captured = this.captureState();
     const merged: ViewerEntryState = { ...this.activeState, ...captured, v: 1 };
     const showBack = Boolean(this.dialog.querySelector('.ed-back'));
-    this.renderEntry(idx, this.activeRoute, merged, { showBack, isTraverse: true, navId: 0 });
+    this.renderEntry(idx, this.activeRoute, merged, { showBack, isTraverse: true, navId: 0, travel: 'none' });
   }
 
   closeSilent(): void {
-    if (this.dialog?.open) this.dialog.close();
+    this.motion?.settle();
+    if (this.dialog?.open) this.motion?.close(() => {}, true);
+    this.forgetEntry();
+    this.clearPanel();
+  }
+
+  leave(instant = false): void {
+    if (!this.dialog?.open) return;
+    this.forgetEntry();
+    this.motion?.close(() => this.clearPanel(), instant);
+  }
+
+  private forgetEntry(): void {
     this.activeRoute = null;
     this.activeState = null;
     this.activeIndex = null;
-    this.bodyEl?.replaceChildren();
-    this.crumbsEl?.replaceChildren();
     this.hideHint();
     this.hint?.replaceChildren();
+  }
+
+  private clearPanel(): void {
+    this.bodyEl?.replaceChildren();
+    this.crumbsEl?.replaceChildren();
+    this.dialog?.querySelectorAll('.ed-ghost').forEach((el) => el.remove());
   }
 
   captureState(): Partial<ViewerEntryState> {
@@ -493,7 +513,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     idx: ViewerIndex,
     route: ViewerRoute,
     state: ViewerEntryState,
-    opts: { showBack: boolean; isTraverse: boolean; navId: number },
+    opts: DrawerEntryOptions,
   ): void {
     if (!this.dialog) return;
     this.ensureDialogChrome();
@@ -505,17 +525,25 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     this.activeState = { ...state };
 
     const isPeek = state.presentation === 'peek';
+    const wasOpen = this.dialog.open;
+    const wasPeek = this.dialog.classList.contains('peek');
+    const oldTop = wasOpen ? this.motion!.top() : 0;
+    const oldScroll = this.dialog.scrollTop;
+    const oldBody = wasOpen && opts.travel !== 'none' ? [...this.bodyEl.childNodes] : [];
+    // A close still sliding away finishes first unless this entry reopens the same kind of panel.
+    if (!wasOpen && wasPeek !== isPeek) this.motion!.settle();
     this.dialog.classList.toggle('peek', isPeek);
 
     // Stable header: only update crumbs content without tearing down the header or close button.
     const headerTitle = isPeek ? 'Preview' : 'in-the-loop';
     const backHtml =
       !isPeek && opts.showBack
-        ? '<button type="button" class="ed-back" data-ed-action="back">‹ Back</button><span class="muted" aria-hidden="true">/</span>'
+        ? '<button type="button" class="ed-back" data-ed-action="back">‹ Back</button>'
         : '';
     this.crumbsEl.innerHTML = `${backHtml}<span class="label">${headerTitle}</span>`;
 
-    // Render body synchronously from pinned ViewerIndex.
+    // Render body synchronously from pinned ViewerIndex. The old content keeps its nodes, to fade out.
+    if (oldBody.length) this.bodyEl.replaceChildren();
     if (isPeek && state.peek) {
       this.bodyEl.innerHTML = `
         <h2 id="ed-title">${escHtml(state.peek.title)}</h2>
@@ -536,8 +564,10 @@ class ProofExplorer extends HTMLElement implements DrawerController {
       this.bodyEl.innerHTML = `<h2 id="ed-title">Open full page</h2><div class="ed-actions"><a class="btn solid" href="${escHtml(route.canonical)}" data-ed-promote="true">Open page</a></div>`;
     }
 
-    if (!this.dialog.open) this.dialog.showModal();
+    if (!wasOpen) this.motion!.open();
     this.dialog.scrollTop = isPeek ? 0 : (state.scrollPanel ?? 0);
+    if (wasOpen && wasPeek !== isPeek) this.motion!.growFrom(oldTop);
+    this.motion!.swap(this.bodyEl, oldBody, oldScroll, wasPeek !== isPeek ? 0 : opts.travel === 'back' ? -1 : 1);
 
     // Restore focus cleanly: on Back/Forward restore the clicked row/element; otherwise focus close button.
     let restored = false;
@@ -547,6 +577,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
         const rowEl = this.dialog.querySelector<HTMLElement>(`a.ed-row[data-key="${CSS.escape(k)}"]`);
         if (rowEl) {
           rowEl.focus({ preventScroll: true });
+          markReturn(rowEl);
           restored = true;
         }
       } else if (state.focusKey.startsWith('project:')) {
@@ -554,6 +585,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
         const rowEl = this.dialog.querySelector<HTMLElement>(`a.ed-row[data-project="${CSS.escape(p)}"]`);
         if (rowEl) {
           rowEl.focus({ preventScroll: true });
+          markReturn(rowEl);
           restored = true;
         }
       } else if (state.focusKey.startsWith('tile:')) {
@@ -610,6 +642,8 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     // Backdrop click
     if (e.target === this.dialog) {
       const r = this.dialog.getBoundingClientRect();
+      // The second half of a double click that opened the panel is not a request to close it.
+      if (e.detail > 1) return;
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
         viewerNav.closeDrawer();
         return;
@@ -661,7 +695,9 @@ class ProofExplorer extends HTMLElement implements DrawerController {
           results.innerHTML = this.renderListResults(this.activeIndex, this.activeRoute, this.activeState);
         }
         this.dialog.scrollTop = y;
-        results.querySelectorAll<HTMLElement>('.ed-row')[prevLimit]?.focus({ preventScroll: true });
+        const added = [...results.querySelectorAll<HTMLElement>('.ed-row')].slice(prevLimit);
+        added[0]?.focus({ preventScroll: true });
+        riseIn(added);
       }
       return;
     }

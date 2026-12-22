@@ -12,8 +12,8 @@ const label =
   : `${period.toUpperCase()} = ${dayMonthYear(w.from)} – ${dayMonthYear(w.to)}`;
 ---
 <div class="tabs">
-  <nav aria-label="Time range">
-    {tabs.map(([p, l]) => <a href={href(path, {}, { period: p })} aria-current={p === period ? 'true' : undefined}>{l}</a>)}
+  <nav data-marker aria-label="Time range">
+    {tabs.map(([p, l]) => <a href={href(path, {}, { period: p })} data-t={l} aria-current={p === period ? 'true' : undefined}>{l}</a>)}
   </nav>
   <span class="label">{label.toUpperCase()}</span>
   {trendsLink && <a class="phone-only trends-link" href="/trends">Trends</a>}

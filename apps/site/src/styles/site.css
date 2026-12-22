@@ -89,7 +89,7 @@
   code, .mono { font-family: var(--mono); }
 
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
   }
 }
 
@@ -367,6 +367,25 @@
       border-left: 0; border-top: 1px solid var(--ink); border-radius: 14px 14px 0 0;
     }
   }
+  /* Waiting: placeholders the size of what is coming, a page that steps back, and a thin bar. The short
+     delays mean a wait too brief to notice shows nothing. */
+  .sk { display: block; height: 0.72em; border-radius: 3px; background: var(--rule); opacity: 0.6; animation: sk-breathe 1.6s ease-in-out infinite; }
+  @keyframes sk-breathe { 50% { opacity: 0.28; } }
+  .sk-text { display: flex; flex-direction: column; gap: 12px; padding: 16px 0 6px; }
+  .sk-label { height: 22px; font-size: 13px; display: grid; align-items: center; }
+  .sk-field { height: 44px; margin-top: 40px; border-radius: 5px; }
+  .sk-row { display: flex; flex-direction: column; gap: 14px; padding: 18px 0; border-bottom: 1px solid var(--rule); }
+  .ed-body .sk-slow { min-height: 1.55em; font-size: 13px; }
+  .sk-late { animation: sk-late var(--t-enter) var(--ease) 2.5s backwards; }
+  @keyframes sk-late { from { opacity: 0; } }
+  main { transition: opacity var(--t-base) var(--ease); }
+  [data-waiting='page'] main { opacity: 0.45; transition: opacity var(--t-enter) var(--ease) 80ms; }
+  [data-n], .claim-matrix .cm-lit { transition: opacity var(--t-base) var(--ease); }
+  [data-waiting='dashboard'] :is([data-n], .cm-lit) { opacity: 0.3; transition-delay: 80ms; }
+  [data-count][aria-busy='true'] { opacity: 0.5; }
+  .wait-bar { position: fixed; inset: 0 0 auto; height: 3px; z-index: 90; background: var(--accent); opacity: 0; transform: scaleX(0); transform-origin: 0 50%; pointer-events: none; }
+  [data-waiting] .wait-bar { opacity: 1; animation: wait-bar 7s cubic-bezier(0.1, 0.7, 0.2, 1) 120ms both; }
+  @keyframes wait-bar { from { transform: scaleX(0); } to { transform: scaleX(0.94); } }
   .ed-ghost { position: absolute; left: 0; right: 0; overflow: hidden; pointer-events: none; }
   .ed-statements { margin-top: 24px; border-top: 1px solid var(--rule); }
   .ed-statements > summary { cursor: pointer; min-height: 44px; padding: 12px 0; font-weight: 600; color: var(--accent); }

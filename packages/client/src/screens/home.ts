@@ -117,13 +117,13 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
           <span class="kicker-accent fc-kicker">${iconSvg('pr', 14)}<span>Featured proof · ${escHtml(featured.name)} ${escHtml(featured.ref)}</span></span>
           <span class="label fc-exc"${period === 'all' ? ' data-quiet' : ''}>All time</span>
         </div>
-        <h2 id="featured-heading" class="fc-title"><a href="${escHtml(featuredHref)}" data-explore-change="${escHtml(featured.changeKey)}">${featuredLines}</a></h2>
+        <h2 id="featured-heading" class="fc-title"><a href="${escHtml(featuredHref)}" data-explore-change="${escHtml(featured.changeKey)}" data-title="${escHtml(featured.question)}">${featuredLines}</a></h2>
         <p class="fc-summary">${escHtml(featured.lead ?? featured.summary)}</p>
         <div class="fc-foot">
-          <a class="btn solid fc-cta" href="${escHtml(featuredHref)}" data-explore-change="${escHtml(featured.changeKey)}">Read the proof</a>
+          <a class="btn solid fc-cta" href="${escHtml(featuredHref)}" data-explore-change="${escHtml(featured.changeKey)}" data-title="${escHtml(featured.question)}">Read the proof</a>
           <span class="label fc-scope">${int(featured.outcomes.established ?? 0)} established of ${int(featured.totalClaims)} claims</span>
         </div>
-        ${featured.diagramKind === 'two-releases' ? `<a class="fc-diagram-link" href="${escHtml(featuredHref)}" data-explore-change="${escHtml(featured.changeKey)}">${renderProofSchematicSvg(featured.diagramCaption, true)}</a>` : ''}
+        ${featured.diagramKind === 'two-releases' ? `<a class="fc-diagram-link" href="${escHtml(featuredHref)}" data-explore-change="${escHtml(featured.changeKey)}" data-title="${escHtml(featured.question)}">${renderProofSchematicSvg(featured.diagramCaption, true)}</a>` : ''}
       </article>`
     : '';
 

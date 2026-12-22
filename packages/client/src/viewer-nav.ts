@@ -18,7 +18,9 @@ import {
 } from './browse-store.ts';
 import { slideMarkers } from './motion.ts';
 import { setLivePollingMode, store, type SnapshotVersion } from './store.ts';
+import { toast } from './toast.ts';
 import { updateInPlace } from './update-in-place.ts';
+import { GIVE_UP_MS, nextStep, PageWaiting } from './waiting.ts';
 import type { DrawerController, PeekPayload, ScreenRenderContext, ScreenRegistry, ViewerEntryState } from './screens/types.ts';
 
 // Minimal Navigation API types (supported in Chromium; feature-detected at runtime).
@@ -140,7 +142,17 @@ function sameDashboard(mounted: string, next: ViewerRoute): boolean {
   return (next.kind === 'home' || next.kind === 'factory') && from?.kind === next.kind;
 }
 
+/** A choice made before the app was ready, kept until it can be shown. */
+interface HeldNavigation {
+  url: string;
+  state: ViewerEntryState;
+  history: 'push' | 'replace';
+  title: string;
+}
+
 class ViewerNavigationController {
+  private held: HeldNavigation | null = null;
+  private waiting = new PageWaiting();
   private nav: NavigationLike | null = null;
   private spaEnabled = false;
   private screens: ScreenRegistry | null = null;
@@ -457,9 +469,11 @@ class ViewerNavigationController {
       period?: ViewerEntryState['period'];
       stepIndex?: number;
       triggerFocusKey?: string;
+      /** Shown while the content is still on its way. */
+      title?: string;
     },
   ): boolean {
-    if (!this.spaEnabled || !this.nav || !this.isReady()) return false;
+    if (!this.spaEnabled || !this.nav) return false;
     const cur = this.nav.currentEntry;
     if (!cur) return false;
     const curState = this.getCurrentState();
@@ -491,17 +505,15 @@ class ViewerNavigationController {
       limit: 20,
       scrollPanel: 0,
     };
-    this.nav.navigate(url, {
-      state: mergeRawState(null, nextState),
-      history: historyMode,
-      info: { source: 'drawer' },
-    });
+    const next = { url: new URL(url, location.origin).href, state: nextState, history: historyMode };
+    if (this.isReady()) this.go(next, { source: 'drawer' });
+    else this.hold({ ...next, title: opts.title || 'Loading' });
     return true;
   }
 
   /** Open a touch preview bottom-sheet; Back dismisses it without leaving the viewer. */
   openPeek(peek: PeekPayload, triggerFocusKey?: string): boolean {
-    if (!this.spaEnabled || !this.nav || !this.isReady()) return false;
+    if (!this.spaEnabled || !this.nav) return false;
     const cur = this.nav.currentEntry;
     if (!cur) return false;
     const curState = this.getCurrentState();
@@ -530,17 +542,15 @@ class ViewerNavigationController {
 
   /** Promote a drawer or peek resource to a full standalone page (even at the same URL). */
   promoteToPage(url: string): boolean {
-    if (!this.spaEnabled || !this.nav || !this.isReady()) return false;
+    if (!this.spaEnabled || !this.nav) return false;
     const curState = this.getCurrentState();
     if (curState.presentation === 'drawer' && this.drawer) {
       this.patchCurrentEntry(this.drawer.captureState());
     }
     const nextState: ViewerEntryState = { v: 1, presentation: 'page' };
-    this.nav.navigate(url, {
-      state: mergeRawState(null, nextState),
-      history: curState.presentation === 'peek' ? 'replace' : 'push',
-      info: { promote: true },
-    });
+    const next = { url: new URL(url, location.origin).href, state: nextState, history: curState.presentation === 'peek' ? 'replace' : 'push' } as const;
+    if (this.isReady()) this.go(next, { promote: true });
+    else this.hold({ ...next, title: '' });
     return true;
   }
 
@@ -561,6 +571,7 @@ class ViewerNavigationController {
 
   /** Close or Escape: traverse directly to the verified opening entry for this drawer session. */
   closeDrawer(): void {
+    this.held = null; // closing a panel that is still waiting cancels it
     if (!this.nav?.currentEntry) {
       this.drawer?.leave();
       return;
@@ -608,10 +619,9 @@ class ViewerNavigationController {
     }
 
     let idx = getViewerIndex();
-    if (!this.isReady() || !idx || !this.screens) return;
-
     const destUrl = new URL(e.destination.url);
     if (destUrl.origin !== location.origin) return;
+    if (!this.isReady() || !idx || !this.screens) return this.beforeReady(e, destUrl);
 
     const route = parseViewerRoute(destUrl);
     if (!route) return;
@@ -667,12 +677,110 @@ class ViewerNavigationController {
     });
   };
 
+  /** Navigation before the app is ready: previews work already, and everything else is held. */
+  private beforeReady(e: NavigateEventLike, url: URL): void {
+    const route = parseViewerRoute(url);
+    if (!route) return;
+    const state = this.destinationState(e.destination) ?? { v: 1, presentation: 'page' };
+    const isTraverse = e.navigationType === 'traverse';
+    if (state.presentation === 'peek' || (isTraverse && e.destination.sameDocument)) {
+      e.intercept({
+        focusReset: 'manual',
+        scroll: 'manual',
+        handler: () => {
+          if (state.presentation === 'peek') this.drawer?.renderEntry(null, route, state, { showBack: false, isTraverse, navId: ++this.navSeq, travel: 'none' });
+          else {
+            this.drawer?.leave(e.hasUAVisualTransition);
+            this.restoreFocus(state.focusKey);
+          }
+        },
+      });
+      return;
+    }
+    if (isTraverse || url.pathname + url.search !== route.canonical) return;
+    if (!this.canHold() || !e.cancelable) return this.showPageWaiting(route); // an ordinary page load, acknowledged
+    e.preventDefault();
+    this.hold({ url: url.href, state, history: e.navigationType === 'replace' ? 'replace' : 'push', title: '' });
+  }
+
+  /** On a data-saving connection, load just the next page unless the download is already under way. */
+  canHold(): boolean {
+    return this.spaEnabled && (this.warmupPromise !== null || !isConstrainedNetwork());
+  }
+
+  /** Show where the reader is going now, and take them there when the data arrives. */
+  private hold(next: HeldNavigation): void {
+    this.waiting.cancel();
+    this.held = next;
+    if (next.state.presentation === 'drawer') this.drawer?.showWaiting(next.state, next.title);
+    else {
+      this.drawer?.leave();
+      this.showPageWaiting(parseViewerRoute(next.url, location.origin)!);
+    }
+    void this.complete(next);
+  }
+
+  private async complete(next: HeldNavigation): Promise<void> {
+    const arrived = await Promise.race([
+      this.ensureWarm(true),
+      new Promise<boolean>((done) => setTimeout(done, GIVE_UP_MS, false)),
+    ]);
+    if (this.held !== next) return; // closed, or replaced by a newer choice
+    const step = nextStep(arrived, navigator.onLine);
+    if (step === 'show') {
+      this.held = null;
+      this.go(next);
+    } else if (step === 'load') {
+      this.held = null;
+      this.bypassOnce = true;
+      location.assign(next.url);
+    } else if (next.state.presentation === 'drawer') {
+      this.drawer?.showWaiting(next.state, next.title, true);
+      addEventListener('online', () => this.retryHeld(next), { once: true });
+    } else {
+      this.held = null;
+      this.waiting.cancel();
+      toast("You're offline, so that page can't load yet.", 5000);
+    }
+  }
+
+  retryHeld(held = this.held): void {
+    if (held && held === this.held) this.hold(held);
+  }
+
+  private go(next: Omit<HeldNavigation, 'title'>, info?: unknown): void {
+    this.nav!.navigate(next.url, { state: mergeRawState(null, next.state), history: next.history, info });
+  }
+
+  private showPageWaiting(route: ViewerRoute): void {
+    const dashboard = !route.hash && sameDashboard(this.mountedMainUrl, route);
+    this.waiting.start(dashboard ? 'dashboard' : 'page', () => (dashboard ? this.markPeriod(route.canonical) : this.markSection(route.section)));
+  }
+
+  /** Move the period marker, returning how to move it back. */
+  private markPeriod(canonical: string): () => void {
+    const main = document.getElementById('main')!;
+    const links = [...main.querySelectorAll<HTMLAnchorElement>('[data-marker] > a')];
+    const old = links.find((a) => a.hasAttribute('aria-current'));
+    const next = links.find((a) => a.pathname + a.search === canonical);
+    const move = (from?: Element, to?: Element) =>
+      slideMarkers(main, () => {
+        from?.removeAttribute('aria-current');
+        to?.setAttribute('aria-current', 'true');
+      });
+    if (!next) return () => {};
+    move(old, next);
+    return () => move(next, old);
+  }
+
   private commit(
     idx: ViewerIndex,
     route: ViewerRoute,
     state: ViewerEntryState,
     meta: { navId: number; isTraverse: boolean; wasDrawerOpen: boolean; destUrl: URL; animated: boolean; back: boolean },
   ) {
+    this.held = null;
+    this.waiting.arrive();
     this.drawer?.hideHint();
     this.closeOverlays();
 
@@ -810,7 +918,9 @@ class ViewerNavigationController {
     if (ogImgEl && cardHash) ogImgEl.content = `${this.bootstrap.ogBase}/og/${cardHash}.png`;
   }
 
-  private applyShellChrome(section: ViewerSection, fastPoll: boolean, fabAboveFooter: boolean) {
+  /** Point the navigation at a section, returning how to point it back. */
+  private markSection(section: ViewerSection): () => void {
+    const before = document.body.dataset.section as ViewerSection;
     const moved = document.body.dataset.section !== section;
     document.body.dataset.section = section;
     const sectionHref: Record<ViewerSection, string> = {
@@ -843,6 +953,11 @@ class ViewerNavigationController {
     const header = document.querySelector('header');
     if (moved && header) slideMarkers(header, markCurrent);
     else markCurrent();
+    return () => this.markSection(before);
+  }
+
+  private applyShellChrome(section: ViewerSection, fastPoll: boolean, fabAboveFooter: boolean) {
+    this.markSection(section);
     const fab = document.querySelector<HTMLElement>('.fab');
     if (fab) fab.classList.toggle('above-footer', fabAboveFooter);
     setLivePollingMode(fastPoll);

@@ -4,22 +4,7 @@
  * On touch devices, the system share sheet (navigator.share) with the page title and URL, filters
  * included. Elsewhere, copy the link and show a 3 s role=status toast.
  */
-let toastTimer = 0;
-
-function toast(text: string) {
-  let t = document.getElementById('toast');
-  if (!t) {
-    t = document.createElement('div');
-    t.id = 'toast';
-    t.className = 'toast';
-    t.setAttribute('role', 'status');
-    document.body.append(t);
-  }
-  t.textContent = text;
-  t.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => (t!.hidden = true), 3000);
-}
+import { toast } from './toast.ts';
 
 class ShareButton extends HTMLElement {
   connectedCallback() {

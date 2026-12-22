@@ -4,6 +4,7 @@ import type { Period } from '@loop/contract/browse';
 import { claimPath, PITCH } from '../src/claim-grid.ts';
 import { EASE, MOTION } from '../src/motion.ts';
 import { renderHomeScreen } from '../src/screens/home.ts';
+import { nextStep, waitingBody } from '../src/waiting.ts';
 
 const at = '2026-12-09T13:00:00.000Z';
 const outcomes = (established: number, observed: number, refuted: number, open: number) => ({ established, observed, refuted, open });
@@ -39,6 +40,13 @@ describe('motion', () => {
     const squares = (d: string) =>
       [...d.matchAll(/h(\d+)v(\d+)/g)].reduce((n, [, w, h]) => n + (Number(w) / PITCH) * (Number(h) / PITCH), 0);
     for (const start of [0, 5, 28, 84]) for (const count of [0, 1, 23, 28, 29, 1345]) expect(squares(claimPath(start, count, 28))).toBe(count);
+  });
+
+  it('answers an early choice with its real title, and only gives up when it must', () => {
+    expect(waitingBody('list', '84 established claims')).toContain('<h2 id="ed-title">84 established claims</h2>');
+    expect(nextStep(true, true)).toBe('show');
+    expect(nextStep(false, true)).toBe('load'); // slow or failed: load the page itself
+    expect(nextStep(false, false)).toBe('explain'); // offline: say so, and stay put
   });
 
   it('uses one set of timings in styles and scripts', () => {

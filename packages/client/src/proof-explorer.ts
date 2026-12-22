@@ -26,7 +26,8 @@ import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
 import { viewerNav } from './viewer-nav.ts';
 import type { DrawerController, DrawerEntryOptions, PeekPayload, ViewerEntryState } from './screens/types.ts';
 import { DrawerMotion } from './drawer-motion.ts';
-import { markReturn, riseIn } from './motion.ts';
+import { fadeIn, markReturn, riseIn } from './motion.ts';
+import { offlineBody, waitingBody } from './waiting.ts';
 
 const OUTCOME_META: Record<OutcomeKey, { label: string; filter: string; color: string; desc: string }> = {
   established: {
@@ -72,10 +73,20 @@ function triggerKeyOf(el: HTMLAnchorElement, mark: OutcomeKey | null): string {
   return `href:${el.getAttribute('href') || ''}`;
 }
 
+/** The heading a panel will have, as far as the link that opens it can tell. */
+function titleOf(a: HTMLElement, mark: OutcomeKey | null): string {
+  const tile = mark ? document.querySelector<HTMLElement>(`.out-tile[data-outcome-key="${mark}"]`) : null;
+  const text = (selector: string) => a.querySelector(selector)?.textContent?.trim() ?? '';
+  if (a.dataset.exploreStep !== undefined) return `${text('h3')} · ${text('.st-detail')}`;
+  return (tile ?? a).dataset.hintTitle || a.dataset.title || text('.rr-title');
+}
+
 class ProofExplorer extends HTMLElement implements DrawerController {
   private hint: HTMLElement | null = null;
   private dialog: HTMLDialogElement | null = null;
   private motion: DrawerMotion | null = null;
+  /** The panel is open with placeholders, for content still on its way. */
+  private waiting = false;
   private topEl: HTMLElement | null = null;
   private crumbsEl: HTMLElement | null = null;
   private bodyEl: HTMLElement | null = null;
@@ -405,8 +416,8 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     const a = (e.target as Element | null)?.closest<HTMLAnchorElement>('a');
     if (!a) return;
 
-    // Never block first click before SPA readiness or when SPA is disabled/unsupported.
-    if (!viewerNav.isSpaActive() || !viewerNav.isReady()) return;
+    // Without the app, or on a data-saving connection before it is ready, links load pages as usual.
+    if (!viewerNav.isSpaActive() || (!viewerNav.isReady() && !viewerNav.canHold())) return;
 
     const resolved = this.resolveTrigger(a, e);
     // Peek payloads copy titles and prose into browser history. Guarded
@@ -449,6 +460,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
       period: resolved.period,
       stepIndex: resolved.stepIndex,
       triggerFocusKey: triggerKeyOf(a, resolved.mark),
+      title: titleOf(a, resolved.mark),
     });
   };
 
@@ -485,6 +497,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
   }
 
   private forgetEntry(): void {
+    this.waiting = false;
     this.activeRoute = null;
     this.activeState = null;
     this.activeIndex = null;
@@ -510,7 +523,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
   }
 
   renderEntry(
-    idx: ViewerIndex,
+    idx: ViewerIndex | null,
     route: ViewerRoute,
     state: ViewerEntryState,
     opts: DrawerEntryOptions,
@@ -519,55 +532,47 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     this.ensureDialogChrome();
     if (!this.crumbsEl || !this.bodyEl || !this.topEl) return;
 
-    this.hideHint();
     this.activeIndex = idx;
     this.activeRoute = route;
     this.activeState = { ...state };
-
     const isPeek = state.presentation === 'peek';
-    const wasOpen = this.dialog.open;
-    const wasPeek = this.dialog.classList.contains('peek');
-    const oldTop = wasOpen ? this.motion!.top() : 0;
-    const oldScroll = this.dialog.scrollTop;
-    const oldBody = wasOpen && opts.travel !== 'none' ? [...this.bodyEl.childNodes] : [];
-    // A close still sliding away finishes first unless this entry reopens the same kind of panel.
-    if (!wasOpen && wasPeek !== isPeek) this.motion!.settle();
-    this.dialog.classList.toggle('peek', isPeek);
 
-    // Stable header: only update crumbs content without tearing down the header or close button.
-    const headerTitle = isPeek ? 'Preview' : 'in-the-loop';
-    const backHtml =
-      !isPeek && opts.showBack
-        ? '<button type="button" class="ed-back" data-ed-action="back">‹ Back</button>'
-        : '';
-    this.crumbsEl.innerHTML = `${backHtml}<span class="label">${headerTitle}</span>`;
-
-    // Render body synchronously from pinned ViewerIndex. The old content keeps its nodes, to fade out.
-    if (oldBody.length) this.bodyEl.replaceChildren();
+    // Render body synchronously from the pinned ViewerIndex.
+    let html = '';
     if (isPeek && state.peek) {
-      this.bodyEl.innerHTML = `
+      html = `
         <h2 id="ed-title">${escHtml(state.peek.title)}</h2>
         <p>${escHtml(state.peek.body)}</p>
         <div class="ed-actions">
           <a class="btn solid" href="${escHtml(state.peek.href)}" data-ed-action="expand-peek">${escHtml(state.peek.cta)}</a>
         </div>
       `;
-    } else if (state.drawerKind === 'step' && route.kind === 'change') {
-      this.bodyEl.innerHTML = this.renderStepBody(idx, route.key, state.stepIndex ?? 0);
-    } else if (route.kind === 'change') {
-      this.bodyEl.innerHTML = this.renderChangeBody(idx, route.key, route.outcome, Boolean(state.statementsOpen));
-    } else if (route.kind === 'projects') {
-      this.bodyEl.innerHTML = this.renderProjectsBody(idx, route, state);
-    } else if (route.kind === 'proofs') {
-      this.bodyEl.innerHTML = this.renderListBody(idx, route, state);
+    } else if (idx && state.drawerKind === 'step' && route.kind === 'change') {
+      html = this.renderStepBody(idx, route.key, state.stepIndex ?? 0);
+    } else if (idx && route.kind === 'change') {
+      html = this.renderChangeBody(idx, route.key, route.outcome, Boolean(state.statementsOpen));
+    } else if (idx && route.kind === 'projects') {
+      html = this.renderProjectsBody(idx, route, state);
+    } else if (idx && route.kind === 'proofs') {
+      html = this.renderListBody(idx, route, state);
     } else {
-      this.bodyEl.innerHTML = `<h2 id="ed-title">Open full page</h2><div class="ed-actions"><a class="btn solid" href="${escHtml(route.canonical)}" data-ed-promote="true">Open page</a></div>`;
+      html = `<h2 id="ed-title">Open full page</h2><div class="ed-actions"><a class="btn solid" href="${escHtml(route.canonical)}" data-ed-promote="true">Open page</a></div>`;
     }
 
-    if (!wasOpen) this.motion!.open();
-    this.dialog.scrollTop = isPeek ? 0 : (state.scrollPanel ?? 0);
-    if (wasOpen && wasPeek !== isPeek) this.motion!.growFrom(oldTop);
-    this.motion!.swap(this.bodyEl, oldBody, oldScroll, wasPeek !== isPeek ? 0 : opts.travel === 'back' ? -1 : 1);
+    const filling = this.waiting && this.dialog.open;
+    this.waiting = false;
+    const waitedTitle = this.dialog.querySelector('#ed-title')?.textContent;
+    this.present(html, {
+      peek: isPeek,
+      back: !isPeek && opts.showBack,
+      scroll: isPeek ? 0 : (state.scrollPanel ?? 0),
+      travel: filling ? 'none' : opts.travel,
+    });
+    if (filling) {
+      // The title was right all along, so only what it was waiting for appears.
+      for (const el of this.bodyEl.children) if (el.id !== 'ed-title' || el.textContent !== waitedTitle) fadeIn(el);
+      if (this.dialog.contains(document.activeElement)) return;
+    }
 
     // Restore focus cleanly: on Back/Forward restore the clicked row/element; otherwise focus close button.
     let restored = false;
@@ -600,6 +605,46 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     if (!restored) {
       this.dialog.querySelector<HTMLElement>('[data-ed-close]')?.focus({ preventScroll: true });
     }
+  }
+
+  showWaiting(state: ViewerEntryState, title: string, offline = false): void {
+    if (!this.dialog) return;
+    this.ensureDialogChrome();
+    this.activeIndex = null;
+    this.activeRoute = null;
+    this.activeState = { ...state };
+    const again = this.waiting && this.dialog.open;
+    this.waiting = true;
+    this.present(offline ? offlineBody(title) : waitingBody(state.drawerKind ?? 'list', title), { peek: false, back: false, scroll: 0, travel: again ? 'none' : 'deeper' });
+    this.dialog.querySelector<HTMLElement>('[data-ed-close]')?.focus({ preventScroll: true });
+  }
+
+  /** Put content in the panel, opening it, growing it, or moving the old content out as needed. */
+  private present(html: string, view: { peek: boolean; back: boolean; scroll: number; travel: DrawerEntryOptions['travel'] }): void {
+    const dialog = this.dialog!;
+    const body = this.bodyEl!;
+    const motion = this.motion!;
+    this.hideHint();
+    const wasOpen = dialog.open;
+    const resized = dialog.classList.contains('peek') !== view.peek;
+    const oldTop = wasOpen ? motion.top() : 0;
+    const oldScroll = dialog.scrollTop;
+    const oldBody = wasOpen && view.travel !== 'none' ? [...body.childNodes] : [];
+    // A close still sliding away finishes first unless this reopens the same kind of panel.
+    if (!wasOpen && resized) motion.settle();
+    dialog.classList.toggle('peek', view.peek);
+
+    // Stable header: only the Back button and title change, never the close button.
+    const back = view.back ? '<button type="button" class="ed-back" data-ed-action="back">‹ Back</button>' : '';
+    this.crumbsEl!.innerHTML = `${back}<span class="label">${view.peek ? 'Preview' : 'in-the-loop'}</span>`;
+
+    // The old content keeps its nodes, to fade out.
+    if (oldBody.length) body.replaceChildren();
+    body.innerHTML = html;
+    if (!wasOpen) motion.open();
+    dialog.scrollTop = view.scroll;
+    if (wasOpen && resized) motion.growFrom(oldTop);
+    motion.swap(body, oldBody, oldScroll, resized ? 0 : view.travel === 'back' ? -1 : 1);
   }
 
   // ---- Inside-dialog interactions ------------------------------------------------------------------
@@ -665,6 +710,10 @@ class ProofExplorer extends HTMLElement implements DrawerController {
       viewerNav.drawerBack();
       return;
     }
+    if (action === 'retry') {
+      viewerNav.retryHeld();
+      return;
+    }
     if (action === 'expand-peek' && this.activeState.presentation === 'peek' && this.activeState.peek) {
       e.preventDefault();
       const pk = this.activeState.peek;
@@ -674,6 +723,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
           drawerMode: pk.drawerMode,
           period: pk.period,
           stepIndex: pk.stepIndex,
+          title: pk.title,
         });
       } else {
         viewerNav.promoteToPage(pk.href);

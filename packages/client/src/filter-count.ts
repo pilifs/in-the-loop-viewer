@@ -143,18 +143,23 @@ class FilterCount extends HTMLElement {
     const countEl = this.querySelector('[data-count]');
     const local = this.computeLocalCount(view);
     if (local !== null && countEl) {
+      countEl.removeAttribute('aria-busy');
       countEl.textContent = countLabel(view, local);
       return;
     }
 
     // Warm viewer on intent while falling back to the sequenced count endpoint.
     void warmViewer(true);
+    countEl?.setAttribute('aria-busy', 'true');
     fetch(`/count/${view}.json${q}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { label: string } | null) => {
         if (j && countEl && n === this.seq) countEl.textContent = j.label;
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (n === this.seq) countEl?.removeAttribute('aria-busy');
+      });
   }
 }
 

@@ -66,12 +66,15 @@ export interface DrawerEntryOptions {
 }
 
 export interface DrawerController {
+  /** `idx` may be null for a preview, which carries its own text. */
   renderEntry(
-    idx: ViewerIndex,
+    idx: ViewerIndex | null,
     route: ViewerRoute,
     state: ViewerEntryState,
     opts: DrawerEntryOptions,
   ): void;
+  /** Open or grow the panel at once, with the real title, before its content is ready. */
+  showWaiting(state: ViewerEntryState, title: string, offline?: boolean): void;
   /** Remove the panel and its content at once, as when its proof is withdrawn. */
   closeSilent(): void;
   /** Close for the reader: the page is usable immediately while the panel slides away. */

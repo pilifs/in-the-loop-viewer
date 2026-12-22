@@ -3,6 +3,14 @@ import { defineConfig, devices } from '@playwright/test';
 /**
  * End-to-end checks against a running site (local dev by default, or BASE_URL). The release gate runs
  * all three engines at 390 and 1280 px (STRATEGY.md §9.2).
+ *
+ * DEPRECATED for local use as of 22 December 2026, to be fixed later. The tests themselves are sound:
+ * all 228 passed that day against a separate seeded copy. The setup around them is not:
+ *  - It reuses whatever is running on port 4321, which can be another checkout.
+ *  - It reads this checkout's local data, but the tests expect the sample data from `npm run seed`.
+ *  - It needs the exact browser versions this Playwright asks for (`npx playwright install`).
+ * To fix: its own port and data store, and always a fresh server. Until then, set BASE_URL to a seeded
+ * copy of the code you mean to test. release.yml runs these tests too, so keep them.
  */
 const baseURL = process.env.BASE_URL ?? 'http://localhost:4321';
 const engines = (process.env.ENGINES ?? 'chromium,webkit,firefox').split(',');

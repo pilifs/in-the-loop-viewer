@@ -31,7 +31,7 @@ the ingest Worker runs as an auxiliary Worker, and its hot reload doesn't surviv
 | Command | What it does |
 |---|---|
 | `npm test` | Unit tests: contract (including dev-only stripping), adapter verdicts, compiler golden figures and drafts, link-preview cards, site libraries, ingest auth |
-| `npm run e2e` | Playwright: every page at 390 and 1280 px, axe, 44 px targets, canonical URLs, live chip, 404. Starts `npm run dev` unless one is running. `ENGINES=chromium` for one engine; `CHROMIUM_PATH=…` to use an installed browser |
+| `npm run e2e` | **Deprecated until its setup is fixed; don't rely on its result** (see `playwright.config.ts`). Playwright: every page at 390 and 1280 px, axe, 44 px targets, canonical URLs, live chip, 404. Starts `npm run dev` unless one is running. `ENGINES=chromium` for one engine; `CHROMIUM_PATH=…` to use an installed browser |
 | `npm run typecheck` | Every package, the tools and `astro check` |
 | `npm run deps:check` | The dependency rules (below) |
 | `npm run trace` | Regenerates `docs/trace-table.md`; `--check` fails on a raw field that reaches no view and isn't dev-only, or on a dev-only field a view reads |

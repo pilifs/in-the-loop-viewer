@@ -8,3 +8,4 @@ dist/
 test-results/
 playwright-report/
 worker-configuration.d.ts
+planning-handoff/

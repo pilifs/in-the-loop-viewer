@@ -38,6 +38,8 @@ export interface Env {
   STRICT_COPY: string;
   /** "strip" (production): drop dev-only raw fields at ingest. Anything else keeps them. */
   DEV_FIELDS: string;
+  /** Local-only opt-in ("true"): accept valid partial coverage when ENVIRONMENT === "local". Ignored in dev/production. */
+  ALLOW_PARTIAL_COVERAGE?: string;
 }
 
 export function destinationOf(env: Pick<Env, 'DESTINATION' | 'ENVIRONMENT'>): string {

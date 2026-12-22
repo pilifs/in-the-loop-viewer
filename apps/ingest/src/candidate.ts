@@ -128,8 +128,10 @@ export async function verifyCandidate(env: Env, tenant: string, epoch: string, p
     if (hash === doc.documents.meta || hash === doc.documents.og) selected.set(hash, value);
   });
   const meta = selected.get(doc.documents.meta) as MetaDoc;
+  const allowPartialCoverage = env.ENVIRONMENT === 'local' && env.ALLOW_PARTIAL_COVERAGE === 'true';
   if (meta.tenant.id !== tenant || meta.asOf !== ptr.at || meta.source.seq !== ptr.seq || meta.source.sha !== proof.sourceSha
-      || !meta.coverage || validateCoverage(meta.coverage).length || Object.values(meta.coverage).some(v => v !== 'complete')) {
+      || !meta.coverage || validateCoverage(meta.coverage).length
+      || (!allowPartialCoverage && Object.values(meta.coverage).some(v => v !== 'complete'))) {
     throw new Error('candidate lacks complete approved coverage or matching source');
   }
   const og = selected.get(doc.documents.og) as OgDoc;

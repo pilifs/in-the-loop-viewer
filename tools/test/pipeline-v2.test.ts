@@ -162,6 +162,7 @@ function createCluster(opts: {
   destination?: string;
   devFields?: 'keep' | 'strip';
   strictCopy?: boolean;
+  allowPartialCoverage?: boolean;
   liveRetentionMs?: number;
   autoRunWorkflow?: boolean;
 } = {}): TestCluster {
@@ -199,6 +200,7 @@ function createCluster(opts: {
     DESTINATION: opts.destination ?? 'local',
     STRICT_COPY: opts.strictCopy ? 'true' : 'false',
     DEV_FIELDS: opts.devFields ?? 'keep',
+    ...(opts.allowPartialCoverage ? { ALLOW_PARTIAL_COVERAGE: 'true' } : {}),
     LIVE_RETENTION_MS: String(opts.liveRetentionMs ?? 86_400_000),
     INGEST_KEYS: JSON.stringify({ 'in-the-loop': 'test-ingest-secret' }),
     ADMIN_TOKEN: 'test-admin-secret',
@@ -1566,9 +1568,11 @@ describe('verified publication boundaries', () => {
     expect((await select(cluster, epoch, { action: 'register' })).status).toBe(200);
     const batch = writeReadyBatch(outbox, {
       epoch, lane: 'records', kind: 'snapshot', previous: null, sha, at, coverage,
-      segments: build13TypeSnapshotSegments(sha, at, { sessionUrl: link }),
+      segments: cluster.env.STRICT_COPY === 'true'
+        ? strictSegments(sha, at)
+        : build13TypeSnapshotSegments(sha, at, { sessionUrl: link }),
     });
-    const opts = makeCollectorOpts(outbox, epoch, 'local', cluster.fetch);
+    const opts = makeCollectorOpts(outbox, epoch, cluster.env.DESTINATION ?? 'local', cluster.fetch);
     await drainReadyLane(opts, 'records');
     const records = cluster.recordsDos.get(doName(tenant, epoch))!.instance;
     await records.alarm();
@@ -1771,5 +1775,26 @@ describe('verified publication boundaries', () => {
     });
     await drainReadyLane(first.opts, 'records');
     expect((await trace()).publicUrl).toBeNull();
+  });
+
+  it('allows partial coverage only in local when ALLOW_PARTIAL_COVERAGE=true and keeps dev/production fail-closed', async () => {
+    const partial = { ...ALL_COMPLETE, session: 'partial' as const, 'usage-day': 'partial' as const };
+    const localOptIn = createCluster({ destination: 'local', allowPartialCoverage: true });
+    await stage(localOptIn, a, partial);
+    const built = (await localOptIn.runPendingProjection())!;
+    expect(built.snapshot).toMatch(/^s1-[0-9a-f]{16}$/);
+    await activate(localOptIn, a);
+    expect((await ptr(localOptIn))?.epoch).toBe(a);
+
+    for (const destination of ['dev', 'production'] as const) {
+      const guarded = createCluster({
+        destination,
+        allowPartialCoverage: true,
+        ...(destination === 'production' ? { strictCopy: true, devFields: 'strip' as const } : {}),
+      });
+      await stage(guarded, b, partial);
+      await expect(guarded.runPendingProjection()).rejects.toThrow(/coverage/);
+      expect((await select(guarded, b, { action: 'activate' })).status).toBe(409);
+    }
   });
 });

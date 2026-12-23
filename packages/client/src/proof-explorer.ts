@@ -419,7 +419,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     if (!a) return;
 
     // Without the app, or on a data-saving connection before it is ready, links load pages as usual.
-    if (!viewerNav.isSpaActive() || (!viewerNav.isReady() && !viewerNav.canHold())) return;
+    if (!viewerNav.changesInPlace()) return;
 
     const resolved = this.resolveTrigger(a, e);
     // Peek payloads copy titles and prose into browser history. Guarded

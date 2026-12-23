@@ -5,6 +5,7 @@
 import type { BrowseChange, Period, PeriodWindow, QueueDoc, RecentDoc, TrendsDoc } from '@loop/contract';
 import { BOARD_ORDER, boardRows, claimPath, PITCH, SQUARE } from '../claim-grid.ts';
 import { PENDING_BRIEF } from './coverage.ts';
+import { renderFilterPanel } from './filters.ts';
 import { href } from '@loop/contract/canonical';
 import {
   chart,
@@ -20,14 +21,10 @@ import {
   weeksSince,
 } from '@loop/contract/format';
 import {
-  GROUP_LABEL,
-  OPTIONS,
-  PANEL,
   VIEW_PATH,
-  countLabel,
   current,
+  listLabel,
   type Chip,
-  type FilterKey,
   type Filters,
   type View,
   type ViewerIndex,
@@ -321,13 +318,12 @@ export function renderProofsHeader(opts: {
   f: Filters;
   counts: { proofs: number; projects: number; issues: number };
   chipList: Chip[];
-  shown: number;
   label: string;
   title: string;
   intro: string;
   sorts?: Array<{ key: string; label: string }>;
 }): string {
-  const { idx, view, url, f, counts, chipList, shown, label, title, intro, sorts } = opts;
+  const { idx, view, url, f, counts, chipList, label, title, intro, sorts } = opts;
   const all = idx.doc.proofs.all;
   const issueProjects = all.issues.projects;
   const issueWhere =
@@ -352,46 +348,7 @@ export function renderProofsHeader(opts: {
   const allClaimSum =
     (all.outcomes.established ?? 0) + (all.outcomes.observed ?? 0) + (all.outcomes.refuted ?? 0) + (all.outcomes.open ?? 0);
 
-  const path = VIEW_PATH[view];
-  const fpCur = current(url);
-  delete fpCur.show;
-  const optHref = (k: FilterKey, v: string) => href(path, fpCur, { [k]: f[k] === v ? null : v });
-  const projects = idx.doc.projectLabels;
-
-  const filterPanelHtml = `<filter-count view="${view}" base="${path}" q="${escHtml(url.search)}">
-    <div id="filters" class="fpanel" popover role="dialog" aria-label="Filters">
-      <div class="fp-head"><b>Filters</b><button type="button" class="fp-x" popovertarget="filters" popovertargetaction="hide" aria-label="Close filters">×</button></div>
-      ${PANEL[view]
-        .map((k) => {
-          const inner =
-            k === 'project'
-              ? `<input type="search" class="proj-search" aria-label="Search projects" placeholder="Search ${projects.length} projects" />
-                 <div class="opts proj-list">${projects
-                   .map(
-                     (p) =>
-                       `<a class="opt" data-k="project" data-v="${escHtml(p.key)}" data-name="${escHtml(`${p.name} ${p.owner ?? ''}`.toLowerCase())}" href="${escHtml(optHref('project', p.key))}"${f.project === p.key ? ' aria-current="true"' : ''}>${escHtml(p.name)}</a>`,
-                   )
-                   .join('')}</div>`
-              : `<div class="opts">${OPTIONS[k]
-                  .map(
-                    ([v, l]) =>
-                      `<a class="opt" data-k="${k}" data-v="${v}" href="${escHtml(optHref(k, v))}"${f[k] === v ? ' aria-current="true"' : ''}>${escHtml(l)}</a>`,
-                  )
-                  .join('')}</div>`;
-          return `<div class="fg" data-part="${k}" role="group" aria-label="${escHtml(GROUP_LABEL[k])}">
-            <span class="label">${escHtml(GROUP_LABEL[k])}</span>
-            ${inner}
-            ${k === 'source' ? `<span class="small">${escHtml(idx.t('proofs.synthetic-note'))}</span>` : ''}
-            ${k === 'source' && view === 'projects' ? `<span class="small">${escHtml(idx.t('projects.pick-note'))}</span>` : ''}
-          </div>`;
-        })
-        .join('')}
-      <div class="fp-foot">
-        <a class="fp-clear" href="${path}">Clear all</a>
-        <a class="btn solid fp-show" href="${escHtml(href(path, fpCur))}">Show <span data-count>${escHtml(countLabel(view, shown))}</span></a>
-      </div>
-    </div>
-  </filter-count>`;
+  const panel = renderFilterPanel(view, url, idx.doc, idx.t);
 
   const figuresHtml =
     view === 'issues'
@@ -423,14 +380,14 @@ export function renderProofsHeader(opts: {
         ${
           // The tab already shows the count, so the filters can take the label's place without adding a line.
           n > 0
-            ? `<div class="chips" role="group" aria-label="Filters applied"><span class="small">Filtered by</span><div class="chip-list">${chipList.map((ch) => `<a class="chip ${ch.state}" href="${escHtml(ch.href)}" aria-label="${escHtml(`Remove filter ${ch.label}`)}"${ch.state === 'unused' ? ' title="Kept from another view; it does not apply to this table"' : ch.state === 'highlighted' ? ' title="Kept from another view; its row is highlighted"' : ''}><span class="t">${escHtml(ch.label)}</span><span aria-hidden="true" class="x">×</span></a>`).join('')}<a class="small clear" href="${path}">Clear all</a></div></div>`
-            : `<span class="label count">${escHtml(countLabel(view, shown))}${view === 'proofs' ? ' · NEWEST FIRST' : ''}</span>`
+            ? `<div class="chips" role="group" aria-label="Filters applied"><span class="small">Filtered by</span><div class="chip-list">${chipList.map((ch) => `<a class="chip" href="${escHtml(ch.href)}" aria-label="${escHtml(`Remove filter ${ch.label}`)}"><span class="t">${escHtml(ch.label)}</span><span aria-hidden="true" class="x">×</span></a>`).join('')}<a class="small clear" href="${VIEW_PATH[view]}">Clear all</a></div></div>`
+            : `<span class="label count">${escHtml(listLabel(view, f, idx.doc))}</span>`
         }
-        <button class="filters-btn${n > 0 ? ' on' : ''}" popovertarget="filters" aria-haspopup="dialog">
+        ${panel && `<button class="filters-btn${n > 0 ? ' on' : ''}" popovertarget="filters" aria-haspopup="dialog">
           ${iconSvg('filter', 16)}Filters${n > 0 ? `<span class="badge">${n}</span><span class="sr-only"> applied</span>` : ''}
-        </button>
+        </button>`}
       </div>
-      ${filterPanelHtml}
+      ${panel}
     </div>
   </div>`;
 }

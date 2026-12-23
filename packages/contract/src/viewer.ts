@@ -116,15 +116,11 @@ export type Filters = Partial<Record<FilterKey, string>>;
 
 export const VIEW_PATH: Record<View, string> = { proofs: '/proofs', projects: '/proofs/projects', issues: '/issues' };
 export const FILTER_KEYS: FilterKey[] = ['source', 'project', 'outcome', 'claims', 'kind', 'verified'];
-export const APPLY: Record<View, FilterKey[]> = {
-  proofs: ['source', 'project', 'outcome', 'claims', 'verified'],
-  projects: ['source', 'claims', 'verified'],
-  issues: ['project', 'kind', 'verified'],
-};
+/** The groups in each list's panel, the long one last. Other filters come only from links, such as `claims`. */
 export const PANEL: Record<View, FilterKey[]> = {
-  proofs: ['source', 'project', 'outcome', 'verified'],
+  proofs: ['source', 'outcome', 'verified', 'project'],
   projects: ['source', 'verified'],
-  issues: ['project', 'kind', 'verified'],
+  issues: ['kind', 'verified', 'project'],
 };
 
 export const OPTIONS: Record<Exclude<FilterKey, 'project'>, Array<[string, string]>> = {
@@ -212,7 +208,6 @@ export function filterIssues(rows: IssueRow[], f: Filters, meta: Pick<MetaDoc, '
 export interface Chip {
   label: string;
   href: string;
-  state: 'used' | 'unused' | 'highlighted';
 }
 
 export function chips(view: View, url: URL, f: Filters, projectName: (key: string) => string): Chip[] {
@@ -220,34 +215,92 @@ export function chips(view: View, url: URL, f: Filters, projectName: (key: strin
   delete cur.show;
   return FILTER_KEYS.filter((k) => f[k]).map((k) => {
     const v = f[k]!;
-    const base = k === 'project' ? `Project: ${projectName(v)}` : (OPTIONS[k].find(([x]) => x === v)?.[1] ?? v);
-    const state: Chip['state'] =
-      view === 'projects' && k === 'project' ? 'highlighted' : APPLY[view].includes(k) ? 'used' : 'unused';
     return {
-      label: base + (state === 'highlighted' ? ' · highlighted below' : state === 'unused' ? ' · not used here' : ''),
+      label: k === 'project' ? `Project: ${projectName(v)}` : (OPTIONS[k].find(([x]) => x === v)?.[1] ?? v),
       href: href(VIEW_PATH[view], cur, { [k]: null }),
-      state,
     };
   });
 }
 
-export function viewCounts(
-  f: Filters,
-  meta: Pick<MetaDoc, 'periods'>,
-  reviews: ReviewRow[],
-  projects: ProjectRow[],
-  issues: IssueRow[],
-) {
-  return {
-    proofs: filterReviews(reviews, f, meta).length,
-    projects: filterProjects(projects, f, reviews, meta).length,
-    issues: filterIssues(issues, f, meta).length,
-  };
+/** What the filters work on. A `ViewerDocV1` is one. */
+export interface FilterData {
+  meta: Pick<MetaDoc, 'periods'>;
+  changes: ReviewRow[];
+  projects: ProjectRow[];
+  regressions: Pick<RegressionsDoc, 'rows' | 'sections'>;
+}
+
+/** Everything the Findings page lists: the confirmed ones, then the sections after them. */
+const listedFindings = ({ rows, sections }: FilterData['regressions']): IssueRow[] => [...rows, ...Object.values(sections ?? {}).flat()];
+
+/** How many rows a list shows with these filters. */
+export function listed(view: View, f: Filters, d: FilterData): number {
+  if (view === 'proofs') return filterReviews(d.changes, f, d.meta).length;
+  if (view === 'projects') return filterProjects(d.projects, f, d.changes, d.meta).length;
+  return filterIssues(listedFindings(d.regressions), f, d.meta).length;
+}
+
+/** The figure on each tab. Findings counts only the confirmed ones. */
+export function viewCounts(f: Filters, d: FilterData): Record<View, number> {
+  return { proofs: listed('proofs', f, d), projects: listed('projects', f, d), issues: filterIssues(d.regressions.rows, f, d.meta).length };
+}
+
+export interface FilterOption {
+  value: string;
+  label: string;
+  /** A project's owner, which finds it too. */
+  owner?: string | null;
+  /** Rows this would give beside the choices in the other groups. */
+  count: number;
+  /** Rows it gives on its own. */
+  of: number;
+  chosen: boolean;
+}
+
+export interface FilterGroup {
+  key: FilterKey;
+  options: FilterOption[];
+}
+
+/**
+ * What the panel offers. A group's counts leave out its own choice, so changing it is one step.
+ * Options that never lead anywhere in this list are left out, and so is a group that can't narrow it.
+ */
+export function filterGroups(view: View, f: Filters, d: FilterData): FilterGroup[] {
+  const total = listed(view, {}, d);
+  return PANEL[view].flatMap((key) => {
+    const { [key]: choice, ...others } = f;
+    const all = key === 'project' ? projectOptions(view, others, d) : OPTIONS[key].map(([value, label]) => (
+      { value, label, count: listed(view, { ...others, [key]: value }, d), of: listed(view, { [key]: value }, d) }
+    ));
+    const options = all.map((o) => ({ ...o, chosen: o.value === choice })).filter((o) => o.of || o.chosen);
+    return options.some((o) => o.chosen || o.of < total) ? [{ key, options }] : [];
+  });
+}
+
+/** Projects with the most rows first. */
+function projectOptions(view: View, others: Filters, d: FilterData): Array<Omit<FilterOption, 'chosen'>> {
+  const rows = (f: Filters) => (view === 'issues' ? filterIssues(listedFindings(d.regressions), f, d.meta) : filterReviews(d.changes, f, d.meta));
+  const options = new Map<string, Omit<FilterOption, 'chosen'>>();
+  for (const r of rows({})) {
+    const o = options.get(r.project) ?? { value: r.project, label: r.name, owner: r.owner, count: 0, of: 0 };
+    o.of += 1;
+    options.set(r.project, o);
+  }
+  for (const r of rows(others)) options.get(r.project)!.count += 1;
+  return [...options.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
 export function countLabel(view: View, n: number): string {
   const noun = view === 'proofs' ? ['change', 'changes'] : view === 'projects' ? ['project', 'projects'] : ['finding', 'findings'];
   return `${n.toLocaleString('en-US')} ${n === 1 ? noun[0] : noun[1]}`;
+}
+
+/** What a list says above it. Findings sets the confirmed ones apart from the rest. */
+export function listLabel(view: View, f: Filters, d: FilterData): string {
+  const n = listed(view, f, d);
+  if (view === 'issues' && d.regressions.sections) return `${viewCounts(f, d).issues} confirmed · ${n} listed`;
+  return countLabel(view, n) + (view === 'proofs' ? ' · newest first' : '');
 }
 
 // ---- shared route parser ----------------------------------------------------------------------------
@@ -269,7 +322,7 @@ export type ViewerRoute =
   | { kind: 'brief'; section: 'briefs'; name: string; canonical: string; hash: string }
   | { kind: 'live'; section: 'live'; agent?: string; tab: 'log' | 'family' | 'settings'; show: 'all' | 'io'; canonical: string; hash: string; url: URL };
 
-const RESERVED_PREFIX = /^\/(?:(?:_astro|browse|viewer|data|og|f|count|ingest|admin)\/|live\/(?:state\.json|log\/))/;
+const RESERVED_PREFIX = /^\/(?:(?:_astro|browse|viewer|data|og|f|ingest|admin)\/|live\/(?:state\.json|log\/))/;
 
 function parsePeriod(v: string | null): Period {
   return (PERIODS as readonly string[]).includes(v ?? '') ? (v as Period) : 'all';

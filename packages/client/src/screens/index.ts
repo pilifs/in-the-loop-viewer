@@ -3,7 +3,7 @@
  * Importing this single chunk registers all interactive light-DOM elements used across screens
  * and exposes the synchronous renderScreen() dispatcher with zero subsequent module imports.
  */
-import '../filter-count.ts';
+import '../filter-panel.ts';
 import '../copy-button.ts';
 import '../live-fragment.ts';
 import '../agent-log.ts';

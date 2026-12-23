@@ -44,8 +44,10 @@ export function updateInPlace(main: HTMLElement, html: string, { direction = 0, 
   for (const [el, from] of figures) {
     if (el.isConnected) countTo(el, from, delay(el.closest<HTMLElement>('[data-outcome-key]')?.dataset.outcomeKey));
   }
-  if (!quiet) for (const el of changes.text) if (el.isConnected && !figures.has(el as HTMLElement)) fadeIn(el);
-  for (const el of changes.added) if (!el.hasAttribute('data-row')) arrive(el, direction);
+  // A long list of choices just changes; a hundred small movements would say nothing.
+  const still = (el: Element) => el.closest('[data-still]') !== null;
+  if (!quiet) for (const el of changes.text) if (el.isConnected && !figures.has(el as HTMLElement) && !still(el)) fadeIn(el);
+  for (const el of changes.added) if (!el.hasAttribute('data-row') && !still(el)) arrive(el, direction);
   const added = [...changes.added].filter((el) => el.hasAttribute('data-row'));
   moveRows(rows(), added);
   if (news) added.forEach(markReturn);

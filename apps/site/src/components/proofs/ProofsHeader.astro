@@ -3,11 +3,11 @@
  * Editorial head shared by Proofs (All, Projects) and Confirmed findings (/issues).
  * Keeps issues separate from Proofs primary headline figures while linking directly to Confirmed findings.
  */
-import FilterPanel from './FilterPanel.astro';
 import Icon from '../Icon.astro';
 import { int, dayMonthYear } from '../../lib/format.ts';
 import { href } from '../../lib/canonical.ts';
-import { current, countLabel, VIEW_PATH, type View } from '../../lib/filters.ts';
+import { current, listLabel, VIEW_PATH, type View } from '../../lib/filters.ts';
+import { renderFilterPanel } from '@loop/client/screens/filters';
 import type { ProofsData } from '../../lib/proofs.ts';
 interface Props { d: ProofsData; view: View; label: string; title: string; intro: string; sorts?: Array<{ key: string; label: string }> }
 const { d, view, label, title, intro, sorts } = Astro.props;
@@ -29,7 +29,7 @@ const tabs: Array<[View, string, number, number]> = [
   ['issues', 'Confirmed findings', d.counts.issues, all.issues.all],
 ];
 const n = d.chips.length;
-const shown = d.rows[view].length;
+const panel = renderFilterPanel(view, Astro.url, d.data, d.c.t);
 const sort = Astro.url.searchParams.get('sort') ?? 'reviewed';
 const prCount = all.pullRequests ?? all.mergedPrs;
 const prProjects = all.projects.pullRequests ?? all.projects.openSource;
@@ -73,10 +73,9 @@ const prProjects = all.projects.pullRequests ?? all.projects.openSource;
         <div class="chip-list">
           {d.chips.map((c) => (
             <a
-              class:list={['chip', c.state]}
+              class="chip"
               href={c.href}
               aria-label={`Remove filter ${c.label}`}
-              title={c.state === 'unused' ? 'Kept from another view; it does not apply to this table' : c.state === 'highlighted' ? 'Kept from another view; its row is highlighted' : undefined}
             >
               <span class="t">{c.label}</span><span aria-hidden="true" class="x">×</span>
             </a>
@@ -85,12 +84,15 @@ const prProjects = all.projects.pullRequests ?? all.projects.openSource;
         </div>
       </div>
     ) : (
-      <span class="label count">{countLabel(view, shown)}{view === 'proofs' ? ' · NEWEST FIRST' : ''}</span>
+      <span class="label count">{listLabel(view, d.f, d.data)}</span>
     )}
-    <button class:list={['filters-btn', { on: n > 0 }]} popovertarget="filters" aria-haspopup="dialog">
+    {panel && <button class:list={['filters-btn', { on: n > 0 }]} popovertarget="filters" aria-haspopup="dialog">
       <Icon name="filter" size={16} />Filters{n > 0 && <span class="badge">{n}</span>}{n > 0 && <span class="sr-only"> applied</span>}
-    </button>
+    </button>}
   </div>
-  <FilterPanel d={d} view={view} />
+  <Fragment set:html={panel} />
 </div>
 </div>
+<script>
+  import '@client/filter-panel.ts';
+</script>

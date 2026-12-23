@@ -651,7 +651,9 @@ class ViewerNavigationController {
       this.bypassOnce = false;
       return;
     }
-    if (!e.canIntercept || e.hashChange || e.downloadRequest || e.formData) return;
+    // Safari also calls it a jump within the page when a #row is dropped from the address, but would load the page.
+    const jump = e.hashChange && e.destination.sameDocument;
+    if (!e.canIntercept || jump || e.downloadRequest || e.formData) return;
     if (e.navigationType === 'reload') return;
 
     const info = e.info as { liveShowOnly?: boolean; row?: string } | undefined;
@@ -741,7 +743,7 @@ class ViewerNavigationController {
     const url = new URL(form.action);
     for (const [name, value] of new FormData(form)) if (typeof value === 'string' && value.trim()) url.searchParams.set(name, value.trim());
     e.preventDefault();
-    begin(this.nav!.navigate(canonicalPath(url), { history: 'replace' }));
+    this.adjust(canonicalPath(url));
   };
 
   /** Navigation before the app is ready: previews work already, and everything else is held. */
@@ -782,10 +784,20 @@ class ViewerNavigationController {
     return this.spaEnabled && (this.warmupPromise !== null || !isConstrainedNetwork());
   }
 
+  /** Links change the page in place, now or as soon as the data arrives. Otherwise they load pages. */
+  changesInPlace(): boolean {
+    return this.spaEnabled && (this.isReady() || this.canHold());
+  }
+
+  /** Show another view of this page, such as different filters. */
+  adjust(url: string): void {
+    begin(this.nav!.navigate(url, { history: 'replace' }));
+  }
+
   /** Show where the reader is going now, and take them there when the data arrives. */
   private hold(next: HeldNavigation, instant = false): void {
     this.waiting.cancel();
-    this.closeOverlays();
+    this.closeOverlays(parseViewerRoute(next.url, location.origin)!, next.state);
     this.held = next;
     if (next.state.presentation === 'drawer') this.drawer?.showWaiting(next.state, next.title, { instant });
     else {
@@ -873,7 +885,7 @@ class ViewerNavigationController {
     this.held = null;
     this.waiting.arrive();
     this.drawer?.hideHint();
-    this.closeOverlays();
+    this.closeOverlays(route, state);
 
     if (state.presentation !== 'page') {
       const mounted = route.canonical === this.mountedMainUrl;
@@ -1067,10 +1079,12 @@ class ViewerNavigationController {
     setLivePollingMode(fastPoll);
   }
 
-  private closeOverlays() {
+  /** Menus close when the reader goes somewhere. The filter panel stays while it is changing the list beside it. */
+  private closeOverlays(to: ViewerRoute, state: ViewerEntryState) {
+    const filtering = state.presentation === 'page' && adjusts(this.mountedRoute(), to);
     const menu = document.getElementById('menu') as HTMLDialogElement | null;
     if (menu?.open) menu.close();
-    for (const id of ['more-menu', 'burger-menu', 'filters']) {
+    for (const id of ['more-menu', 'burger-menu', ...(filtering ? [] : ['filters'])]) {
       const pop = document.getElementById(id) as (HTMLElement & { hidePopover?: () => void }) | null;
       if (pop && typeof pop.hidePopover === 'function') {
         try {

@@ -16,6 +16,8 @@ export const FILTERS: RouteRules = {
   kind: { values: ['new', 'pre-existing', 'unknown', 'mixed', 'proposal-only'] },
   verified: { values: ['1d', '7d', '30d'] },
 };
+/** Each list takes only the filters that narrow it, so a link to another list drops the rest. */
+const only = (...keys: string[]): RouteRules => Object.fromEntries(keys.map((k) => [k, FILTERS[k]!]));
 const FACET: Rule = { pattern: /^[A-Za-z0-9][A-Za-z0-9_.+:/-]{0,159}$/ };
 const UTC_DAY: Rule = { pattern: /^\d{4}-\d{2}-\d{2}$/ };
 const PERIOD: Rule = { values: ['day', 'week', 'month', 'all'], default: 'all' };
@@ -32,11 +34,10 @@ export const RULES: Array<{ match: RegExp; params: RouteRules }> = [
     early: { values: ['yes', 'no', 'reserved', 'running', 'waiting', 'stopped', 'ready', 'blocked', 'stale', 'consumed', 'cancelled'] },
     show: SHOW,
   } },
-  { match: /^\/proofs$/, params: { ...FILTERS, show: SHOW } },
-  { match: /^\/proofs\/projects$/, params: { ...FILTERS, sort: { values: ['reviewed', 'issues', 'az'], default: 'reviewed' }, show: SHOW } },
+  { match: /^\/proofs$/, params: { ...only('source', 'project', 'outcome', 'claims', 'verified'), show: SHOW } },
+  { match: /^\/proofs\/projects$/, params: { ...only('source', 'claims', 'verified'), sort: { values: ['reviewed', 'issues', 'az'], default: 'reviewed' }, show: SHOW } },
   { match: /^\/proofs\/changes\/[a-z0-9][a-z0-9-]{0,120}$/, params: { outcome: { values: ['formal', 'observed', 'refuted', 'open'] } } },
-  { match: /^\/issues$/, params: { ...FILTERS, show: SHOW } },
-  { match: /^\/count\/(?:proofs|projects|issues)\.json$/, params: FILTERS },
+  { match: /^\/issues$/, params: { ...only('project', 'kind', 'verified'), show: SHOW } },
   {
     match: /^\/live$/,
     params: {

@@ -67,6 +67,27 @@ test('Back leaves the page rather than stepping through its periods and filters'
   await expect(page).toHaveURL(/\/about$/);
 });
 
+test('filters change the list at once, count what they give, and never lead to nothing', async ({ page }) => {
+  await page.goto('/proofs');
+  await ready(page);
+  await page.locator('.filters-btn').click();
+  const option = (name: string) => page.locator('#filters .opt', { has: page.getByText(name, { exact: true }) });
+  const says = (name: string) => option(name).locator('.n').textContent();
+  const tab = page.locator('.seg [aria-current] .k');
+  for (const name of ['Refuted', 'Synthetic', 'Quorum']) {
+    const n = await says(name);
+    await option(name).click();
+    await expect(option(name)).toHaveAttribute('aria-current', 'true');
+    await expect(tab).toHaveText(`(${n})`);
+  }
+  await expect(page).toHaveURL('/proofs?source=synthetic&project=quorum&outcome=refuted');
+  await expect(page.locator('#filters')).toBeVisible();
+  await expect(option('Observed')).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
+  await page.locator('.seg a', { hasText: 'Projects' }).click();
+  await expect(page).toHaveURL('/proofs/projects?source=synthetic');
+});
+
 for (const guarded of [false, true]) {
   test(`a proof withdrawn while open in a drawer is cleared at once and stays cleared (${guarded ? 'protected' : 'open'} site)`, async ({ page, request }) => {
     const state = { ...(await (await request.get('/live/state.json')).json()), ...(guarded ? { guarded } : {}) };

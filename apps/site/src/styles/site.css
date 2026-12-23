@@ -418,7 +418,6 @@
   [data-waiting='dashboard'] :is([data-n], .cm-lit) { opacity: 0.3; transition-delay: 80ms; }
   .ph-head ~ * { transition: opacity var(--t-base) var(--ease); }
   [data-waiting='list'] .ph-head ~ * { opacity: 0.4; transition-delay: 80ms; }
-  [data-count][aria-busy='true'] { opacity: 0.5; }
   .wait-bar { position: fixed; inset: 0 0 auto; height: 3px; z-index: 90; background: var(--accent); opacity: 0; transform: scaleX(0); transform-origin: 0 50%; pointer-events: none; }
   [data-waiting] .wait-bar { opacity: 1; animation: wait-bar 7s cubic-bezier(0.1, 0.7, 0.2, 1) 120ms both; }
   @keyframes wait-bar { from { transform: scaleX(0); } to { transform: scaleX(0.94); } }

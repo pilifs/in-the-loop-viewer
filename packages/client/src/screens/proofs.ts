@@ -33,7 +33,7 @@ export function renderProofsAllScreen(route: Extract<ViewerRoute, { kind: 'proof
   const f = route.filters;
   const list = filterReviews(doc.changes, f, doc.meta);
   const rows = list.slice(0, route.limit);
-  const counts = viewCounts(f, doc.meta, doc.changes, doc.projects, doc.regressions.rows);
+  const counts = viewCounts(f, doc);
   const projectName = (k: string) => idx.projectNames.get(k) ?? k;
   const chipList = chips('proofs', route.url, f, projectName);
 
@@ -102,7 +102,7 @@ export function renderProofsAllScreen(route: Extract<ViewerRoute, { kind: 'proof
         </div>`;
 
   const html = `<div class="pg-proofs">
-    ${renderProofsHeader({ idx, view: 'proofs', url: route.url, f, counts, chipList, shown: list.length, label: 'PROOFS', title: 'Proofs', intro: idx.t('proofs.intro') })}
+    ${renderProofsHeader({ idx, view: 'proofs', url: route.url, f, counts, chipList, label: 'PROOFS', title: 'Proofs', intro: idx.t('proofs.intro') })}
     ${matchBar}
     ${renderLegend(totals, idx.t, activeOutcomeKey)}
     ${listHtml}
@@ -133,11 +133,9 @@ export function renderProofsProjectsScreen(route: Extract<ViewerRoute, { kind: '
         ? b.issues - a.issues || b.changes - a.changes
         : b.changes - a.changes || a.name.localeCompare(b.name),
   );
-  const pin = f.project ? list.findIndex((r) => r.key === f.project) : -1;
-  if (pin > 0) list.unshift(...list.splice(pin, 1));
   const rows = list.slice(0, route.limit);
 
-  const counts = viewCounts(f, doc.meta, doc.changes, doc.projects, doc.regressions.rows);
+  const counts = viewCounts(f, doc);
   const projectName = (k: string) => idx.projectNames.get(k) ?? k;
   const chipList = chips('projects', route.url, f, projectName);
 
@@ -170,7 +168,7 @@ export function renderProofsProjectsScreen(route: Extract<ViewerRoute, { kind: '
             </tr></thead>
             <tbody>${rows
               .map(
-                (r) => `<tr data-row="${escHtml(r.key)}"${r.key === f.project ? ' class="hl"' : ''}>
+                (r) => `<tr data-row="${escHtml(r.key)}">
                   <td><a class="pj" href="${escHtml(href('/proofs', drillQuery, { project: r.key }))}"><b>${escHtml(r.name)}</b><span class="sub">${escHtml(r.src === 'syn' ? 'synthetic' : (r.owner ?? ''))}</span><span class="sr-only">: see its changes in All</span></a></td>
                   <td class="num">${int(r.changes)}</td>
                   <td class="num">${int(r.claims)}</td>
@@ -194,7 +192,6 @@ export function renderProofsProjectsScreen(route: Extract<ViewerRoute, { kind: '
       f,
       counts,
       chipList,
-      shown: list.length,
       label: 'PROOFS',
       title: 'By project',
       intro: idx.t('projects.intro'),
@@ -225,7 +222,7 @@ export function renderIssuesScreen(route: Extract<ViewerRoute, { kind: 'issues' 
   const doc = idx.doc;
   const f = route.filters;
   const list = filterIssues(doc.regressions.rows, f, doc.meta);
-  const counts = viewCounts(f, doc.meta, doc.changes, doc.projects, doc.regressions.rows);
+  const counts = viewCounts(f, doc);
   const projectName = (k: string) => idx.projectNames.get(k) ?? k;
   const chipList = chips('issues', route.url, f, projectName);
 
@@ -239,7 +236,6 @@ export function renderIssuesScreen(route: Extract<ViewerRoute, { kind: 'issues' 
       f,
       counts,
       chipList,
-      shown: list.length,
       label: 'CONFIRMED FINDINGS',
       title: 'Findings',
       intro,

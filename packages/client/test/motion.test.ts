@@ -57,7 +57,7 @@ describe('motion', () => {
     const change = (key: string, established: number) => ({ key, name: key, ref: '#1', src: 'os', owner: 'o', assessments: [], title: key, date: '2026-12-01', outcomes: outcomes(established, 1, 0, 0), claims: [], issues: 0 });
     const lists = {
       ...index, projectNames: new Map(),
-      doc: { ...index.doc, changes: [change('a', 1), change('b', 0)], projects: [], projectLabels: [], regressions: { rows: [] }, proofs: { all: { ...index.doc.proofs.all, issues: { all: 0, projects: [] } } } },
+      doc: { ...index.doc, meta: { ...index.doc.meta, periods: { day: { from: '2026-12-09' }, week: { from: '2026-12-03' }, month: { from: '2026-11-10' } } }, changes: [change('a', 1), change('b', 0)], projects: [], projectLabels: [], regressions: { rows: [] }, proofs: { all: { ...index.doc.proofs.all, issues: { all: 0, projects: [] } } } },
     } as unknown as Parameters<typeof renderProofsAllScreen>[1];
     const html = (url: string) => renderProofsAllScreen(parseViewerRoute(url, 'https://x.test') as Parameters<typeof renderProofsAllScreen>[0], lists).html;
     for (const url of ['/proofs', '/proofs?outcome=formal', '/proofs?outcome=refuted']) {

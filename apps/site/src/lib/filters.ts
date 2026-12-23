@@ -1,10 +1,5 @@
 /** Re-export shared Proofs/Projects/Issues filter & count logic from @loop/contract/viewer. */
 export {
-  APPLY,
-  FILTER_KEYS,
-  GROUP_LABEL,
-  OPTIONS,
-  PANEL,
   VIEW_PATH,
   chips,
   countLabel,
@@ -12,9 +7,11 @@ export {
   filterIssues,
   filterProjects,
   filterReviews,
+  listLabel,
   readFilters,
   viewCounts,
   type Chip,
+  type FilterData,
   type FilterKey,
   type Filters,
   type View,

@@ -46,7 +46,7 @@ the ingest Worker runs as an auxiliary Worker, and its hot reload doesn't surviv
 packages/contract      the shared language: envelope, stream schemas, records, view types, hashing, scanning
 packages/adapters/     one per tenant: raw stream → factory records (in-the-loop's terms live only here)
 packages/compiler      records → view documents and a content-addressed snapshot; knows no tenant
-packages/client        the custom elements (live-state, live-fragment, agent-log, filter-count, …)
+packages/client        the custom elements (live-state, live-fragment, agent-log, filter-panel, …)
 apps/site              Astro pages; reads documents from R2 and live state from FactoryLive
 apps/ingest            /ingest/*, FactoryRecords, FactoryLive, the projection Workflow, /admin/*
 collector/             reads an outbox and ships both lanes to the ingest API, signed

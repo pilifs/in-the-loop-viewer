@@ -134,11 +134,9 @@
   .ph-head .chip:hover { background: var(--hover); border-color: var(--accent); color: var(--accent); }
   .ph-head .chip .t { overflow: hidden; text-overflow: ellipsis; }
   .ph-head .chip .x { font-size: 15px; color: var(--muted); }
-  .ph-head .chip.unused, .ph-head .chip.highlighted { background: var(--paper); border: 1px dashed var(--rule-2); color: var(--muted); }
-  .ph-head .chip.highlighted { border-style: solid; border-color: var(--accent); color: var(--accent); }
   .ph-head .clear { flex: none; min-height: 44px; display: inline-flex; align-items: center; padding: 0 6px; color: var(--accent); font-weight: 600; }
 
-  filter-count { display: contents; }
+  filter-panel { display: contents; }
   .fpanel { margin: 0; inset: auto; width: 410px; max-width: calc(100vw - 32px); height: auto; max-height: 650px; overflow-y: auto; overscroll-behavior: contain; padding: 8px 18px 0; z-index: 60; background: var(--paper); color: var(--ink); border: 1px solid var(--ink); border-radius: 8px; box-shadow: var(--shadow); }
   @supports (anchor-name: --a) {
     /* From the button to the bottom of the screen, and higher up when that would leave too little room. */
@@ -158,15 +156,39 @@
   .fp-x { width: 44px; height: 44px; background: none; border: 0; font-size: 22px; cursor: pointer; margin-right: -12px; }
   .fg { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
   .opts { display: flex; flex-wrap: wrap; gap: 6px; }
-  .proj-list { max-height: 168px; overflow-y: auto; }
-  .opt { display: inline-flex; align-items: center; min-height: 38px; padding: 0 12px; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--paper); color: var(--ink); font-size: 13px; text-decoration: none; }
-  .opt:hover { background: var(--hover); border-color: var(--accent); color: var(--accent); }
+  .opt { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 12px; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--paper); color: var(--ink); font-size: 13px; text-decoration: none; }
+  .opt .n { color: var(--muted); font-family: var(--mono); font-size: 11.5px; text-align: right; }
+  .opt[href]:not([aria-current]):hover { background: var(--hover); border-color: var(--accent); color: var(--accent); }
   .opt[aria-current='true'] { background: var(--accent); border-color: var(--accent); color: var(--paper); }
+  .opt[aria-current='true'] .n { color: inherit; }
+  .opt[aria-disabled] { border-color: var(--rule); color: var(--muted); opacity: 0.6; cursor: default; }
   .proj-search { height: 42px; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--paper); padding: 0 11px; font-size: 14px; width: 100%; }
-  filter-count:not(:defined) .proj-search { display: none; } /* it needs the script */
-  .fg:nth-last-child(2) { border-bottom: 0; }
+  filter-panel:not(:defined) .proj-search { display: none; } /* it needs the script */
+  .proj-list { --row: 38px; position: relative; height: calc(var(--rows) * var(--row) + 2px); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--rule); border-radius: 5px; }
+  .proj-list .opt { display: flex; justify-content: space-between; min-height: var(--row); border: 0; border-radius: 0; }
+  .proj-list .opt + .opt { box-shadow: inset 0 1px var(--rule); }
+  .proj-list p { padding: 10px 12px; }
+  .fg:last-child { border-bottom: 0; }
+  /* A short panel ends where its groups do. One with the long list uses the height there is. */
+  @media (min-width: 760px) {
+    .fpanel:not(:has(.proj-search)) { bottom: auto; }
+    /* Everything in view at once: the short groups, and the projects beside them. */
+    .fpanel:has(.proj-search) { width: min(720px, 100vw - 112px); max-width: none; }
+    .fpanel:has(.proj-search):popover-open { display: flex; flex-direction: column; }
+    .fpanel:has(.proj-search) .fp-groups { flex: 1 0 auto; display: grid; grid-template: repeat(3, auto) 1fr / 400px 1fr; column-gap: 24px; }
+    .fpanel:has(.proj-search) .fg { grid-column: 1; }
+    .fpanel:has(.proj-search) .fg:nth-last-child(2) { border-bottom: 0; }
+    .fpanel:has(.proj-search) .fg[data-part='project'] { grid-area: 1 / 2 / -1; }
+    .fpanel .proj-list { flex: 1 1 calc(var(--rows) * var(--row)); }
+  }
   .fp-foot { position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 -18px; padding: 12px 18px 16px; border-top: 1px solid var(--rule); background: var(--paper); }
   .fp-clear { padding: 10px 4px; font-size: 14px; color: var(--accent); font-weight: 600; }
+  /* The list is in view beside the panel on a wide screen, so only gathered choices need a button there. */
+  .fp-foot { min-height: 60px; }
+  .fp-foot .fp-show { display: none; }
+  @media (max-width: 759px) { .fp-foot .fp-show { display: inline-flex; } .fp-count { display: none; } }
+  filter-panel[data-gathering] .fp-show { display: inline-flex; }
+  filter-panel[data-gathering] .fp-count { display: none; }
 
   @media (max-width: 759px) {
     .ph-head .kicker { padding-top: 18px; }
@@ -191,6 +213,8 @@
     .fp-head { display: flex; position: sticky; top: 0; z-index: 1; margin: 0 -18px; padding: 8px 18px; background: var(--paper); }
     .fp-foot { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
     .fp-show { flex: 1; }
+    .proj-list { --row: 44px; }
+    .opt { min-height: 44px; }
   }
 
   /* The three lists word their figures differently. Wherever any of them needs a second line, all hold room for it. */
@@ -635,8 +659,6 @@
   .pg-projects .pj b { font-size: 15px; text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 4px; }
   .pg-projects .pj:hover b { color: var(--accent); text-decoration-color: currentColor; }
   .pg-projects .sub { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pg-projects .hl { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }
-  .pg-projects .hl td:first-child { padding-left: 12px; }
   .pg-projects .est { color: var(--accent); font-weight: 600; }
   .pg-projects .ref { color: var(--ref-ink); font-weight: 600; }
   .pg-projects .iss { color: var(--accent); font-weight: 700; text-decoration: none; }

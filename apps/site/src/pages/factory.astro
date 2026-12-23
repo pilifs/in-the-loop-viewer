@@ -5,6 +5,7 @@
  * recent jobs, agent prompts, data and rules. Snapshot-only SSR (no blocking live RPC).
  */
 import { queueAvailability, usageCoverage } from '@client/screens/coverage.ts';
+import { NO_USAGE, noModelCalls } from '@client/screens/empty.ts';
 import Base from '../layouts/Base.astro';
 import PeriodTabs from '../components/PeriodTabs.astro';
 import FactoryStations from '../components/FactoryStations.astro';
@@ -78,8 +79,8 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:factory'];
   <div class="cols">
     <section class="sec" id="models" aria-labelledby="h-models">
       {usage.measured ? <>
-      <div class="sec-h"><h2 id="h-models">Tokens by model</h2><span class="small">{sum.byModel.length} models · in · out</span></div>
-      <table class="models">
+      <div class="sec-h"><h2 id="h-models">Tokens by model</h2>{sum.byModel.length > 0 && <span class="small">{sum.byModel.length} models · in · out</span>}</div>
+      {sum.byModel.length === 0 ? <Fragment set:html={noModelCalls(period, sum.window)} /> : <table class="models">
         <caption class="sr-only">Tokens in and out by model</caption>
         <thead class="sr-only"><tr><th>Model</th><th>Share of tokens in</th><th>Tokens in</th><th>Tokens out</th></tr></thead>
         <tbody>
@@ -92,11 +93,11 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:factory'];
             </tr>
           ))}
         </tbody>
-      </table>
+      </table>}
       {sum.apportionedTokensIn > 0 && sum.tokensIn > 0 && (
         <p class="small muted est">Estimated in part: a session that ran more than one model reports one total, so {pct(sum.apportionedTokensIn / sum.tokensIn)} of tokens in are split between models by their share of model calls.</p>
       )}
-      </> : <h2 id="h-models">Metrics pending</h2>}
+      </> : <><div class="sec-h"><h2 id="h-models">Tokens by model</h2></div><p class="note">{NO_USAGE}.</p></>}
     </section>
 
     <section class="sec" aria-labelledby="h-around">

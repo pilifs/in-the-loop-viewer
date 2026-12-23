@@ -6,6 +6,7 @@
  * trends and queue in parallel right after pinning one snapshot.
  */
 import { queueAvailability, usageCoverage } from '@client/screens/coverage.ts';
+import { quietBoard } from '@client/screens/empty.ts';
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import ClaimBoardSvg from '../components/ClaimBoardSvg.astro';
@@ -106,6 +107,8 @@ const projectsHref = href('/proofs/projects', baseQuery, { source: 'pull-request
 const jobsHref = period === 'all' ? '/factory#jobs' : `/factory?period=${period}#jobs`;
 const modelsHref = period === 'all' ? '/factory#models' : `/factory?period=${period}#models`;
 
+/** A zero leads nowhere, so it isn't a link. */
+const tile = (count: number, attrs: Record<string, string>) => (count > 0 ? attrs : {});
 const health = queueAvailability(c.meta);
 const usage = usageCoverage(c.meta);
 const until = health.current ? health.until : undefined;
@@ -154,25 +157,24 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
           </span>
           <ClaimBoardSvg lit={proofs.outcomes} all={allProofs.outcomes} />
         </a>
-        <p class="plot-note note" hidden={claimTotal > 0}>
-          No changes were recorded on {dayMonthYear(sum.window.to)} (UTC). Try a broader window:{' '}
-          <a href="/?period=week">Week</a> · <a href="/?period=month">Month</a> · <a href="/">All time</a>.
-        </p>
+        <p class="plot-note note" hidden={claimTotal > 0} set:html={claimTotal > 0 ? '' : quietBoard(period, sum, proofs.changes, home.recent[0]?.date)} />
 
         <div class="outcome-grid">
           {outcomeItems.map((o) => (
             <a
               class="out-tile tile-interactive"
-              href={o.url}
               style={`--key:${o.color}`}
-              data-explore="outcome"
               data-outcome-key={o.key}
               data-outcome-filter={o.filter}
-              data-period={period}
-              data-peek="true"
-              data-hint-title={`${int(o.count)} ${o.key === 'open' ? 'claims left open' : `${o.label.toLowerCase()} claims`}`}
-              data-hint-body={o.desc}
-              data-peek-cta={`Explore ${o.label.toLowerCase()} claims`}
+              {...tile(o.count, {
+                href: o.url,
+                'data-explore': 'outcome',
+                'data-period': period,
+                'data-peek': 'true',
+                'data-hint-title': `${int(o.count)} ${o.key === 'open' ? 'claims left open' : `${o.label.toLowerCase()} claims`}`,
+                'data-hint-body': o.desc,
+                'data-peek-cta': `Explore ${o.label.toLowerCase()} claims`,
+              })}
             >
               <span class="out-name">
                 <span class="swatch" aria-hidden="true"></span>
@@ -225,13 +227,15 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
     <section class="metric-strip" aria-label="Snapshot metrics">
       <a
         class="m-tile tile-interactive"
-        href={changesHref}
-        data-explore="changes"
-        data-period={period}
-        data-peek="true"
-        data-hint-title={`${int(proofs.changes)} changes reviewed`}
-        data-hint-body={`Includes ${int(proofs.openSource)} open-source changes and ${int(proofs.synthetic)} synthetic examples (${int(proofs.withoutClaims)} records have no claims yet).`}
-        data-peek-cta={`Browse ${int(proofs.changes)} changes`}
+        {...tile(proofs.changes, {
+          href: changesHref,
+          'data-explore': 'changes',
+          'data-period': period,
+          'data-peek': 'true',
+          'data-hint-title': `${int(proofs.changes)} changes reviewed`,
+          'data-hint-body': `Includes ${int(proofs.openSource)} open-source changes and ${int(proofs.synthetic)} synthetic examples (${int(proofs.withoutClaims)} records have no claims yet).`,
+          'data-peek-cta': `Browse ${int(proofs.changes)} changes`,
+        })}
       >
         <span class="m-label"><Icon name="check" size={16} /><span>Changes reviewed</span></span>
         <b class="m-num" data-n={proofs.changes}>{int(proofs.changes)}</b>
@@ -240,13 +244,15 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
 
       <a
         class="m-tile tile-interactive"
-        href={prsHref}
-        data-explore="pulls"
-        data-period={period}
-        data-peek="true"
-        data-hint-title={`${int(prCount)} pull requests`}
-        data-hint-body={`Open-source Java pull requests spanning ${int(prProjects)} projects. Each pull request can include multiple assessments.`}
-        data-peek-cta={`Browse ${int(prCount)} pull requests`}
+        {...tile(prCount, {
+          href: prsHref,
+          'data-explore': 'pulls',
+          'data-period': period,
+          'data-peek': 'true',
+          'data-hint-title': `${int(prCount)} pull requests`,
+          'data-hint-body': `Open-source Java pull requests spanning ${int(prProjects)} projects. Each pull request can include multiple assessments.`,
+          'data-peek-cta': `Browse ${int(prCount)} pull requests`,
+        })}
       >
         <span class="m-label"><Icon name="pr" size={16} /><span>Pull requests</span></span>
         <b class="m-num" data-n={prCount}>{int(prCount)}</b>
@@ -255,13 +261,15 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
 
       <a
         class="m-tile tile-interactive"
-        href={projectsHref}
-        data-explore="projects"
-        data-period={period}
-        data-peek="true"
-        data-hint-title={`${int(prProjects)} Java projects`}
-        data-hint-body={`Open-source Java projects represented in these ${int(prCount)} pull requests (${int(proofs.projects.all)} projects in the full catalogue).`}
-        data-peek-cta={`Browse ${int(prProjects)} projects`}
+        {...tile(prProjects, {
+          href: projectsHref,
+          'data-explore': 'projects',
+          'data-period': period,
+          'data-peek': 'true',
+          'data-hint-title': `${int(prProjects)} Java projects`,
+          'data-hint-body': `Open-source Java projects represented in these ${int(prCount)} pull requests (${int(proofs.projects.all)} projects in the full catalogue).`,
+          'data-peek-cta': `Browse ${int(prProjects)} projects`,
+        })}
       >
         <span class="m-label"><Icon name="book" size={16} /><span>Java projects</span></span>
         <b class="m-num" data-n={prProjects}>{int(prProjects)}</b>
@@ -270,11 +278,13 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:home'];
 
       <a
         class="m-tile tile-interactive"
-        href={jobsHref}
-        data-peek="true"
-        data-hint-title={`${int(sum.jobs)} factory jobs`}
-        data-hint-body="Builds, proof explorations, and replay checks executed by the factory."
-        data-peek-cta="See factory jobs"
+        {...tile(sum.jobs, {
+          href: jobsHref,
+          'data-peek': 'true',
+          'data-hint-title': `${int(sum.jobs)} factory jobs`,
+          'data-hint-body': 'Builds, proof explorations, and replay checks executed by the factory.',
+          'data-peek-cta': 'See factory jobs',
+        })}
       >
         <span class="m-label"><Icon name="jobs" size={16} /><span>Factory jobs</span></span>
         <b class="m-num" data-n={sum.jobs}>{int(sum.jobs)}</b>

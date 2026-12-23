@@ -2,6 +2,7 @@
  * Queue (/queue) and Brief (/briefs/<name>) SPA screens rendered synchronously from ViewerIndex.
  */
 import { PENDING_BRIEF, queueAvailability } from './coverage.ts';
+import { NO_LINE, QUEUE_EMPTY, when } from './empty.ts';
 import { pendingBrief, renderHistory } from './portfolio.ts';
 import { preparationLabel } from './preparation.ts';
 import type { MemberRow, MetaDoc, QueueDoc, BriefHistory, ViewerBriefDoc } from '@loop/contract';
@@ -39,7 +40,7 @@ function earlyQueue(queue: QueueDoc) {
       ${limits ? `Limits · ${int(limits.maxEarlySetups)} at once · ${int(limits.maxPreparedAhead)} prepared ahead.` : ''}
       ${preparing.some((r) => r.draining) ? 'A stopping setup still holds a slot.' : ''}
       ${limits?.paused ? '<strong>New early setups paused.</strong>' : ''}</p>
-    ${rows.length ? `<ul>${rows.join('')}</ul>` : '<p class="note">No queued briefs have early setup recorded.</p>'}
+    ${rows.length ? `<ul>${rows.join('')}</ul>` : '<p class="note">Nothing is being set up early.</p>'}
   </section>`;
 }
 
@@ -67,27 +68,26 @@ export function renderQueueContents(
       ? [queue.active, ...queue.waiting].flatMap((f) => f ? [
           `<li>${escHtml(f.title ?? f.id)}${f.briefPending ? ` · ${PENDING_BRIEF}` : ''}</li>`,
         ] : []).join('') : '';
-    return `<div class="pg-queue">${header}<h2>${availability.notice}</h2>${observed
+    const [what, more] = availability.unavailable ? ['The queue isn’t in this snapshot', '']
+      : availability.stale ? ['The queue is out of date', `Last update ${when(queue.asOf)} UTC.`]
+      : ['Part of the queue is missing', 'This is what we can see.'];
+    return `<div class="pg-queue">${header}<div class="empty"><h2>${what}</h2>${more ? `<p class="note">${more}</p>` : ''}</div>${observed
       ? `<ul data-queue-until="${availability.until}">${observed}</ul>` : ''}</div>`;
   }
 
   const mainContent =
     families === 0
-      ? `<div class="empty">
-          <h2>The queue is empty</h2>
-          <p class="note">Nothing is waiting for a turn. New briefs appear here as soon as they are queued.</p>
-          <a class="link-row wide" href="/trends"><span>How the factory has grown</span><span class="ar">›</span></a>
-        </div>`
+      ? QUEUE_EMPTY
       : `<div class="qgrid">
           <section class="qsec live-part" aria-labelledby="h-turn">
             <h2 id="h-turn">Has the turn</h2>
-            <live-fragment section="queue-head" hash="${escHtml(hash)}">${renderQueueHead(queue.active, running, briefs)}</live-fragment>
+            <live-fragment section="queue-head" hash="${escHtml(hash)}">${renderQueueHead(queue.active, running, briefs, queue.waiting[0])}</live-fragment>
           </section>
           <section class="qsec" aria-labelledby="h-wait">
             <div class="sec-h"><h2 id="h-wait">Waiting their turn</h2><span class="small">in order</span></div>
             ${
               queue.waiting.length === 0
-                ? '<p class="note">No other family is waiting.</p>'
+                ? NO_LINE
                 : `<ol class="waiting">
                     <li class="wh" aria-hidden="true"><span>#</span><span>Family</span><span>Entries</span><span>Why it waits</span><span></span></li>
                     ${queue.waiting

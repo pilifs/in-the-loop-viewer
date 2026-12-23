@@ -50,6 +50,7 @@
   .pf-title h2 + .pf-sub { margin-top: 4px; }
   .pf-sub .pf-id { line-height: 1; }
   .pf-none .pf-title { grid-column: 2; }
+  .pf .ways { margin-top: 14px; }
   .pf-list .pf-none::after { display: none; }
   .pf-title a:hover { text-decoration: underline; color: var(--accent); }
   .pf-id, .pf-date, .pf-duration, .pf-bars, .pf-stages time { color: var(--muted); font: 400 13px/1.65 var(--mono); }
@@ -91,7 +92,7 @@
     .pf-colheads { display: none; }
     .pg-queue .q-early li { grid-template-columns: minmax(0,1fr); gap: 0; padding-top: 12px; }
     .pf-row { grid-template-columns: 1fr auto; align-items: start; gap: 8px; }
-    .pf-title { grid-column: 1 / -1; grid-row: 1; }
+    .pf-title, .pf-none .pf-title { grid-column: 1 / -1; grid-row: 1; }
     .pf-date br { display: none; }
     .pf-date time { margin-right: 8px; }
     .pf-stages li { grid-template-columns: minmax(0,1fr) 70px; padding: 10px 14px; }

@@ -15,7 +15,7 @@ const all = d.all;
 const issueProjects = all.issues.projects;
 const issueWhere =
   issueProjects.length === 0
-    ? 'none yet'
+    ? 'in this snapshot'
     : issueProjects.length === 1
       ? `all in ${issueProjects[0]}`
       : `in ${issueProjects.slice(0, -1).join(', ')} and ${issueProjects.at(-1)}`;

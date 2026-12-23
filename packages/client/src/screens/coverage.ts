@@ -1,10 +1,12 @@
 /** Projection rules shared by server entry, SPA navigation and in-place updates. */
-import { hhmm } from '@loop/contract/format';
+import { dayMonth, hhmm } from '@loop/contract/format';
 import { STALE_PAUSED_MS } from '@loop/contract/live';
+import { isStale, NO_USAGE } from './empty.ts';
 import type { MetaDoc, QueueDoc } from '@loop/contract';
 
-export const PENDING_BRIEF = 'Brief pending publication';
-export const STALE_QUEUE = 'Queue update overdue';
+/** For small spots. The brief's own page says it in full. */
+export const PENDING_BRIEF = 'Not published yet';
+export const STALE_QUEUE = 'Queue out of date';
 
 type Evidence = Pick<MetaDoc, 'coverage' | 'asOf' | 'usageSessions'>;
 
@@ -15,9 +17,9 @@ export function queueAvailability(meta: Evidence, now = Date.now()) {
   const unavailable = scopes.includes('unavailable');
   const partial = scopes.includes('partial');
   const stale = until !== undefined && now >= until;
-  const notice = unavailable ? 'Queue unavailable'
+  const notice = unavailable ? 'Queue not in this snapshot'
     : stale ? STALE_QUEUE
-    : partial ? 'Partial queue · observed entries only' : '';
+    : partial ? 'Part of the queue is missing' : '';
   return { until, notice, current: !notice, partial, unavailable, stale };
 }
 
@@ -37,14 +39,12 @@ export function runTitle(now: { run: string | null; label: string | null }, acti
   return active?.members.find((m) => m.run && m.run === now.run)?.label ?? now.label ?? now.run;
 }
 
-/** The Live status line, in the same words whether a page change or a live update writes it. */
-export function liveStatusLine(o: { offline: boolean; running: boolean; asOf: string | null; snapAsOf: string | null; workspace: boolean }): string {
-  const at = (iso: string, name: string) => `<span data-${name}asof-hhmm>${hhmm(iso)}</span> UTC`;
-  if (o.offline) return o.workspace ? 'Offline · live updates paused' : 'Offline · showing cached snapshot';
-  if (o.running) return o.asOf ? `Live · as of ${at(o.asOf, '')}` : 'Live · running';
-  if (o.workspace) return o.asOf ? `Ended · last activity ${at(o.asOf, '')}` : 'Viewing recorded stream';
-  if (o.asOf) return `Nothing running · last activity ${at(o.asOf, '')}`;
-  return `Live status unavailable${o.snapAsOf ? ` · snapshot ${at(o.snapAsOf, 'snap-')}` : ''}`;
+/** The status line beside an agent's log, in the same words whether the server, a page change or a live update writes it. */
+export function liveStatusLine(o: { offline: boolean; running: boolean; asOf: string | null }): string {
+  if (o.offline) return 'Offline · live updates paused';
+  if (!o.asOf) return o.running ? 'Live · running' : 'No live connection';
+  if (isStale(o.asOf)) return `Paused. Last update ${dayMonth(o.asOf)}, ${hhmm(o.asOf)} UTC`;
+  return `${o.running ? 'Live · as of' : 'Ended · last activity'} <span data-asof-hhmm>${hhmm(o.asOf)}</span> UTC`;
 }
 
 export function usageCoverage(meta: Evidence) {
@@ -54,7 +54,7 @@ export function usageCoverage(meta: Evidence) {
   const unavailable = scopes.includes('unavailable');
   const partial = scopes.includes('partial');
   const measured = !unavailable && (!partial || Boolean(counts?.included));
-  const notice = unavailable ? 'Usage unavailable' : partial
+  const notice = unavailable ? NO_USAGE : partial
     ? 'Partial usage · ' + (counts ? `${counts.included} of ${counts.eligible ?? 'unknown'} sessions included` : 'metrics pending')
     : '';
   return { measured, notice, partial };

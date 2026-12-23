@@ -87,6 +87,8 @@ export interface JobsModel {
 export interface QueueHeadModel {
   active: QueueDoc['active'];
   running: Record<string, string>; // run → step running now
+  /** Who is next in line while nobody has the turn. */
+  next?: { id: string; title: string | null };
 }
 
 export interface LiveModels {
@@ -202,7 +204,7 @@ export async function liveModels(tenant: string, view?: LiveView | null): Promis
     asOf: v?.asOf ?? null,
     now,
     jobs,
-    queueHead: { active: queue.active, running },
+    queueHead: { active: queue.active, running, ...(!queue.active && queue.waiting[0] && { next: { id: queue.waiting[0].id, title: queue.waiting[0].title } }) },
     snapshot: snap,
     pointer: ptr,
     epoch: epoch ?? v?.epoch ?? null,

@@ -55,7 +55,7 @@ test('pooled activity gives way to released proofs, late links and withdrawal on
   await expect(page.getByText('View evidence on GitHub').first()).toBeVisible();
   stage = 3;
   await poll();
-  await expect(page.getByRole('heading', {name:'Proof unavailable'})).toBeVisible();
+  await expect(page.getByRole('heading', {name:'no longer in the latest snapshot'})).toBeVisible();
   await expect(page.getByText('View evidence on GitHub')).toHaveCount(0);
   await expect(page.locator('.snap-refresh')).toHaveCount(0);
 });

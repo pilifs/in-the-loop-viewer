@@ -8,8 +8,8 @@ import Base from '../../layouts/Base.astro';
 import ProofsHeader from '../../components/proofs/ProofsHeader.astro';
 import Legend from '../../components/proofs/Legend.astro';
 import MixBar from '../../components/proofs/MixBar.astro';
-import Empty from '../../components/proofs/Empty.astro';
 import Summary from '../../components/proofs/ChangeSummary.astro';
+import { noMatches } from '@loop/client/screens/empty';
 import { matchedClaimsCount, outcomeFilterToKey, totalClaims } from '@loop/contract';
 import { loadProofs } from '../../lib/proofs.ts';
 import { current } from '../../lib/filters.ts';
@@ -81,7 +81,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
 
   <Legend totals={totals} t={d.c.t} activeOutcome={activeOutcomeKey} />
 
-  {list.length === 0 ? <Empty what="changes" clear="/proofs" /> : (
+  {list.length === 0 ? <Fragment set:html={noMatches('proofs', Astro.url, d.f, d.data, d.projectName)} /> : (
     <div class="proof-table" role="region" aria-label="Verified changes, newest first">
       <div class="pr-head desk-only" aria-hidden="true">
         <span>Project and change</span>
@@ -140,7 +140,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
   {more && <a class="btn more" href={more}>Show {Math.min(20, left)} more of {int(left)}</a>}
   <p class="note foot-note">
     Counts cover published results only. {d.c.t('proofs.footnote')}{' '}
-    <a href="/issues">See {int(d.all.issues.all)} confirmed findings ›</a>
+    <a href="/issues">See {d.all.issues.all ? `${int(d.all.issues.all)} confirmed ` : ''}findings ›</a>
   </p>
   </div>
 </Base>

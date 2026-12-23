@@ -12,13 +12,21 @@ import { dayTime, escHtml, int } from '@loop/contract/format';
 import type { LiveStateDoc, LiveStreamSummary } from '@loop/contract/live';
 import { getViewerIndex } from './browse-store.ts';
 import { fadeIn } from './motion.ts';
-import { liveStatusLine, runTitle } from './screens/coverage.ts';
+import { liveStatusLine, queueAvailability, runTitle } from './screens/coverage.ts';
+import { briefTitle, idleHead, isStale, logNote, logTail, NO_AGENTS, runState, sessionsWithoutLogs } from './screens/empty.ts';
 import { activityHeader, activityPanel } from './screens/publication.ts';
 import { store } from './store.ts';
 import { updateInPlace } from './update-in-place.ts';
 
 function cap(s: string): string {
   return s ? s[0]!.toUpperCase() + s.slice(1) : s;
+}
+
+/** The same words are left alone, so that nothing in them starts over. */
+function change(el: HTMLElement, html: string): void {
+  const next = document.createElement('template');
+  next.innerHTML = html;
+  if (el.textContent !== next.content.textContent) el.innerHTML = html;
 }
 
 /** These lists refresh every few seconds: rows keep their focus, and only new ones draw the eye. */
@@ -28,6 +36,10 @@ class LiveWorkspace extends HTMLElement {
   private off: (() => void) | null = null;
 
   private offAdoption: (() => void) | null = null;
+  /** Time alone can turn "running" into "was running". */
+  private onFresh = () => {
+    if (store.state) this.sync(store.state);
+  };
   private panelKey = '';
 
   connectedCallback() {
@@ -35,12 +47,14 @@ class LiveWorkspace extends HTMLElement {
       if (store.state) this.sync(store.state);
     });
     this.off = store.subscribe((s) => this.sync(s));
+    store.addEventListener('fresh', this.onFresh);
   }
 
   disconnectedCallback() {
     this.offAdoption?.();
     this.off?.();
     this.off = null;
+    store.removeEventListener('fresh', this.onFresh);
   }
 
   private sync(s: LiveStateDoc) {
@@ -115,7 +129,7 @@ class LiveWorkspace extends HTMLElement {
     // Active workspace: update status, case title, and roster in place while preserving <agent-log>.
     const statusEl = this.querySelector<HTMLElement>('[data-live-status]');
     if (statusEl) {
-      statusEl.innerHTML = this.status(s, running.length > 0, true);
+      change(statusEl, this.status(s, running.length > 0));
     }
 
     // The live label and the snapshot's title word the same run differently, so only a new run changes it.
@@ -130,7 +144,7 @@ class LiveWorkspace extends HTMLElement {
     this.updateRoster(s, running, ended, selectedStream);
 
     // If workspace opened with no stream yet (e.g. direct /live visit before first poll) and a running stream appears, bind it.
-    if (!selectedStream && running.length > 0) {
+    if (!explicit && !selectedStream && running.length > 0) {
       const primary = running.find((r) => !r.headless) ?? running[0]!;
       this.dataset.selected = primary.streamId;
       const log = this.querySelector('agent-log');
@@ -147,19 +161,21 @@ class LiveWorkspace extends HTMLElement {
     }
   }
 
-  private status(s: LiveStateDoc, running: boolean, workspace: boolean): string {
-    return liveStatusLine({ offline: navigator.onLine === false, running, asOf: s.asOf, snapAsOf: s.snapshotAt ?? null, workspace });
+  private status(s: LiveStateDoc, running: boolean): string {
+    return liveStatusLine({ offline: navigator.onLine === false, running, asOf: s.asOf });
+  }
+
+  private idleHead(s: LiveStateDoc, next = this.querySelector<HTMLElement>('.idle')?.dataset.next) {
+    const snapAsOf = s.snapshotAt ?? document.documentElement.dataset.snapshotAt ?? null;
+    return idleHead({ asOf: s.asOf, snapAsOf, offline: navigator.onLine === false, next });
   }
 
   private updateIdleStatus(s: LiveStateDoc, ended: LiveStreamSummary[]) {
-    const statusEl = this.querySelector<HTMLElement>('[data-live-status]');
-    if (statusEl) {
-      statusEl.innerHTML = this.status(s, false, false);
+    const { status, title, lead } = this.idleHead(s);
+    for (const [selector, html] of [['[data-live-status]', status], ['.idle h1', title], ['.idle .lead', lead]] as const) {
+      const el = this.querySelector<HTMLElement>(selector);
+      if (el) change(el, html);
     }
-    const heading = this.querySelector<HTMLElement>('.idle h1');
-    if (heading) heading.textContent = s.asOf ? 'The factory is between briefs' : 'Live status unavailable';
-    const lead = this.querySelector<HTMLElement>('.idle .lead');
-    if (lead) lead.hidden = !s.asOf;
     const recentHost = this.querySelector<HTMLElement>('[data-recent-streams]');
     if (recentHost && ended.length > 0) {
       const listHtml = ended
@@ -186,6 +202,7 @@ class LiveWorkspace extends HTMLElement {
     selectedStream: string,
     tab: string,
     ioOnly: boolean,
+    stale: boolean,
   ): { agentsHtml: string; recentHtml: string } {
     const baseParams: Record<string, string> = {};
     if (tab !== 'log') baseParams.tab = tab;
@@ -229,7 +246,7 @@ class LiveWorkspace extends HTMLElement {
         const key = stream.streamId.slice(0, 12);
         const cur = selectedStream === stream.streamId || selectedStream === key;
         return `<a href="${escHtml(href('/live', baseParams, { agent: key }))}"${cur ? ' aria-current="true"' : ''} data-stream-id="${escHtml(stream.streamId)}" data-row="${escHtml(stream.streamId)}">
-          <span class="an">${escHtml(label)}<span class="st"><span class="dot${stream.running ? ' on' : ''}"></span>${stream.running ? 'running' : 'done'}</span></span>
+          <span class="an">${escHtml(label)}${runState(stream.running, stale, ['running', 'done'])}</span>
           <span class="am">${escHtml(meta)}</span>
         </a>`;
       })
@@ -242,13 +259,13 @@ class LiveWorkspace extends HTMLElement {
         const cur = selectedStream === l.streamId || selectedStream === key;
         const ev = l.lastSeq >= l.firstSeq && l.firstSeq > 0 ? l.lastSeq - l.firstSeq + 1 : 0;
         return `<a href="${escHtml(href('/live', {}, { agent: key }))}"${cur ? ' aria-current="true"' : ''} data-stream-id="${escHtml(l.streamId)}" data-row="${escHtml(l.streamId)}">
-          <span class="an mono">${escHtml(key.slice(0, 8))}<span class="st"><span class="dot${l.running ? ' on' : ''}"></span>${l.running ? 'live' : 'ended'}</span></span>
+          <span class="an mono">${escHtml(key.slice(0, 8))}${runState(l.running, stale, ['live', 'ended'])}</span>
           <span class="am">${l.phase ? `${escHtml(l.phase)} · ` : ''}${l.session ? `sess ${escHtml(l.session.slice(0, 8))} · ` : ''}${l.lastAt ? `${escHtml(dayTime(l.lastAt))} · ` : ''}${int(ev)} events${l.dropped > 0 ? ` · ${int(l.dropped)} dropped` : ''}</span>
         </a>`;
       })
       .join('');
 
-    return { agentsHtml, recentHtml };
+    return { agentsHtml: agentsHtml || NO_AGENTS, recentHtml };
   }
 
   private updateRoster(
@@ -259,13 +276,21 @@ class LiveWorkspace extends HTMLElement {
   ) {
     const tab = this.dataset.tab || 'log';
     const ioOnly = this.dataset.show === 'io';
-    const { agentsHtml, recentHtml } = this.renderAgentLinks(s.now.run, running, ended, selectedStream, tab, ioOnly);
+    const { agentsHtml, recentHtml } = this.renderAgentLinks(s.now.run, running, ended, selectedStream, tab, ioOnly, isStale(s.asOf));
+    const caseLabel = this.querySelector<HTMLElement>('[data-live-case] > .label');
+    if (caseLabel && running.length > 0) {
+      if (isStale(s.asOf)) change(caseLabel, 'Last known run');
+      else if (caseLabel.textContent === 'Last known run') change(caseLabel, 'Active run');
+    }
 
     const agentsNav = this.querySelector<HTMLElement>('[data-agents-nav]');
-    if (agentsNav && agentsHtml) updateInPlace(agentsNav, agentsHtml, LIVE);
+    if (agentsNav) updateInPlace(agentsNav, agentsHtml, LIVE);
 
     const recentNav = this.querySelector<HTMLElement>('[data-recent-logs-nav]');
-    if (recentNav && recentHtml) updateInPlace(recentNav, recentHtml, LIVE);
+    if (recentNav && recentHtml) {
+      updateInPlace(recentNav, recentHtml, LIVE);
+      recentNav.closest<HTMLElement>('[data-recent-logs-section]')!.hidden = false;
+    }
   }
 
   /** Another kind of view altogether. */
@@ -277,13 +302,14 @@ class LiveWorkspace extends HTMLElement {
   private mountIdleView(s: LiveStateDoc) {
     this.dataset.mode = 'idle';
     this.dataset.selected = '';
-    this.mount(`<div class="idle">
-      <span class="label" data-live-status>${this.status(s, false, false)}</span>
-      <h1 class="title big">${s.asOf ? 'The factory is between briefs' : 'Live status unavailable'}</h1>
-      <section class="sec" data-recent-streams>
-        <div class="sec-h"><h2>Most recent logs</h2><a href="/live?tab=family">Family view</a></div>
-        <p class="note">No logs are published yet.</p>
-      </section>
+    const doc = getViewerIndex()?.doc;
+    const next = doc && queueAvailability(doc.meta).current && doc.queue.waiting[0] ? briefTitle(doc.queue.waiting[0]) : undefined;
+    const { status, title, lead } = this.idleHead(s, next);
+    this.mount(`<div class="idle"${next ? ` data-next="${escHtml(next)}"` : ''}>
+      <span class="label" data-live-status>${status}</span>
+      <h1 class="title big">${title}</h1>
+      <p class="lead">${lead}</p>
+      <section class="sec" data-recent-streams>${sessionsWithoutLogs(doc?.recent.sessions ?? [])}</section>
     </div>`);
   }
 
@@ -298,14 +324,14 @@ class LiveWorkspace extends HTMLElement {
     this.dataset.mode = 'workspace';
     this.dataset.selected = primary.streamId;
 
-    const { agentsHtml, recentHtml } = this.renderAgentLinks(s.now.run, running, ended, primary.streamId, tab, ioOnly);
+    const { agentsHtml, recentHtml } = this.renderAgentLinks(s.now.run, running, ended, primary.streamId, tab, ioOnly, isStale(s.asOf));
     const title = primary.phase ? `${cap(primary.phase)} agent` : `Stream ${primary.streamId.slice(0, 8)}`;
 
     this.mount(`<div class="live-grid live-part">
       <aside class="side">
-        <div class="hd"><h1 class="lv">Live</h1><span class="small" data-live-status>${this.status(s, true, true)}</span></div>
+        <div class="hd"><h1 class="lv">Live</h1><span class="small" data-live-status>${this.status(s, true)}</span></div>
         <section class="case" data-live-case>
-          <span class="label">Active run</span>
+          <span class="label">${isStale(s.asOf) ? 'Last known run' : 'Active run'}</span>
           <span class="case-t" data-case-title data-run="${escHtml(s.now.run ?? '')}">${escHtml(runTitle(s.now, getViewerIndex()?.doc.queue.active) ?? primary.entry ?? 'Active run')}</span>
         </section>
         <section data-agents-section>
@@ -361,8 +387,8 @@ class LiveWorkspace extends HTMLElement {
             </div>
           </div>
           <div class="log-scroll" role="log" aria-label="Agent log" tabindex="0">
-            <p class="note pad" data-log-note>${s.logsPaused ? 'Publishing of agent logs is paused. Status still updates.' : primary.lastSeq > 0 ? 'Loading uncached log events…' : 'Waiting for first log events from this agent…'}</p>
-            <div class="tail"><span></span><span class="tl" data-tail-label><span class="dot on"></span>WORKING</span></div>
+            <p class="note pad" data-log-note>${logNote({ paused: s.logsPaused, chosen: true, stream: primary, stale: isStale(s.asOf) })}</p>
+            <div class="tail"><span></span><span class="tl" data-tail-label>${logTail({ running: true, lastAt: primary.lastAt, stale: isStale(s.asOf) })}</span></div>
           </div>
           <footer class="log-foot">
             <button type="button" class="follow" aria-pressed="true" data-follow><span class="dot on"></span>Follow new events</button>

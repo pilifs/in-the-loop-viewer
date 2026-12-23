@@ -21,6 +21,7 @@ import {
   adoptViewerVersion, armVisibilityWarmup, getViewerIndex, isConstrainedNetwork, viewerUrl, warmViewer,
 } from './browse-store.ts';
 import { arrive, slideMarkers } from './motion.ts';
+import { removedPage } from './screens/empty.ts';
 import { setLivePollingMode, store, type SnapshotVersion } from './store.ts';
 import { toast } from './toast.ts';
 import { adjusts, direction, isList, isPortfolio, sharesFrame } from './travel.ts';
@@ -319,14 +320,14 @@ class ViewerNavigationController {
       if (curRoute.kind === 'change' && !routeExistsInIndex(curRoute, nextIndex)) {
         this.drawer?.closeSilent();
         const main = document.querySelector('main');
-        if (main) main.innerHTML = '<h1>Proof unavailable</h1><a href="/proofs">All proofs</a>';
+        if (main) main.innerHTML = removedPage('proof');
         this.mountedMainUrl = curRoute.canonical;
         this.applyHeadMeta('Proof unavailable', 'Proof unavailable', '', curRoute.canonical, 'proofs', 'proofs');
       } else if (curRoute.kind === 'issue' && removed.has(curRoute.id)) {
         // Clear withdrawn finding pages immediately, even before the screen bundle warms.
         this.drawer?.closeSilent();
         const main = document.querySelector('main');
-        if (main) main.innerHTML = '<h1>Finding unavailable</h1><a href="/issues">All findings</a>';
+        if (main) main.innerHTML = removedPage('finding');
         this.mountedMainUrl = curRoute.canonical;
         this.applyHeadMeta('Finding unavailable', 'Finding unavailable', '', curRoute.canonical, 'home', 'issues');
         document.querySelector('meta[property="og:image:alt"]')?.remove();
@@ -334,8 +335,7 @@ class ViewerNavigationController {
         // A removed or rebound document must not survive via the DOM or a previous URL.
         this.drawer?.closeSilent();
         const main = document.querySelector('main');
-        if (main) main.textContent = nextIndex.doc.meta.coverage?.brief === 'partial'
-          ? 'Brief pending publication' : 'Brief unavailable';
+        if (main) main.innerHTML = removedPage('brief', nextIndex.doc.meta.coverage?.brief === 'partial');
         document.title = `Brief unavailable · ${nextIndex.doc.meta.tenant.name}`;
       } else if (this.screens) {
         this.commitMainScreen(nextIndex, curRoute, quietly);

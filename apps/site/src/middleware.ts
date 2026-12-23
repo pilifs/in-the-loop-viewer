@@ -10,6 +10,7 @@ import { env } from 'cloudflare:workers';
 import { canonicalRedirect } from './lib/canonical.ts';
 import { cacheControl, POLICIES } from './lib/cache.ts';
 import { NotFound, pointer } from './lib/store.ts';
+import { PLAIN } from './lib/plain.ts';
 import { resolveTenant } from './lib/tenant.ts';
 
 const SECURITY: Record<string, string> = {
@@ -20,6 +21,10 @@ const SECURITY: Record<string, string> = {
 };
 /** Directives a hashed <meta> policy cannot carry: appended to Astro's CSP header. */
 const CSP_EXTRA = "frame-ancestors 'none'";
+
+/** For a reader when nothing can be read. It stands alone, since the site's own files may be what is missing. */
+const UNAVAILABLE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not available right now</title></head>
+<body style="${PLAIN.body}"><h1 style="${PLAIN.h1}">This page isn’t available right now</h1><p>Try again in a few seconds.</p><p><a href="" style="${PLAIN.link}">Try again</a></p></body></html>`;
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const t0 = performance.now();
@@ -41,9 +46,9 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
 
   // Only the selected snapshot authorizes a public read, even when callers
   // know a historical content hash. A switch during a read cancels the response.
-  const unavailable = () => new Response('Snapshot unavailable', {
-    status: 503, headers: { 'cache-control': 'no-store' },
-  });
+  const unavailable = () => ctx.request.headers.get('accept')?.includes('text/html')
+    ? new Response(UNAVAILABLE, { status: 503, headers: { 'cache-control': 'no-store', 'content-type': 'text/html; charset=utf-8', 'retry-after': '5', 'content-security-policy': "default-src 'none'; style-src-attr 'unsafe-inline'; base-uri 'none'; " + CSP_EXTRA } })
+    : new Response('Snapshot unavailable', { status: 503, headers: { 'cache-control': 'no-store' } });
   try {
     const active = await pointer(ctx.locals.tenant);
     if (active.guarded) ctx.locals.guarded = active;

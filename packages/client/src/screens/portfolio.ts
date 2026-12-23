@@ -5,6 +5,7 @@ import { href, params } from '@loop/contract/canonical';
 import { dayMonthYear, escHtml as h, hhmm, int } from '@loop/contract/format';
 import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
 import { PENDING_BRIEF, queueAvailability } from './coverage.ts';
+import { NO_BRIEFS_LIST, quoted, waysOut } from './empty.ts';
 import { elapsed, optedIn, preparationLabel, preparationTiming, withdrawnWork } from './preparation.ts';
 export { elapsed } from './preparation.ts';
 import type { ScreenResult } from './types.ts';
@@ -146,7 +147,30 @@ function form(entries: BriefHistory[], url: URL) {
     <button class="btn" type="submit">Apply</button><a href="${h(url.pathname)}">Reset</a></form></brief-search>`;
 }
 
-function catalogue(filtered: BriefHistory[], url: URL, meta: MetaDoc) {
+/** Nothing matches: says what was asked for, and offers to drop the search or the filters where that would bring briefs back. */
+function noBriefs(headline: string, entries: BriefHistory[], url: URL): string {
+  const asked = params(url);
+  const text = (url.searchParams.get('q') ?? '').trim();
+  const { q: _, show: __, ...filters } = asked;
+  const filtered = Object.keys(filters).length > 0;
+  if (!text && !filtered) return '<h2>No briefs yet</h2>';
+  const without = (keys: string[]) => {
+    const to = href(url.pathname, asked, Object.fromEntries([...keys, 'show'].map((k) => [k, null])));
+    return { to, n: filterPortfolio(entries, new URL(to, url)).length };
+  };
+  const search = without(['q']);
+  const rest = without(Object.keys(filters));
+  const facts = text
+    ? `No briefs match ${quoted(text)}. ${filtered && rest.n ? `${units(rest.n, 'brief')} ${rest.n === 1 ? 'matches' : 'match'} without your filters.` : 'Try a project, a PR number or a model.'}`
+    : 'No briefs match these filters.';
+  return `<h2>${headline}</h2><p>${facts}</p>${waysOut([
+    ...(filtered && rest.n ? [['Drop filters', rest.to] as [string, string]] : []),
+    ...(text && search.n ? [['Clear search', search.to] as [string, string]] : []),
+    ...(!rest.n && !search.n ? [['Start again', url.pathname] as [string, string]] : []),
+  ])}`;
+}
+
+function catalogue(filtered: BriefHistory[], entries: BriefHistory[], url: URL, meta: MetaDoc) {
   const show = url.searchParams.get('show');
   const limit = show === 'all' ? filtered.length : Math.max(20, Number(show) || 20);
   const health = queueAvailability(meta);
@@ -182,7 +206,7 @@ function catalogue(filtered: BriefHistory[], url: URL, meta: MetaDoc) {
     </div></li>`;
   });
   return `<div class="pf-colheads"><span>Admitted</span><span>Brief · project and models</span><span>Status · outcome</span><span>Elapsed</span></div>
-    <ol class="pf-list" data-ledger>${items.join('') || '<li class="pf-none"><div class="pf-row"><p class="pf-title">No matching entries.</p></div></li>'}</ol>
+    <ol class="pf-list" data-ledger>${items.join('') || `<li class="pf-none"><div class="pf-row"><div class="pf-title thrown">${noBriefs('NoSuchBriefException.', entries, url)}</div></div></li>`}</ol>
     ${limit < filtered.length ? `<a class="link-row" href="${h(href('/briefs', params(url), { show: 'all' }))}">Show all ${int(filtered.length)} entries ›</a>` : ''}`;
 }
 
@@ -292,12 +316,12 @@ export function renderPortfolio(url: URL, meta: MetaDoc, portfolio?: PortfolioDo
     <p class="lead">${mode ? 'Where the factory spent time, by stage and by model.' : 'Follow an admitted brief from its first queue entry through execution and landing.'}</p>
     ${
       !portfolio || q.unavailable
-        ? '<p class="note">Brief inventory unavailable in this snapshot.</p>'
+        ? NO_BRIEFS_LIST
         : `
       ${form(entries, url)}
       <p class="pf-count"><span aria-hidden="true">${summary((n) => `<span data-n="${n}" data-ms="320">${int(n)}</span>`)}</span><span class="sr-only" role="status">${summary(int)}</span></p>
       ${q.notice ? `<p class="note">${q.notice}. Showing the recorded history as of ${stamp(meta.asOf)}.</p>` : ''}
-      ${!mode ? catalogue(filtered, url, meta) : filtered.length ? throughput(filtered) : '<p>No matching entries.</p>'}
+      ${!mode ? catalogue(filtered, entries, url, meta) : filtered.length ? throughput(filtered) : `<div class="empty">${noBriefs('Nothing to clock.', entries, url)}</div>`}
     `
     }
   </div>`;
@@ -452,7 +476,7 @@ function dayTimeText(iso: string): string {
 
 export function pendingBrief(r: BriefHistory, meta: MetaDoc): string {
   return `<div class="pg-brief"><a class="back" href="/briefs">‹ All briefs</a>
-    <h1 class="title big">${h(r.title)}</h1><p class="note">${PENDING_BRIEF}</p></div>${renderHistory(r, meta)}`;
+    <h1 class="title big">${h(r.title)}</h1><p class="note">This brief hasn’t been published yet. Its history is below.</p></div>${renderHistory(r, meta)}`;
 }
 
 function preparationSummary(rows: BriefHistory[]) {

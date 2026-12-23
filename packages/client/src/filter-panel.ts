@@ -6,8 +6,9 @@
  * choices gather here instead, with their counts, until "Show" is pressed.
  */
 import { canonicalPath } from '@loop/contract/canonical';
-import { FILTER_KEYS, VIEW_PATH, type View } from '@loop/contract/viewer';
-import { warmViewer } from './browse-store.ts';
+import { FILTER_KEYS, filterGroups, readFilters, VIEW_PATH, type View } from '@loop/contract/viewer';
+import { getViewerIndex, warmViewer } from './browse-store.ts';
+import { quoted } from './screens/empty.ts';
 import { filterPanelBody } from './screens/filters.ts';
 import { updateInPlace } from './update-in-place.ts';
 import { viewerNav } from './viewer-nav.ts';
@@ -99,8 +100,19 @@ class FilterPanel extends HTMLElement {
       if (!o.hidden) found++;
     }
     const none = this.querySelector<HTMLElement>('.proj-list .none');
-    if (none) none.hidden = !term || found > 0;
+    if (!none) return;
+    none.hidden = !term || found > 0;
+    if (!none.hidden) none.innerHTML = this.whyNone(term!);
   };
+
+  /** The other filters may be what hides it. */
+  private whyNone(term: string): string {
+    const idx = getViewerIndex();
+    const projects = idx ? filterGroups(this.view, readFilters(new URL(this.url, location.origin)), idx.doc).find((g) => g.key === 'project')?.options ?? [] : [];
+    const hidden = projects.filter((o) => !o.count && `${o.label} ${o.owner ?? ''}`.toLowerCase().includes(term));
+    if (!hidden.length) return `No project matches ${quoted(term)}.`;
+    return `Your other filters hide ${hidden.length === 1 ? quoted(hidden[0]!.label) : `${hidden.length} projects that match`}.`;
+  }
 
   private onToggle = (e: Event) => {
     const list = this.querySelector<HTMLElement>('.proj-list');

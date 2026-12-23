@@ -21,23 +21,23 @@ function views(queue: QueueDoc, overrides: Partial<CoverageMap>) {
 describe('projection coverage', () => {
   it('uses the same empty, unavailable, observed and pending states at entry and navigation', () => {
     const empty = views(queue, {});
-    expect(empty).toContain('The queue is empty');
+    expect(empty).toContain('run out of briefs');
     expect(empty).not.toContain('Last landed');
     for (const scope of ['queue','family','case']) {
       const unavailable = views(queue, {[scope]: 'unavailable'});
-      expect(unavailable).toContain('Queue unavailable');
-      expect(unavailable).not.toContain('empty');
+      expect(unavailable).toContain('queue isn’t in this snapshot');
+      expect(unavailable).not.toContain('run out of briefs');
       expect(unavailable).not.toContain('startable');
       const partial = views(queue, {[scope]: 'partial'});
-      expect(partial).toContain('observed entries only');
-      expect(partial).not.toContain('empty');
+      expect(partial).toContain('Part of the queue is missing');
+      expect(partial).not.toContain('run out of briefs');
     }
     const observed: QueueDoc = { ...queue, waiting: [{
       id:'delayed', order:1, title:null, state:'ready', runs:['delayed'], why:null,
       entries:{startable:1,landing:0,running:0,total:1},briefPending:true,
     }]};
     const pending = views(observed,{brief:'partial'});
-    expect(pending).toContain('Brief pending publication');
+    expect(pending).toContain('Not published yet');
     expect(pending).not.toContain('/briefs/delayed');
     expect(views(observed,{queue:'partial'})).toContain('delayed');
     expect(views(observed,{queue:'unavailable'})).not.toContain('delayed');

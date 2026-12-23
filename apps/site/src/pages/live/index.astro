@@ -5,7 +5,8 @@
  * and <live-workspace> updates the roster, idle → first-run transition, and ended selections live.
  */
 import { activityPanel } from '@client/screens/publication.ts';
-import { PENDING_BRIEF, queueAvailability, usageCoverage } from '@client/screens/coverage.ts';
+import { liveStatusLine, PENDING_BRIEF, queueAvailability, usageCoverage } from '@client/screens/coverage.ts';
+import { briefTitle, idleHead, isStale, logNote, logTail, NO_AGENTS, runState, sessionsWithoutLogs } from '@client/screens/empty.ts';
 import Base from '../../layouts/Base.astro';
 import QueueHead from '../../components/queue/QueueHead.astro';
 import { loadLive } from '../../lib/livepage.ts';
@@ -14,13 +15,16 @@ import { dayTime, hhmm, int, model, tokens } from '../../lib/format.ts';
 import { POLICIES } from '../../lib/cache.ts';
 
 const d = await loadLive(Astro.locals.tenant, Astro.url);
-const { c, now, caseDoc, selected, streamId, session, info, sessionDoc, explicitSelection } = d;
+const { c, now, selected, streamId, session, info, sessionDoc, explicitSelection } = d;
+// A stream the reader asked for that the live feed doesn't have. It may be a session the snapshot knows.
+const missing = explicitSelection && !selected && !streamId;
+const caseDoc = missing ? null : d.caseDoc;
 const params = Object.fromEntries(Astro.url.searchParams);
 const tab = (Astro.url.searchParams.get('tab') ?? 'log') as 'log' | 'family' | 'settings';
 const ioOnly = Astro.url.searchParams.get('show') === 'io';
 const idle = now.idle;
 const pooled = Boolean(Astro.locals.guarded || now.activity || (idle && !explicitSelection && tab === 'log' && d.recent.publications?.length));
-const showWorkspace = !idle || tab !== 'log' || Boolean(explicitSelection && (selected || streamId));
+const showWorkspace = !idle || tab !== 'log' || explicitSelection;
 const parent = caseDoc?.parent ?? null;
 const member = parent?.members.find((m) => m.run === caseDoc?.run);
 const doneSteps = (caseDoc?.steps ?? []).filter((s) => s.state === 'done' || s.state === 'skipped').length;
@@ -31,10 +35,15 @@ const nextFamily = health.current ? d.queue.waiting[0] ?? null : null;
 const families = (d.queue.active ? 1 : 0) + d.queue.waiting.length;
 const briefs: Record<string, boolean> = {};
 if (d.queue.active && `briefs/${d.queue.active.id}` in c.snap.documents) briefs[d.queue.active.id] = true;
-const activeStream = streamId ?? session ?? '';
+const wanted = missing ? d.recent.sessions.find((s) => s.id.startsWith(params.agent!)) : undefined;
+const activeStream = streamId ?? session ?? (missing ? wanted?.id ?? params.agent! : '');
+const stale = isStale(c.live.asOf);
 const isStreamLive = Boolean(selected?.running);
 const title = selected ? `${selected.name} agent` : activeStream ? `Stream ${activeStream.slice(0, 8)}` : 'Agent log';
-const displayRun = selected?.run ?? now.run?.id ?? caseDoc?.run ?? null;
+const displayRun = missing ? null : selected?.run ?? now.run?.id ?? caseDoc?.run ?? null;
+const head = idleHead({ asOf: c.live.asOf, snapAsOf: c.meta.asOf, next: nextFamily && briefTitle(nextFamily) });
+const rules = caseDoc?.factory ?? [['Families', 'families'], ['Dispatcher', 'dispatcher'], ['Agents at once', 'agents'], ['Machine', 'machine']]
+  .map(([label, key]) => ({ label, value: c.t(`factory.rules.${key}`) })).filter((s) => s.value);
 const noscriptFrom = info && info.lastSeq > 0 ? Math.max(info.firstSeq, info.lastSeq - 79) : 0;
 const noscriptHref = activeStream && info && info.lastSeq > 0 ? `/live/log/${encodeURIComponent(activeStream)}/${noscriptFrom}-${info.lastSeq}` : null;
 
@@ -51,23 +60,22 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
     data-mode={pooled ? 'activity' : showWorkspace ? 'workspace' : 'idle'}
   >
   {pooled ? <Fragment set:html={activityPanel(now.activity, d.recent.publications)} /> : !showWorkspace ? (
-    <div class="idle">
-      <span class="label" data-live-status>
-        {c.live.asOf ? <>Nothing running · last activity <span data-asof-hhmm>{hhmm(c.live.asOf)}</span> UTC</> : <>Live status unavailable · snapshot <span data-snap-asof-hhmm>{hhmm(c.meta.asOf)}</span> UTC</>}
-      </span>
-      <h1 class="title big">{c.live.asOf ? 'The factory is between briefs' : 'Live status unavailable'}</h1>
-      {c.live.asOf && <p class="lead">{c.t('live.idle')}</p>}
+    <div class="idle" data-next={nextFamily ? briefTitle(nextFamily) : undefined}>
+      <span class="label" data-live-status>{head.status}</span>
+      <h1 class="title big">{head.title}</h1>
+      <p class="lead" set:html={head.lead} />
       {health.notice && <p class="note">{health.notice}</p>}
       {nextFamily && (
         <section class="sec" data-queue-until={health.until}>
           <div class="sec-h"><h2>Up next</h2><a href="/queue">Queue</a></div>
-          <a class="link-row" href={`briefs/${nextFamily.id}` in c.snap.documents ? `/briefs/${nextFamily.id}` : '/queue'}><span><b>{nextFamily.title?.replace(/^\d+\s·\s/, '') ?? nextFamily.id}</b><span class="label block">{nextFamily.briefPending ? PENDING_BRIEF : `Next family · ${nextFamily.why ?? ''}`}</span></span><span class="ar">›</span></a>
+          <a class="link-row" href={`briefs/${nextFamily.id}` in c.snap.documents ? `/briefs/${nextFamily.id}` : '/queue'}><span><b>{briefTitle(nextFamily)}</b><span class="label block">{nextFamily.briefPending ? PENDING_BRIEF : `Next family · ${nextFamily.why ?? ''}`}</span></span><span class="ar">›</span></a>
           <a class="link-row" href="/queue"><span>{int(d.queue.startable)} briefs queued in {families} families</span><span class="ar">Queue ›</span></a>
         </section>
       )}
       <section class="sec" data-recent-streams>
+        {d.logs.length === 0 ? <Fragment set:html={sessionsWithoutLogs(d.recent.sessions)} /> : <>
         <div class="sec-h"><h2>Most recent logs</h2><a href="/live?tab=family">Family view</a></div>
-        {d.logs.length === 0 ? <p class="note">No logs are published yet.</p> : d.logs.map((l) => (
+        {d.logs.map((l) => (
           <a class="link-row" href={href('/live', {}, { agent: l.key })} data-row={l.streamId}>
             <span>
               <b class="mono">{l.key.slice(0, 8)}</b>
@@ -79,15 +87,16 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
           </a>
         ))}
         <p class="note">Logs stay readable after a session ends while retained.</p>
+        </>}
       </section>
     </div>
   ) : (
     <div class="live-grid live-part">
       <aside class="side">
-        <div class="hd"><h1 class="lv">Live</h1><span class="small" data-live-status>{idle ? 'Viewing recorded stream' : 'What the factory is working on now'}</span></div>
+        <div class="hd"><h1 class="lv">Live</h1><span class="small" data-live-status set:html={liveStatusLine({ offline: false, running: !idle, asOf: c.live.asOf })} /></div>
         <section class="case" data-live-case>
-          <span class="label">{caseDoc?.workflow ?? (idle ? 'Recorded stream' : 'Active run')}{member && parent ? ` · case ${member.slot} of ${parent.members.length}` : ''}</span>
-          <span class="case-t" data-case-title data-run={now.run?.id ?? ''}>{now.run?.label ?? caseDoc?.title ?? displayRun ?? 'Between briefs'}</span>
+          <span class="label">{caseDoc?.workflow ?? (idle ? 'Recorded stream' : stale ? 'Last known run' : 'Active run')}{member && parent ? ` · case ${member.slot} of ${parent.members.length}` : ''}</span>
+          <span class="case-t" data-case-title data-run={now.run?.id ?? ''}>{(missing ? wanted?.label : now.run?.label ?? caseDoc?.title ?? displayRun ?? (d.queue.active && briefTitle(d.queue.active))) ?? (c.live.asOf && !stale ? 'Between briefs' : 'Not known right now')}</span>
           {caseDoc?.briefPending && <span class="small">{PENDING_BRIEF}</span>}
           {parent && health.current && <span class="small" data-queue-until={health.until}>In the family {`briefs/${parent.run}` in c.snap.documents ? <a href={`/briefs/${parent.run}`}>{parent.title}</a> : parent.title}</span>}
         </section>
@@ -103,10 +112,11 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
           <nav class="agents" aria-label="Agents" data-agents-nav>
             {d.agents.map((a) => (
               <a href={href('/live', params, { agent: a.key, tab: null })} aria-current={selected?.key === a.key ? 'true' : undefined} data-stream-id={a.streamId ?? undefined} data-row={a.streamId ?? undefined}>
-                <span class="an">{a.name}<span class="st"><span class:list={['dot', { on: a.running }]}></span>{a.running ? 'running' : 'done'}</span></span>
+                <span class="an">{a.name}<Fragment set:html={runState(a.running, stale, ['running', 'done'])} /></span>
                 <span class="am">{a.meta}</span>
               </a>
             ))}
+            {d.agents.length === 0 && <Fragment set:html={NO_AGENTS} />}
           </nav>
         </section>
         {(sessionDoc || session || activeStream || displayRun) && (
@@ -120,25 +130,23 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
               {sessionDoc && usage.measured && <div><dt>Tokens in</dt><dd class="mono">{tokens(sessionDoc.tokensIn)}</dd></div>}
               {sessionDoc && usage.measured && <div><dt>Tokens out</dt><dd class="mono">{tokens(sessionDoc.tokensOut)}</dd></div>}
               {session && usage.notice && <div><dt>Usage</dt><dd class="mono">{usage.notice}</dd></div>}
-              {session && !sessionDoc && !usage.notice && <div><dt>Usage</dt><dd>Metrics pending</dd></div>}
+              {session && !sessionDoc && !usage.notice && <div><dt>Usage</dt><dd>Not in this snapshot</dd></div>}
               {usage.measured && sessionDoc?.peakContextTokens != null && <div><dt>Peak context</dt><dd class="mono">{tokens(sessionDoc.peakContextTokens)} tokens</dd></div>}
               {sessionDoc && sessionDoc.models.length > 0 && <div><dt>Models</dt><dd class="mono">{sessionDoc.models.map(model).join(', ')}</dd></div>}
             </dl>
           </section>
         )}
-        {d.logs.length > 0 && (
-          <section data-recent-logs-section>
+          <section data-recent-logs-section hidden={d.logs.length === 0}>
             <div class="row"><span class="label">Recent logs</span></div>
             <nav class="agents" aria-label="Recent logs" data-recent-logs-nav>
               {d.logs.map((l) => (
                 <a href={href('/live', {}, { agent: l.key })} aria-current={activeStream === l.streamId && (!selected || !selected.running) ? 'true' : undefined} data-stream-id={l.streamId} data-row={l.streamId}>
-                  <span class="an mono">{l.key.slice(0, 8)}<span class="st"><span class:list={['dot', { on: l.running }]}></span>{l.running ? 'live' : 'ended'}</span></span>
+                  <span class="an mono">{l.key.slice(0, 8)}<Fragment set:html={runState(l.running, stale, ['live', 'ended'])} /></span>
                   <span class="am">{l.step ? `${l.step} · ` : ''}{l.session ? `sess ${l.session.slice(0, 8)} · ` : ''}{dayTime(l.lastAt)} · {int(l.events)} events</span>
                 </a>
               ))}
             </nav>
           </section>
-        )}
       </aside>
 
       <section class="main">
@@ -161,6 +169,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
             dropped={info?.dropped ?? 0}
             resume-cutoff={d.view?.resumeCutoff ?? ''}
             paused={d.view?.logsPaused ? '1' : undefined}
+            ended={wanted?.ended ?? undefined}
             data-io={ioOnly ? '' : undefined}
           >
             <div class="log-head">
@@ -179,21 +188,20 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
               </div>
             </div>
             <div class="log-scroll" role="log" aria-label="Agent log" tabindex="0">
-              {d.view?.logsPaused ? (
-                <p class="note pad" data-log-note>Publishing of agent logs is paused. Status still updates.</p>
-              ) : !activeStream ? (
-                <p class="note pad" data-log-note>No log stream is selected yet.</p>
-              ) : (
-                <p class="note pad" data-log-note>
-                  {info && info.lastSeq > 0 ? 'Loading uncached log events…' : 'No log events are published for this stream yet. They appear here as the agent works.'}
-                </p>
-              )}
+              <p class="note pad" data-log-note set:html={logNote({
+                paused: d.view?.logsPaused,
+                chosen: Boolean(activeStream),
+                stream: missing ? null : { running: isStreamLive, lastSeq: info?.lastSeq ?? 0, since: selected?.since ?? null },
+                stale,
+                ended: info?.endedAt ?? wanted?.ended,
+                others: d.logs.length > 0,
+              })} />
               {noscriptHref && !d.view?.logsPaused && (
                 <noscript>
                   <p class="note pad">Log text is fetched uncached on demand. <a href={noscriptHref}>Open latest events directly</a>.</p>
                 </noscript>
               )}
-              <div class="tail"><span></span><span class="tl" data-tail-label><span class:list={['dot', { on: isStreamLive }]}></span>{info?.lastAt ? <><time datetime={info.lastAt}>{hhmm(info.lastAt)}</time> · {isStreamLive ? 'WORKING' : 'ENDED'}</> : 'WAITING FOR EVENTS'}</span></div>
+              <div class="tail"><span></span><span class="tl" data-tail-label set:html={logTail({ running: isStreamLive, lastAt: info?.lastAt ?? null, stale, missing: !activeStream || missing })} /></div>
             </div>
             <footer class="log-foot">
               <button type="button" class="follow" aria-pressed="true" data-follow><span class="dot on"></span>Follow new events</button>
@@ -225,13 +233,15 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'live', 'p:live'];
         {tab === 'settings' && (
           <div class="settings">
             <p class="note">{c.t('factory.settings-intro')}</p>
+            {caseDoc && <>
             <h2 class="sh">This case</h2>
             <dl class="facts">
-              <div><dt>Workflow</dt><dd>{caseDoc?.workflow ?? '—'}</dd></div>
-              {(caseDoc?.settings ?? []).map((s) => <div><dt>{s.label}</dt><dd>{s.value}</dd></div>)}
+              <div><dt>Workflow</dt><dd>{caseDoc.workflow}</dd></div>
+              {caseDoc.settings.map((s) => <div><dt>{s.label}</dt><dd>{s.value}</dd></div>)}
             </dl>
+            </>}
             <h2 class="sh">Factory-wide</h2>
-            <dl class="facts">{(caseDoc?.factory ?? []).map((s) => <div><dt>{s.label}</dt><dd>{s.value}</dd></div>)}</dl>
+            <dl class="facts">{rules.map((s) => <div><dt>{s.label}</dt><dd>{s.value}</dd></div>)}</dl>
           </div>
         )}
       </section>

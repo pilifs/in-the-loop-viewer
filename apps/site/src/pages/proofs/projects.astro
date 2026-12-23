@@ -8,7 +8,7 @@ import Base from '../../layouts/Base.astro';
 import ProofsHeader from '../../components/proofs/ProofsHeader.astro';
 import Legend from '../../components/proofs/Legend.astro';
 import MixBar from '../../components/proofs/MixBar.astro';
-import Empty from '../../components/proofs/Empty.astro';
+import { noMatches } from '@loop/client/screens/empty';
 import { loadProofs } from '../../lib/proofs.ts';
 import { current } from '../../lib/filters.ts';
 import { href } from '../../lib/canonical.ts';
@@ -51,7 +51,7 @@ Astro.locals.tags = [`s:${d.c.snap.id}`, 'p:proofs'];
     ]}
   />
   <Legend totals={totals} t={d.c.t} />
-  {list.length === 0 ? <Empty what="projects" clear="/proofs/projects" /> : (
+  {list.length === 0 ? <Fragment set:html={noMatches('projects', Astro.url, d.f, d.data, d.projectName)} /> : (
     <div class="table-scroll">
       <table class="data projects">
         <caption class="sr-only">Projects with verified changes</caption>

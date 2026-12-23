@@ -5,12 +5,13 @@
  * agents, preserved ended-stream selections, and <live-workspace> + <agent-log> live updates.
  */
 import { href } from '@loop/contract/canonical';
-import { dayTime, escHtml, hhmm, int } from '@loop/contract/format';
+import { dayTime, escHtml, int } from '@loop/contract/format';
 import type { LiveStreamSummary } from '@loop/contract/live';
 import type { ViewerIndex, ViewerRoute } from '@loop/contract/viewer';
 import { activityPanel } from './publication.ts';
 import { store } from '../store.ts';
 import { liveStatusLine, PENDING_BRIEF, queueAvailability, runTitle, usageCoverage } from './coverage.ts';
+import { briefTitle, idleHead, isStale, logNote, logTail, NO_AGENTS, runState, sessionsWithoutLogs } from './empty.ts';
 import { renderQueueHead } from './shared.ts';
 import type { ScreenResult } from './types.ts';
 
@@ -63,21 +64,23 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
     selectedStream = runningStreams.find((s) => !s.headless) ?? runningStreams[0] ?? null;
   }
 
-  const fallbackSession = liveState?.epoch ? null :
-    !selectedStream && want
-      ? (recentSessions.find((s) => s.id.startsWith(want))?.id ?? want)
-      : (!selectedStream ? recentSessions[0]?.id ?? null : null);
+  // Asked for, but not (yet) in the live feed: it may be a session the snapshot knows.
+  const wanted = want ? recentSessions.find((s) => s.id.startsWith(want)) : undefined;
+  const fallbackSession = !liveState?.epoch && !selectedStream && want ? (wanted?.id ?? want) : null;
 
   const activeStreamId = selectedStream?.streamId ?? fallbackSession ?? '';
   const activeSessionId = selectedStream?.session ?? fallbackSession ?? '';
   const activeRun = selectedStream?.entry ?? liveState?.now.run ?? null;
+  // The reader asked for a stream that the live feed doesn't have, or hasn't told us of yet.
+  const missing = Boolean(want && !selectedStream);
+  const stale = isStale(asOf);
 
   const caseTitle = liveState && runTitle(liveState.now, queue.active);
 
   const showWorkspace = !idle || tab !== 'log' || Boolean(want);
-  const statusLine = liveState || isOffline
-    ? liveStatusLine({ offline: isOffline, running: runningStreams.length > 0, asOf, snapAsOf, workspace: showWorkspace })
-    : `Connecting · snapshot from ${hhmm(snapAsOf)} UTC`;
+  const connecting = !liveState;
+  const head = idleHead({ asOf, snapAsOf, offline: isOffline, connecting, next: nextFamily && briefTitle(nextFamily) });
+  const statusLine = connecting && !isOffline ? head.status : liveStatusLine({ offline: isOffline, running: runningStreams.length > 0, asOf });
 
   // Build disambiguated roster labels for simultaneous same-phase agents.
   const stepCounts = new Map<string, number>();
@@ -121,17 +124,17 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
     ? `<live-workspace class="pg-live" data-tab="${tab}" data-mode="activity">${activityPanel(liveState?.activity, recent.publications)}</live-workspace>`
     : !showWorkspace
     ? `<live-workspace class="pg-live" data-tab="${tab}" data-show="${ioOnly ? 'io' : 'all'}" data-selected="" data-explicit="0" data-mode="idle">
-        <div class="idle">
-          <span class="label" data-live-status>${statusLine}</span>
-          <h1 class="title big">${asOf ? 'The factory is between briefs' : 'Live status unavailable'}</h1>
-          ${asOf ? `<p class="lead">${escHtml(idx.t('live.idle'))}</p>` : ''}
+        <div class="idle"${nextFamily ? ` data-next="${escHtml(briefTitle(nextFamily))}"` : ''}>
+          <span class="label" data-live-status>${head.status}</span>
+          <h1 class="title big">${head.title}</h1>
+          <p class="lead">${head.lead}</p>
           ${health.notice ? `<p class="note">${health.notice}</p>` : ''}
           ${
             nextFamily
               ? `<section class="sec"${until}>
                   <div class="sec-h"><h2>Up next</h2><a href="/queue">Queue</a></div>
                   <a class="link-row" href="${idx.briefsByName.has(nextFamily.id) ? `/briefs/${escHtml(nextFamily.id)}` : '/queue'}">
-                    <span><b>${escHtml(nextFamily.title?.replace(/^\d+\s·\s/, '') ?? nextFamily.id)}</b><span class="label block">${nextFamily.briefPending ? PENDING_BRIEF : `Next family · ${escHtml(nextFamily.why ?? '')}`}</span></span>
+                    <span><b>${escHtml(briefTitle(nextFamily))}</b><span class="label block">${nextFamily.briefPending ? PENDING_BRIEF : `Next family · ${escHtml(nextFamily.why ?? '')}`}</span></span>
                     <span class="ar">›</span>
                   </a>
                   <a class="link-row" href="/queue"><span>${int(queue.startable)} briefs queued in ${families} families</span><span class="ar">Queue ›</span></a>
@@ -139,26 +142,17 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
               : ''
           }
           <section class="sec" data-recent-streams>
-            <div class="sec-h"><h2>Most recent logs</h2><a href="/live?tab=family">Family view</a></div>
             ${
               endedStreams.length > 0
-                ? endedStreams
+                ? `<div class="sec-h"><h2>Most recent logs</h2><a href="/live?tab=family">Family view</a></div>${endedStreams
                     .slice(0, 8)
                     .map((l) => {
                       const ev = l.lastSeq >= l.firstSeq && l.firstSeq > 0 ? l.lastSeq - l.firstSeq + 1 : 0;
                       return `<a class="link-row" href="${escHtml(href('/live', {}, { agent: l.streamId.slice(0, 12) }))}" data-row="${escHtml(l.streamId)}"><span><b class="mono">${escHtml(l.streamId.slice(0, 8))}</b><span class="label block">${l.phase ? `${escHtml(l.phase)} step · ` : ''}${l.entry ? `${escHtml(l.entry)} · ` : ''}${l.lastAt ? `last event ${escHtml(dayTime(l.lastAt))} UTC · ` : ''}${int(ev)} events${l.dropped > 0 ? ` · ${int(l.dropped)} dropped` : ''}</span></span><span class="ar">Read log ›</span></a>`;
                     })
-                    .join('')
-                : recentSessions.length > 0
-                  ? recentSessions
-                      .map(
-                        (s) =>
-                          `<a class="link-row" href="${escHtml(href('/live', {}, { agent: s.id.slice(0, 8) }))}"><span><b class="mono">${escHtml(s.id.slice(0, 8))}</b><span class="label block">${s.step ? `${escHtml(s.step)} step · ` : ''}${escHtml(s.label)}${s.ended ? ` · ended ${escHtml(dayTime(s.ended))} UTC` : ''}</span></span><span class="ar">Inspect ›</span></a>`,
-                      )
-                      .join('')
-                  : '<p class="note">No logs are published yet.</p>'
+                    .join('')}<p class="note">Logs stay readable after a session ends while retained.</p>`
+                : sessionsWithoutLogs(recentSessions)
             }
-            <p class="note">Logs stay readable after a session ends while retained.</p>
           </section>
         </div>
       </live-workspace>`
@@ -167,10 +161,10 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
           <aside class="side">
             <div class="hd"><h1 class="lv">Live</h1><span class="small" data-live-status>${statusLine}</span></div>
             <section class="case" data-live-case>
-              <span class="label">${idle ? 'Recorded stream' : 'Active run'}</span>
-              <span class="case-t" data-case-title data-run="${escHtml(liveState?.now.run ?? '')}">${escHtml(caseTitle ?? activeRun ?? queue.active?.title?.replace(/^\d+\s·\s/, '') ?? 'Between briefs')}</span>
-              ${health.current && queue.active?.briefPending ? `<span class="small"${until}>${PENDING_BRIEF}</span>` : ''}
-              ${health.current && queue.active && briefs[queue.active.id] ? `<span class="small"${until}>In the family <a href="/briefs/${escHtml(queue.active.id)}">${escHtml(queue.active.title ?? queue.active.id)}</a></span>` : ''}
+              <span class="label">${idle ? 'Recorded stream' : stale ? 'Last known run' : 'Active run'}</span>
+              <span class="case-t" data-case-title data-run="${escHtml(liveState?.now.run ?? '')}">${escHtml((missing ? wanted?.label : caseTitle ?? activeRun ?? (queue.active && briefTitle(queue.active))) ?? (asOf && !stale ? 'Between briefs' : 'Not known right now'))}</span>
+              ${health.current && !missing && queue.active?.briefPending ? `<span class="small"${until}>${PENDING_BRIEF}</span>` : ''}
+              ${health.current && !missing && activeRun && queue.active && briefs[queue.active.id] ? `<span class="small"${until}>In the family <a href="/briefs/${escHtml(queue.active.id)}">${escHtml(queue.active.title ?? queue.active.id)}</a></span>` : ''}
             </section>
             <section data-agents-section>
               <div class="row"><span class="label">Agents</span></div>
@@ -179,57 +173,42 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
                   const key = stream.streamId.slice(0, 12);
                   const cur = activeStreamId === stream.streamId;
                   return `<a href="${escHtml(href('/live', params, { agent: key, tab: tab === 'log' ? null : tab }))}"${cur ? ' aria-current="true"' : ''} data-stream-id="${escHtml(stream.streamId)}" data-row="${escHtml(stream.streamId)}">
-                    <span class="an">${escHtml(label)}<span class="st"><span class="dot${stream.running ? ' on' : ''}"></span>${stream.running ? 'running' : 'done'}</span></span>
+                    <span class="an">${escHtml(label)}${runState(stream.running, stale, ['running', 'done'])}</span>
                     <span class="am">${escHtml(meta)}</span>
                   </a>`;
                 })
-                .join('')}</nav>
+                .join('') || NO_AGENTS}</nav>
             </section>
             ${
               activeRun || activeStreamId || activeSessionId
                 ? `<section data-stream-facts>
                     <span class="label">This stream</span>
                     <dl class="facts small-facts">
-                      ${activeRun ? `<div><dt>Case</dt><dd class="mono">${escHtml(activeRun)}</dd></div>` : ''}
+                      ${activeRun && !missing ? `<div><dt>Case</dt><dd class="mono">${escHtml(activeRun)}</dd></div>` : ''}
                       ${activeStreamId ? `<div><dt>Stream</dt><dd class="mono">${escHtml(activeStreamId.slice(0, 12))}</dd></div>` : ''}
-                      ${activeSessionId && usage.notice ? `<div><dt>Usage</dt><dd class="mono">${escHtml(usage.notice)}</dd></div>` : ''}
-                      ${activeSessionId ? `<div><dt>Session</dt><dd class="mono">${escHtml(activeSessionId.slice(0, 8))}</dd></div>` : ''}
+                      ${activeSessionId && !missing && usage.notice ? `<div><dt>Usage</dt><dd class="mono">${escHtml(usage.notice)}</dd></div>` : ''}
+                      ${activeSessionId && !missing ? `<div><dt>Session</dt><dd class="mono">${escHtml(activeSessionId.slice(0, 8))}</dd></div>` : ''}
                     </dl>
                   </section>`
                 : ''
             }
-            ${
-              streamList.length > 0 || recentSessions.length > 0
-                ? `<section data-recent-logs-section>
+            <section data-recent-logs-section${streamList.length ? '' : ' hidden'}>
                     <div class="row"><span class="label">Recent logs</span></div>
                     <nav class="agents" aria-label="Recent logs" data-recent-logs-nav>${
-                      streamList.length > 0
-                        ? [...runningStreams, ...endedStreams]
+                      [...runningStreams, ...endedStreams]
                             .slice(0, 12)
                             .map((l) => {
                               const key = l.streamId.slice(0, 12);
                               const active = activeStreamId === l.streamId;
                               const ev = l.lastSeq >= l.firstSeq && l.firstSeq > 0 ? l.lastSeq - l.firstSeq + 1 : 0;
                               return `<a href="${escHtml(href('/live', {}, { agent: key }))}"${active ? ' aria-current="true"' : ''} data-stream-id="${escHtml(l.streamId)}" data-row="${escHtml(l.streamId)}">
-                                <span class="an mono">${escHtml(key.slice(0, 8))}<span class="st"><span class="dot${l.running ? ' on' : ''}"></span>${l.running ? 'live' : 'ended'}</span></span>
+                                <span class="an mono">${escHtml(key.slice(0, 8))}${runState(l.running, stale, ['live', 'ended'])}</span>
                                 <span class="am">${l.phase ? `${escHtml(l.phase)} · ` : ''}${l.session ? `sess ${escHtml(l.session.slice(0, 8))} · ` : ''}${l.lastAt ? `${escHtml(dayTime(l.lastAt))} · ` : ''}${int(ev)} events</span>
                               </a>`;
                             })
                             .join('')
-                        : recentSessions
-                            .map((s) => {
-                              const key = s.id.slice(0, 8);
-                              const active = activeSessionId === s.id;
-                              return `<a href="${escHtml(href('/live', params, { agent: key, tab: tab === 'log' ? null : tab }))}"${active ? ' aria-current="true"' : ''}>
-                                <span class="an mono">${escHtml(key)}</span>
-                                <span class="am">${s.step ? `${escHtml(s.step)} · ` : ''}${escHtml(s.label)}</span>
-                              </a>`;
-                            })
-                            .join('')
                     }</nav>
-                  </section>`
-                : ''
-            }
+            </section>
           </aside>
 
           <section class="main">
@@ -254,6 +233,7 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
                     dropped="${selectedStream?.dropped ?? 0}"
                     resume-cutoff="${escHtml(liveState?.resumeCutoff ?? '')}"
                     ${liveState?.logsPaused ? 'paused="1"' : ''}
+                    ${wanted?.ended ? `ended="${escHtml(wanted.ended)}"` : ''}
                     ${ioOnly ? 'data-io' : ''}
                   >
                     <div class="log-head">
@@ -272,18 +252,22 @@ export function renderLiveScreen(route: Extract<ViewerRoute, { kind: 'live' }>, 
                       </div>
                     </div>
                     <div class="log-scroll" role="log" aria-label="Agent log" tabindex="0">
-                      <p class="note pad" data-log-note>${
-                        isOffline
-                          ? 'Offline: uncached log bodies require a network connection and will load automatically when you reconnect.'
-                          : liveState?.logsPaused
-                            ? 'Publishing of agent logs is paused. Status still updates.'
-                            : !activeStreamId
-                              ? 'No active session is running right now.'
-                              : selectedStream && !selectedStream.lastSeq
-                                ? 'No log events are published for this stream yet. They appear here as the agent works.'
-                                : 'Loading uncached log events…'
-                      }</p>
-                      <div class="tail"><span></span><span class="tl" data-tail-label><span class="dot${selectedStream?.running && !isOffline ? ' on' : ''}"></span>${isOffline ? 'OFFLINE' : selectedStream?.running ? 'WORKING' : 'ENDED'}</span></div>
+                      <p class="note pad" data-log-note>${logNote({
+                        paused: liveState?.logsPaused,
+                        offline: isOffline,
+                        chosen: Boolean(want || selectedStream),
+                        stream: liveState ? selectedStream : undefined,
+                        stale,
+                        ended: selectedStream?.endedAt ?? wanted?.ended,
+                        others: streamList.length > 0,
+                      })}</p>
+                      <div class="tail"><span></span><span class="tl" data-tail-label>${logTail({
+                        running: Boolean(selectedStream?.running),
+                        lastAt: selectedStream?.lastAt ?? null,
+                        offline: isOffline,
+                        stale,
+                        missing: !selectedStream,
+                      })}</span></div>
                     </div>
                     <footer class="log-foot">
                       <button type="button" class="follow" aria-pressed="true" data-follow><span class="dot on"></span>Follow new events</button>

@@ -38,29 +38,29 @@ test('queue and usage recover through warm navigation and in-place updates', asy
   }
   const main = page.locator('main');
   await update();
-  await expect(main).toContainText('Queue unavailable');
-  await expect(main).not.toContainText('queue is empty');
+  await expect(main).toContainText('queue isn’t in this snapshot');
+  await expect(main).not.toContainText('run out of briefs');
   const goto = async (path: string) => {
     await page.evaluate((url) => (window as any).navigation.navigate(url).finished.then(() => undefined), path);
   };
   await goto('/factory');
   await expect(main).toContainText('0 of 1 sessions included');
-  await expect(main).toContainText('Metrics pending');
+  await expect(main).toContainText('Token and model figures aren’t in this snapshot');
   await goto('/queue');
-  await expect(main).toContainText('Queue unavailable');
+  await expect(main).toContainText('queue isn’t in this snapshot');
   doc.meta.coverage = {...complete, queue:'partial', brief:'partial'};
   doc.queue.waiting = [{id:'pending-01', briefPending:true, order:1, title:null, state:'ready', why:null,
     entries:{startable:1,running:0,landing:0,total:1},runs:['pending-01']}];
   await update();
-  await expect(main).toContainText('Partial queue');
-  await expect(main).toContainText('Brief pending publication');
+  await expect(main).toContainText('Part of the queue is missing');
+  await expect(main).toContainText('Not published yet');
   await expect(main.locator('a[href="/briefs/pending-01"]')).toHaveCount(0);
   doc.meta.coverage = complete;
   doc.queue.waiting = [];
   doc.meta.usageSessions = {included:1,eligible:1};
   doc.summaries.all.modelCalls = 0;
   await update();
-  await expect(main).toContainText('The queue is empty');
+  await expect(main).toContainText('The agents have run out of briefs');
   await expect(main).not.toContainText('Last landed');
   await goto('/factory');
   await expect(main.locator('.tile').filter({hasText:'Model calls'}).locator('.v')).toHaveText('0');

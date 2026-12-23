@@ -109,7 +109,7 @@ test('the Briefs search follows typing, and the box keeps its text, focus and pl
   const heights = await page.locator('main .pf-list > li').evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().height)));
   expect(new Set(heights).size).toBe(1); // so lines and text stay level when the list changes
   await box.pressSequentially('no-such-brief');
-  await expect(page.getByText('No matching entries.')).toBeVisible();
+  await expect(page.getByText('NoSuchBriefException.')).toBeVisible();
   await expect(box).toBeFocused();
   expect(await top()).toBe(place);
   await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe(`${words.join(' ')} no-such-brief`);
@@ -132,7 +132,7 @@ test('typing in the Briefs search never loads a page, even when the data cannot'
   await expect(page).toHaveURL('/briefs');
   await box.press('Enter');
   await expect(page).toHaveURL('/briefs?q=no-such-brief');
-  await expect(page.getByText('No matching entries.')).toBeVisible();
+  await expect(page.getByText('NoSuchBriefException.')).toBeVisible();
 });
 
 for (const guarded of [false, true]) {
@@ -152,10 +152,10 @@ for (const guarded of [false, true]) {
     await page.route('/viewer/v1/*.json', (route) => route.fulfill({ json: { ...doc, changes: doc.changes.filter((c) => c.key !== key) } }));
     withdrawn = true;
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await expect(page.locator('#ed-title')).toHaveText('Proof unavailable');
+    await expect(page.locator('#ed-title')).toHaveText('This proof is no longer in the latest snapshot');
     await expect(page.locator('body')).not.toContainText(title);
     expect(await path(page)).toBe(LIST);
     await page.reload();
-    await expect(page.locator('#ed-title')).toHaveText('Proof unavailable');
+    await expect(page.locator('#ed-title')).toHaveText('This proof is no longer in the latest snapshot');
   });
 }

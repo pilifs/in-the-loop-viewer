@@ -392,6 +392,8 @@
   }
   @keyframes appear { from { opacity: 0; transform: translateY(6px); } }
   .pg-home .plot-note a { color: var(--accent); font-weight: 600; }
+  .pg-home .plot-note > b { display: block; font-size: 15px; }
+  .pg-home .plot-note .ways-in { display: block; margin-top: 4px; }
   .pg-home .plot-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
   .pg-home .plot-top .label { white-space: nowrap; }
   .pg-home .plot-figure { display: flex; flex-direction: column; gap: 4px; }
@@ -422,6 +424,7 @@
     background: var(--hover);
     box-shadow: inset 0 -3px 0 var(--key, var(--accent));
   }
+  .pg-home .tile-interactive:not([href]) { cursor: default; background: none; box-shadow: none; }
   .pg-home .tile-interactive:active { background: #e1eae0; box-shadow: inset 0 -3px 0 var(--key, var(--accent)); }
   .pg-home .plot-link:has(.claim-matrix:hover) { background: var(--paper); box-shadow: none; }
 
@@ -968,6 +971,8 @@
   .pg-live .seg a + a { border-left: 1px solid var(--ink); }
   .pg-live .seg a[aria-current='true'] { background: var(--ink); color: var(--paper); }
   .pg-live .tag { font-family: var(--mono); font-size: 11px; letter-spacing: 0.6px; border: 1px solid var(--rule-2); padding: 3px 8px; }
+  .pg-live .nb:disabled { color: var(--faint); cursor: default; }
+  .pg-live .agents .am:only-child { padding: 12px 0; }
   .pg-live .nb { width: 44px; height: 44px; border: 1px solid var(--rule-2); background: var(--paper); font-size: 15px; cursor: pointer; }
   .pg-live .nav-count { padding-right: 6px; font-family: var(--mono); }
   .pg-live .log-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }

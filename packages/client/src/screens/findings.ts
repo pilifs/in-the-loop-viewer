@@ -1,5 +1,6 @@
 /** HTML shared by the server route and in-app navigation. Input is plain text,
  * including the assessment rationale. No draft Markdown is accepted. */
+import { noFindings } from './empty.ts';
 import { publicationHistory } from './publication.ts';
 import type { FindingKind, FindingSection, IssueRow, MetaDoc, RegressionDoc, RegressionsDoc } from '@loop/contract';
 import { dayMonthYear, escHtml as esc, inline, int } from '@loop/contract/format';
@@ -55,12 +56,10 @@ export function findingSections(d: RegressionsDoc, selected: IssueRow[], f: Filt
     <p class="note">${int(c.breaches)} contract breaches · ${int(c.demonstrated)} demonstrated consequences · ${int(c.reported)} reports filed · ${int(c.repairs)} linked repairs · ${int(c.verifiedFixes)} reports with a verified repair</p>
   </details>` : '';
   if (!d.sections) return `<p class="note">Historical snapshot from ${dayMonthYear(meta.asOf)}. These earlier counts predate contract review.</p>${section('history', selected)}`;
-  const others = (['internal', 'question', 'legacy', 'history'] as const)
-    .map(k => section(k, filterIssues(d.sections![k], f, meta))).join('');
+  const below = (['internal', 'question', 'legacy', 'history'] as const).map(k => [k, filterIssues(d.sections![k], f, meta)] as const);
+  const others = below.map(([k, rows]) => section(k, rows)).join('');
   const main = section('confirmed', selected);
-  const empty = f.kind || f.project || f.verified
-    ? '<p class="note">No confirmed external defects match these filters. <a href="/issues">Clear filters</a></p>'
-    : '<p class="note">No external defect has been confirmed in this snapshot.</p>';
+  const empty = noFindings(Boolean(f.kind || f.project || f.verified), below.reduce((n, [, rows]) => n + rows.length, 0), below.at(-1)![1].length);
   return stats + (main || empty) + others;
 }
 

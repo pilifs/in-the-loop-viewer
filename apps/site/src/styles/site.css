@@ -333,12 +333,22 @@
   .btn.blue { background: var(--accent); border-color: var(--accent); color: var(--paper); }
   .btn.blue:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--paper); }
   .link-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 50px; padding: 12px 0; border-bottom: 1px solid var(--rule); text-decoration: none; }
-  .link-row:hover { background: var(--hover); padding-inline: 8px; margin-inline: -8px; }
+  a.link-row:hover { background: var(--hover); padding-inline: 8px; margin-inline: -8px; }
   .link-row .ar { color: var(--muted); font-size: 18px; }
 
   /* empty and stale states */
   .empty { padding: 40px 0; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
   .empty h2 { font-size: 22px; }
+  .empty h1 { max-width: 20ch; text-wrap: balance; }
+  .ways { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+  .note > b:first-child { color: var(--ink); }
+  .as-link { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+  /* An exception's name, set as one. */
+  .pf .thrown h2, b.thrown { font: 500 19px/1.35 var(--mono); letter-spacing: -0.02em; color: var(--ink); }
+  .ed-none { padding-top: 14px; }
+  .brew { font-weight: 600; color: var(--ink); }
+  .pg-lost { padding-top: 64px; }
+  .pg-lost .verdict { display: flex; align-items: center; gap: 10px; --key: var(--ref); font-size: 20px; }
   .banner { margin-top: 20px; padding: 15px 18px; border-left: 3px solid var(--accent); background: var(--wash); display: flex; flex-direction: column; gap: 4px; }
   .banner b { font-size: 14.5px; }
   [data-fresh='paused'] .live-part { color: var(--muted); }

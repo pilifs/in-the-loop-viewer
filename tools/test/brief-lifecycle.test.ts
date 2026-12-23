@@ -213,8 +213,8 @@ describe('public brief history', () => {
     expect(renderHistory(row!, meta)).toContain('2 legs across 1 run');
     expect(renderHistory(row!, meta)).toContain('final × 1');
     expect(renderHistory(row!, meta)).toContain('$2.25 (partial)');
-    expect(renderPortfolio(url('/briefs'), meta, portfolio)).toContain('Brief pending publication');
-    expect(renderPortfolio(url('/briefs'), meta)).toContain('inventory unavailable');
+    expect(renderPortfolio(url('/briefs'), meta, portfolio)).toContain('Not published yet');
+    expect(renderPortfolio(url('/briefs'), meta)).toContain('briefs list isn’t in this snapshot');
   });
 
   it('shows the return to the domain agent while it is active, even for the family with the turn', () => {

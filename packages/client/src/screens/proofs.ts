@@ -2,6 +2,7 @@
  * Proofs All (/proofs), Proofs Projects (/proofs/projects), and Confirmed Findings (/issues)
  * SPA screens rendered synchronously from ViewerIndex with exact SSR parity.
  */
+import { noMatches } from './empty.ts';
 import { findingSections } from './findings.ts';
 import { matchedClaimsCount, outcomeFilterToKey, totalClaims } from '@loop/contract/browse';
 import { href } from '@loop/contract/canonical';
@@ -16,7 +17,7 @@ import {
   type ViewerIndex,
   type ViewerRoute,
 } from '@loop/contract/viewer';
-import { renderChangeSummary, renderEmpty, renderLegend, renderMixBar, renderProofsHeader } from './shared.ts';
+import { renderChangeSummary, renderLegend, renderMixBar, renderProofsHeader } from './shared.ts';
 import type { ScreenResult } from './types.ts';
 
 function mixText(o: Record<string, number>, missed: boolean): string {
@@ -68,7 +69,7 @@ export function renderProofsAllScreen(route: Extract<ViewerRoute, { kind: 'proof
 
   const listHtml =
     list.length === 0
-      ? renderEmpty('changes', '/proofs')
+      ? noMatches('proofs', route.url, f, doc, projectName)
       : `<div class="proof-table" role="region" aria-label="Verified changes, newest first">
           <div class="pr-head desk-only" aria-hidden="true">
             <span>Project and change</span><span>What was checked</span><span>Claims</span>
@@ -107,7 +108,7 @@ export function renderProofsAllScreen(route: Extract<ViewerRoute, { kind: 'proof
     ${renderLegend(totals, idx.t, activeOutcomeKey)}
     ${listHtml}
     ${more ? `<a class="btn more" href="${escHtml(more)}">Show ${Math.min(20, left)} more of ${int(left)}</a>` : ''}
-    <p class="note foot-note">Counts cover published results only. ${escHtml(idx.t('proofs.footnote'))} <a href="/issues">See ${int(doc.proofs.all.issues.all)} confirmed findings ›</a></p>
+    <p class="note foot-note">Counts cover published results only. ${escHtml(idx.t('proofs.footnote'))} <a href="/issues">See ${doc.proofs.all.issues.all ? `${int(doc.proofs.all.issues.all)} confirmed ` : ''}findings ›</a></p>
   </div>`;
 
   return {
@@ -151,7 +152,7 @@ export function renderProofsProjectsScreen(route: Extract<ViewerRoute, { kind: '
 
   const tableHtml =
     list.length === 0
-      ? renderEmpty('projects', '/proofs/projects')
+      ? noMatches('projects', route.url, f, doc, projectName)
       : `<div class="table-scroll">
           <table class="data projects">
             <caption class="sr-only">Projects with verified changes</caption>

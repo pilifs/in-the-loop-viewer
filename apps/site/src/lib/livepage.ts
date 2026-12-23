@@ -25,6 +25,7 @@ export interface AgentEntry {
   firstSeq: number;
   lastSeq: number;
   lastAt: string | null;
+  since: string | null;
   dropped: number;
 }
 
@@ -111,6 +112,7 @@ export async function loadLive(tenant: string, url: URL) {
       firstSeq: info?.firstSeq ?? 0,
       lastSeq: info?.lastSeq ?? 0,
       lastAt: info?.lastAt ?? a.since,
+      since: a.since,
       dropped: info?.dropped ?? 0,
     });
   }
@@ -135,6 +137,7 @@ export async function loadLive(tenant: string, url: URL) {
       firstSeq: info?.firstSeq ?? 0,
       lastSeq: info?.lastSeq ?? 0,
       lastAt: info?.lastAt ?? null,
+      since: null,
       dropped: info?.dropped ?? 0,
     });
   }
@@ -199,6 +202,7 @@ export async function loadLive(tenant: string, url: URL) {
           firstSeq: info?.firstSeq ?? 0,
           lastSeq: info?.lastSeq ?? 0,
           lastAt: info?.lastAt ?? null,
+          since: null,
           dropped: info?.dropped ?? 0,
         };
       }

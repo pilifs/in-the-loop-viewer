@@ -74,7 +74,7 @@ it('ignores old or mixed rosters before case lookup and before serializing guard
     'snapshots/first.json': {id:'first', createdFrom: {at:asOf}, documents: {
       recent:'recent', queue:'queue', ['cases/' + marker]:'forbidden',
     }},
-    'docs/queue.json': {active: null, startable: 0},
+    'docs/queue.json': {active: null, startable: 0, waiting: []},
     'docs/recent.json': {jobs: []},
   };
   const bindings = env as unknown as Record<string, unknown>;

@@ -2,6 +2,7 @@
  * Standalone Proof Story (/proofs/changes/<key>) and Issue Detail (/issues/<id>) screens
  * rendered synchronously from ViewerIndex with exact SSR parity.
  */
+import { noClaims, noneWithOutcome } from './empty.ts';
 import { findingDetail } from './findings.ts';
 import { outcomeFilterToKey, totalClaims, type OutcomeKey } from '@loop/contract/browse';
 import { publicationHistory } from './publication.ts';
@@ -80,7 +81,10 @@ export function renderChangeStoryScreen(route: Extract<ViewerRoute, { kind: 'cha
 
     ${featured ? `<div class="scope-box" role="note"><b>${escHtml(featured.scopeTitle)}</b><p>${escHtml(featured.scopeBody)}</p></div>` : ''}
 
-    <section class="sec" aria-labelledby="h-outcomes">
+    ${claimTotal === 0 ? `<section class="sec" aria-labelledby="h-claims">
+      <div class="sec-h"><h2 id="h-claims">Claims</h2></div>
+      <p class="note">${noClaims(change.href)}</p>
+    </section>` : `<section class="sec" aria-labelledby="h-outcomes">
       <div class="sec-h">
         <h2 id="h-outcomes">${int(claimTotal)} ${claimTotal === 1 ? 'claim' : 'claims'} across this change</h2>
         ${activeOutcome ? `<a href="${escHtml(changeUrl)}">Show all ${int(claimTotal)} claims</a>` : ''}
@@ -104,7 +108,7 @@ export function renderChangeStoryScreen(route: Extract<ViewerRoute, { kind: 'cha
               </div>`;
         })
         .join('')}</div>
-    </section>
+    </section>`}
 
     ${
       change.assessments.length > 0
@@ -129,7 +133,7 @@ export function renderChangeStoryScreen(route: Extract<ViewerRoute, { kind: 'cha
         : ''
     }
 
-    <section class="sec" aria-labelledby="h-claims">
+    ${claimTotal === 0 ? '' : `<section class="sec" aria-labelledby="h-claims">
       <div class="sec-h">
         <h2 id="h-claims">${
           activeOutcome
@@ -142,7 +146,7 @@ export function renderChangeStoryScreen(route: Extract<ViewerRoute, { kind: 'cha
       ${hasFallbackTitles ? '<p class="note fallback-note">Note: for historical example records without separate per-claim prose, the example title stands in for each recorded verdict below.</p>' : ''}
       ${
         visibleClaims.length === 0
-          ? '<p class="note">There are no matching claims for this change in the current snapshot.</p>'
+          ? `<p class="note">${noneWithOutcome(activeOutcome ?? '')} <a href="${escHtml(changeUrl)}">Show all ${int(claimTotal)}</a></p>`
           : `<ol class="claim-list">${visibleClaims
               .map((cl) => {
                 const m = outcomeMeta[cl.outcome];
@@ -159,7 +163,7 @@ export function renderChangeStoryScreen(route: Extract<ViewerRoute, { kind: 'cha
               })
               .join('')}</ol>`
       }
-    </section>
+    </section>`}
 
     <aside class="provenance" aria-label="Snapshot provenance and navigation">
       <div class="prov-meta">

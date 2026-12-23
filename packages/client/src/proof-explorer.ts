@@ -7,6 +7,8 @@
  *  - Contextual slide-over drawer renderer delegating ALL history, Back, Forward, Close, Escape,
  *    and full-page promotion to the single Navigation API owner (viewerNav).
  */
+import './brew-wait.ts';
+import { noClaims, noneFound, noneWithOutcome, removed } from './screens/empty.ts';
 import { publicationHistory } from './screens/publication.ts';
 import {
   aggregateProjectsFromChanges,
@@ -357,7 +359,8 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     // Clicking a specific outcome region on the SVG claim matrix opens that outcome directly.
     if (a.classList.contains('plot-link') && e.detail > 0) {
       const mark = this.markAt(e);
-      if (mark) {
+      // In a period with none of that outcome, the click means the whole board.
+      if (mark && document.querySelector(`.out-tile[data-outcome-key="${mark}"][href]`)) {
         const filter = outcomeKeyToFilter(mark);
         return {
           url: href('/proofs', baseQ, { outcome: filter }),
@@ -416,7 +419,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     if (this.dialog?.open && this.dialog.contains(e.target as Node)) return;
 
     const a = (e.target as Element | null)?.closest<HTMLAnchorElement>('a');
-    if (!a) return;
+    if (!a?.hasAttribute('href')) return;
 
     // Without the app, or on a data-saving connection before it is ready, links load pages as usual.
     if (!viewerNav.changesInPlace()) return;
@@ -848,7 +851,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
       rows.length > limit
         ? `<div class="ed-actions"><button type="button" class="btn solid" data-ed-action="more">Show ${Math.min(20, rows.length - limit)} more</button></div>`
         : '';
-    const empty = rows.length ? '' : '<p>No matching changes. Try another project name or pull request number.</p>';
+    const empty = rows.length ? '' : noneFound('change', state.q ?? '');
     return `<div class="ed-count" role="status">${escHtml(countText)}</div>${items}${more}${empty}`;
   }
 
@@ -947,7 +950,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
       filtered.length > limit
         ? `<div class="ed-actions"><button type="button" class="btn solid" data-ed-action="more">Show ${Math.min(20, filtered.length - limit)} more</button></div>`
         : '';
-    return `<div class="ed-count" role="status">${int(filtered.length)} ${filtered.length === 1 ? 'project' : 'projects'}</div>${items}${more}`;
+    return `<div class="ed-count" role="status">${int(filtered.length)} ${filtered.length === 1 ? 'project' : 'projects'}</div>${items}${more}${filtered.length ? '' : noneFound('project', state.q ?? '')}`;
   }
 
   private renderProjectsBody(idx: ViewerIndex, route: Extract<ViewerRoute, { kind: 'projects' }>, state: ViewerEntryState): string {
@@ -972,7 +975,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
   private renderChangeBody(idx: ViewerIndex, key: string, outcomeParam: string | undefined, statementsOpen: boolean): string {
     const ch = idx.byKey.get(key);
     if (!ch) {
-      return `<h2 id="ed-title">Proof unavailable</h2><p>This proof isn't in the current snapshot.</p><div class="ed-actions"><a class="btn" href="/proofs" data-ed-promote="true">Browse all proofs</a></div>`;
+      return `<h2 id="ed-title">${removed('proof')}</h2><div class="ed-actions"><a class="btn" href="/proofs" data-ed-promote="true">Browse all proofs</a></div>`;
     }
     const isFeatured = idx.doc.home.featured?.changeKey === ch.key;
     const featured = isFeatured ? idx.doc.home.featured : null;
@@ -1007,7 +1010,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
         <div class="label">${escHtml(ch.name)} ${escHtml(ch.ref)}${ch.date ? ` · ${escHtml(ch.date)}` : ''}</div>
         <h2 id="ed-title">${int(claims.length)} ${ok === 'open' ? (claims.length === 1 ? 'claim left open' : 'claims left open') : `${m.label.toLowerCase()} ${claims.length === 1 ? 'claim' : 'claims'}`}</h2>
         <p>${escHtml(idx.t(`verdicts.${ok}`, m.desc))}</p>
-        ${claimsHtml || '<p>No matching claims on this change.</p>'}
+        ${claimsHtml || `<p>${total ? noneWithOutcome(ok) : noClaims(ch.href)}</p>`}
         <div class="ed-actions">
           ${ch.href ? `<a class="btn solid" href="${escHtml(ch.href)}" target="_blank" rel="noopener">View evidence on GitHub</a>` : ''}
           <a class="btn" href="${escHtml(canonical)}" data-ed-nav="change" data-key="${escHtml(ch.key)}">All ${int(total)} claims</a>
@@ -1057,8 +1060,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
       ${publicationHistory(ch.publication)}
       ${featured ? `<p>${escHtml(featured.summary)}</p>` : ch.summary ? `<p>${escHtml(ch.summary)}</p>` : ''}
       ${scopeHtml}
-      <h3>${int(total)} ${total === 1 ? 'claim' : 'claims'} across the change</h3>
-      ${tilesHtml}
+      ${total ? `<h3>${int(total)} ${total === 1 ? 'claim' : 'claims'} across the change</h3>${tilesHtml}` : `<h3>Claims</h3><p>${noClaims(ch.href)}</p>`}
       ${stepsHtml}
       <div class="ed-actions">
         ${ch.href ? `<a class="btn solid" href="${escHtml(ch.href)}" target="_blank" rel="noopener">View evidence on GitHub</a>` : ''}
@@ -1069,7 +1071,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
           ? `<details class="ed-statements"${statementsOpen ? ' open' : ''}><summary>${int(claims.length)} claim statements</summary>${claimsHtml}</details>`
           : claimsHtml
             ? `<h3>Claim statements</h3>${claimsHtml}`
-            : '<p>There are no claims for this record in the snapshot.</p>'
+            : ''
       }
     `;
   }

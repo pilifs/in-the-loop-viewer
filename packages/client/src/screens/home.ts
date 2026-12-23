@@ -1,4 +1,5 @@
 import { queueAvailability, usageCoverage } from './coverage.ts';
+import { quietBoard } from './empty.ts';
 /**
  * Home screen renderer (/, /?period=day|week|month) from ViewerIndex.
  * Exact parity with apps/site/src/pages/index.astro for all four period windows.
@@ -109,7 +110,9 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
           </span>
           ${renderClaimBoardSvg(proofs.outcomes, doc.proofs.all.outcomes)}
         </a>
-        <p class="plot-note note"${claimTotal > 0 ? ' hidden' : ''}>No changes were recorded on ${escHtml(dayMonthYear(sum.window.to))} (UTC). Try a broader window: <a href="/?period=week">Week</a> · <a href="/?period=month">Month</a> · <a href="/">All time</a>.</p>`;
+        <p class="plot-note note"${claimTotal > 0 ? ' hidden' : ''}>${claimTotal > 0 ? '' : quietBoard(period, sum, proofs.changes, home.recent[0]?.date)}</p>`;
+  // A zero leads nowhere, so it isn't a link. What it is for stays, so the board can still light it up.
+  const tile = (count: number, attrs: string) => (count > 0 ? ` ${attrs}` : '');
 
   const featuredHtml = featured
     ? `<article class="featured-card" aria-labelledby="featured-heading">
@@ -148,11 +151,11 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
         ${boardHtml}
         <div class="outcome-grid">${outcomeItems
           .map(
-            (o) => `<a class="out-tile tile-interactive" href="${escHtml(o.url)}" style="--key:${o.color}"
-              data-explore="outcome" data-outcome-key="${o.key}" data-outcome-filter="${o.filter}" data-period="${period}" data-peek="true"
+            (o) => `<a class="out-tile tile-interactive" style="--key:${o.color}" data-outcome-key="${o.key}" data-outcome-filter="${o.filter}"${tile(o.count, `href="${escHtml(o.url)}"
+              data-explore="outcome" data-period="${period}" data-peek="true"
               data-hint-title="${escHtml(`${int(o.count)} ${o.key === 'open' ? 'claims left open' : `${o.label.toLowerCase()} claims`}`)}"
               data-hint-body="${escHtml(o.desc)}"
-              data-peek-cta="${escHtml(`Explore ${o.label.toLowerCase()} claims`)}">
+              data-peek-cta="${escHtml(`Explore ${o.label.toLowerCase()} claims`)}"`)}>
               <span class="out-name"><span class="swatch" aria-hidden="true"></span><span>${o.label}</span></span>
               <b class="out-num" data-n="${o.count}">${int(o.count)}</b>
             </a>`,
@@ -163,37 +166,37 @@ export function renderHomeScreen(route: Extract<ViewerRoute, { kind: 'home' }>, 
     </section>
 
     <section class="metric-strip" aria-label="Snapshot metrics">
-      <a class="m-tile tile-interactive" href="${escHtml(changesHref)}" data-explore="changes" data-period="${period}" data-peek="true"
+      <a class="m-tile tile-interactive"${tile(proofs.changes, `href="${escHtml(changesHref)}" data-explore="changes" data-period="${period}" data-peek="true"
         data-hint-title="${escHtml(`${int(proofs.changes)} changes reviewed`)}"
         data-hint-body="${escHtml(`Includes ${int(proofs.openSource)} open-source changes and ${int(proofs.synthetic)} synthetic examples (${int(proofs.withoutClaims)} records have no claims yet).`)}"
-        data-peek-cta="${escHtml(`Browse ${int(proofs.changes)} changes`)}">
+        data-peek-cta="${escHtml(`Browse ${int(proofs.changes)} changes`)}"`)}>
         <span class="m-label">${iconSvg('check', 16)}<span>Changes reviewed</span></span>
         <b class="m-num" data-n="${proofs.changes}">${int(proofs.changes)}</b>
         <small>Open source + synthetic</small>
       </a>
 
-      <a class="m-tile tile-interactive" href="${escHtml(prsHref)}" data-explore="pulls" data-period="${period}" data-peek="true"
+      <a class="m-tile tile-interactive"${tile(prCount, `href="${escHtml(prsHref)}" data-explore="pulls" data-period="${period}" data-peek="true"
         data-hint-title="${escHtml(`${int(prCount)} pull requests`)}"
         data-hint-body="${escHtml(`Open-source Java pull requests spanning ${int(prProjects)} projects. Each pull request can include multiple assessments.`)}"
-        data-peek-cta="${escHtml(`Browse ${int(prCount)} pull requests`)}">
+        data-peek-cta="${escHtml(`Browse ${int(prCount)} pull requests`)}"`)}>
         <span class="m-label">${iconSvg('pr', 16)}<span>Pull requests</span></span>
         <b class="m-num" data-n="${prCount}">${int(prCount)}</b>
         <small>Open source</small>
       </a>
 
-      <a class="m-tile tile-interactive" href="${escHtml(projectsHref)}" data-explore="projects" data-period="${period}" data-peek="true"
+      <a class="m-tile tile-interactive"${tile(prProjects, `href="${escHtml(projectsHref)}" data-explore="projects" data-period="${period}" data-peek="true"
         data-hint-title="${escHtml(`${int(prProjects)} Java projects`)}"
         data-hint-body="${escHtml(`Open-source Java projects represented in these ${int(prCount)} pull requests (${int(proofs.projects.all)} projects in the full catalogue).`)}"
-        data-peek-cta="${escHtml(`Browse ${int(prProjects)} projects`)}">
+        data-peek-cta="${escHtml(`Browse ${int(prProjects)} projects`)}"`)}>
         <span class="m-label">${iconSvg('book', 16)}<span>Java projects</span></span>
         <b class="m-num" data-n="${prProjects}">${int(prProjects)}</b>
         <small>With pull requests</small>
       </a>
 
-      <a class="m-tile tile-interactive" href="${escHtml(jobsHref)}" data-peek="true"
+      <a class="m-tile tile-interactive"${tile(sum.jobs, `href="${escHtml(jobsHref)}" data-peek="true"
         data-hint-title="${escHtml(`${int(sum.jobs)} factory jobs`)}"
         data-hint-body="Builds, proof explorations, and replay checks executed by the factory."
-        data-peek-cta="See factory jobs">
+        data-peek-cta="See factory jobs"`)}>
         <span class="m-label">${iconSvg('jobs', 16)}<span>Factory jobs</span></span>
         <b class="m-num" data-n="${sum.jobs}">${int(sum.jobs)}</b>
         <small>${period === 'all' ? 'All recorded jobs' : `In this ${period}`}</small>

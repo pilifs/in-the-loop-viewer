@@ -11,9 +11,11 @@
  *  - Shows activity gap notices when sequence jumps or dropped counts are reported.
  *  - Bounds DOM history and preserves exact reading scroll position when Follow is off.
  */
-import { escHtml, hhmm, int } from '@loop/contract/format';
+import { int } from '@loop/contract/format';
 import type { LiveStateDoc, LiveStreamSummary } from '@loop/contract/live';
+import './brew-wait.ts';
 import { fadeIn, riseIn } from './motion.ts';
+import { isStale, logNote, logTail, NO_INPUTS } from './screens/empty.ts';
 import { store } from './store.ts';
 
 const MAX_RANGE = 250;
@@ -50,6 +52,8 @@ class AgentLog extends HTMLElement {
   private resumeCutoff: string | null = null;
   private paused = false;
   private epoch: string | null | undefined;
+  /** What stands in for the rows, as last written here. */
+  private noted = '';
 
   private get streamKey(): string {
     return this.getAttribute('stream') || this.getAttribute('session') || '';
@@ -113,7 +117,8 @@ class AgentLog extends HTMLElement {
 
   private onOffline = () => {
     this.cancelInflight();
-    this.updateTail(false, null, true);
+    this.updateTail(null, true);
+    if (!this.paused) this.note({ offline: true });
   };
 
   private resolveStream(s: LiveStateDoc, key: string): LiveStreamSummary | null {
@@ -157,7 +162,8 @@ class AgentLog extends HTMLElement {
     }
     this.epoch = s.epoch;
     const info = this.resolveStream(s, key);
-    this.updateTail(Boolean(info?.running), info?.lastAt ?? s.asOf, navigator.onLine === false);
+    const offline = navigator.onLine === false;
+    this.updateTail(info, offline, isStale(s.asOf));
 
     // Enforce resume cutoff before processing any rows.
     const nextCutoff = s.resumeCutoff ?? null;
@@ -177,9 +183,9 @@ class AgentLog extends HTMLElement {
     if (this.paused) {
       this.paused = false;
       this.removeAttribute('paused');
-      this.scroller?.querySelector('[data-log-note]')?.remove();
     }
 
+    this.note({ offline, stream: info, stale: isStale(s.asOf), ended: info?.endedAt ?? this.getAttribute('ended') });
     if (!info) return;
     if (info.firstSeq > 0) {
       this.setAttribute('min', String(info.firstSeq));
@@ -204,6 +210,7 @@ class AgentLog extends HTMLElement {
     this.setAttribute('paused', '1');
     this.cancelInflight();
     this.rows?.remove();
+    this.noted = '';
     this.scroller?.querySelector('[data-earlier]')?.remove();
     this.scroller?.querySelector('[data-gap-banner]')?.remove();
     this.setAttribute('last', '0');
@@ -212,14 +219,42 @@ class AgentLog extends HTMLElement {
     const navCount = this.querySelector('.nav-count');
     if (navCount) navCount.textContent = '';
 
-    let note = this.scroller?.querySelector<HTMLElement>('[data-log-note]');
-    if (!note && this.scroller) {
+    this.note({ paused: true });
+    this.checkInputs();
+  }
+
+  /** Say why there are no rows, for as long as there are none. */
+  private note(why: Omit<Parameters<typeof logNote>[0], 'chosen'>) {
+    if (this.rows || !this.scroller) return;
+    const html = logNote({ ...why, chosen: true });
+    if (html === this.noted) return;
+    this.noted = html;
+    let note = this.scroller.querySelector<HTMLElement>('[data-log-note]');
+    if (!note) {
       note = document.createElement('p');
       note.className = 'note pad';
       note.setAttribute('data-log-note', '');
       this.scroller.prepend(note);
     }
-    if (note) note.textContent = 'Publishing of agent logs is paused. Status still updates.';
+    const before = note.textContent;
+    note.innerHTML = html;
+    if (before !== note.textContent) fadeIn(note);
+  }
+
+  /** "Input / Reply" can leave nothing of a log that is all tool calls. */
+  private checkInputs() {
+    const none = !this.io().length;
+    this.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((b) => (b.disabled = none));
+    const shown = this.querySelector('[data-no-inputs]');
+    if (!none || !this.rows || !this.hasAttribute('data-io')) return shown?.remove();
+    if (shown) return;
+    const p = document.createElement('p');
+    p.className = 'note pad';
+    p.setAttribute('data-no-inputs', '');
+    const all = this.querySelector<HTMLAnchorElement>('.seg a[data-show="all"]')!;
+    p.innerHTML = `${NO_INPUTS} <button type="button" class="as-link">Show all events</button>`;
+    p.querySelector('button')!.addEventListener('click', () => all.click());
+    this.rows.after(p);
   }
 
   private prunePreCutoffRows(cutoff: string) {
@@ -242,6 +277,7 @@ class AgentLog extends HTMLElement {
     const remaining = [...rows.children].map(rowBounds).filter((x): x is { first: number; last: number } => Boolean(x));
     if (remaining.length === 0) {
       rows.remove();
+      this.noted = '';
       this.setAttribute('first', '0');
       this.setAttribute('last', '0');
     } else {
@@ -250,18 +286,9 @@ class AgentLog extends HTMLElement {
     }
   }
 
-  private updateTail(running: boolean, lastAt: string | null, offline: boolean) {
+  private updateTail(info: LiveStreamSummary | null, offline: boolean, stale = false) {
     const tail = this.querySelector<HTMLElement>('[data-tail-label]');
-    if (!tail) return;
-    if (offline) {
-      tail.innerHTML = '<span class="dot"></span>OFFLINE';
-      return;
-    }
-    if (lastAt) {
-      tail.innerHTML = `<span class="dot${running ? ' on' : ''}"></span><time datetime="${escHtml(lastAt)}">${hhmm(lastAt)}</time> · ${running ? 'WORKING' : 'ENDED'}`;
-    } else {
-      tail.innerHTML = `<span class="dot${running ? ' on' : ''}"></span>${running ? 'WORKING · WAITING FOR EVENTS' : 'WAITING FOR EVENTS'}`;
-    }
+    if (tail) tail.innerHTML = logTail({ running: Boolean(info?.running), lastAt: info?.lastAt ?? null, offline, stale, missing: !info });
   }
 
   private updateGapBanner(dropped: number) {
@@ -509,6 +536,7 @@ class AgentLog extends HTMLElement {
         this.setAttribute('last', String(parsed.maxSeq));
         this.ensureEarlierButton();
         this.trimDomHistory();
+        this.checkInputs();
 
         if (this.follow) {
           this.toBottom();
@@ -583,6 +611,7 @@ class AgentLog extends HTMLElement {
     button.textContent = 'Load earlier events';
     const before = s.scrollHeight;
     rows.prepend(parsed.fragment);
+    this.checkInputs();
     s.scrollTop += s.scrollHeight - before;
     this.setAttribute('first', String(parsed.minSeq));
     if (parsed.minSeq <= (res.serverFirst || min)) button.remove();
@@ -625,6 +654,7 @@ class AgentLog extends HTMLElement {
       e.preventDefault();
       const io = show.dataset.show === 'io';
       this.toggleAttribute('data-io', io);
+      this.checkInputs();
       this.querySelectorAll<HTMLElement>('a[data-show]').forEach((a) => {
         if (a.dataset.show === show.dataset.show) a.setAttribute('aria-current', 'true');
         else a.removeAttribute('aria-current');

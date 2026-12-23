@@ -10,6 +10,7 @@ import Icon from '../../../components/Icon.astro';
 import ProofSchematicSvg from '../../../components/ProofSchematicSvg.astro';
 import { outcomeFilterToKey, totalClaims, type OutcomeKey } from '@loop/contract';
 import { chromeFromSnapshot, measure } from '../../../lib/page.ts';
+import { noClaims, noneWithOutcome } from '@client/screens/empty.ts';
 import { publicationHistory } from '@client/screens/publication.ts';
 import { doc, snapshot } from '../../../lib/store.ts';
 import { href } from '../../../lib/canonical.ts';
@@ -153,6 +154,12 @@ Astro.locals.tags = [`s:${c.snap.id}`, `change:${change.key}`];
       </div>
     )}
 
+    {claimTotal === 0 ? (
+    <section class="sec" aria-labelledby="h-claims">
+      <div class="sec-h"><h2 id="h-claims">Claims</h2></div>
+      <p class="note" set:html={noClaims(change.href)} />
+    </section>
+    ) : (
     <section class="sec" aria-labelledby="h-outcomes">
       <div class="sec-h">
         <h2 id="h-outcomes">{int(claimTotal)} {claimTotal === 1 ? 'claim' : 'claims'} across this change</h2>
@@ -186,6 +193,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, `change:${change.key}`];
         })}
       </div>
     </section>
+    )}
 
     {change.assessments.length > 0 && (
       <section class="sec" aria-labelledby="h-assessments">
@@ -218,7 +226,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, `change:${change.key}`];
       </section>
     )}
 
-    <section class="sec" aria-labelledby="h-claims">
+    {claimTotal > 0 && <section class="sec" aria-labelledby="h-claims">
       <div class="sec-h">
         <h2 id="h-claims">
           {activeOutcome
@@ -243,7 +251,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, `change:${change.key}`];
       )}
 
       {visibleClaims.length === 0 ? (
-        <p class="note">There are no matching claims for this change in the current snapshot.</p>
+        <p class="note">{noneWithOutcome(activeOutcome ?? '')} <a href={changeUrl}>Show all {int(claimTotal)}</a></p>
       ) : (
         <ol class="claim-list">
           {visibleClaims.map((cl) => {
@@ -270,7 +278,7 @@ Astro.locals.tags = [`s:${c.snap.id}`, `change:${change.key}`];
           })}
         </ol>
       )}
-    </section>
+    </section>}
 
     <aside class="provenance" aria-label="Snapshot provenance and navigation">
       <div class="prov-meta">

@@ -34,7 +34,7 @@ export function filterPanelBody(view: View, url: URL, data: FilterData, t: Copy)
       ? `<input type="search" class="proj-search" aria-label="Search projects" placeholder="Search ${matching.length} ${matching.length === 1 ? 'project' : 'projects'}" autocomplete="off" />`
       : '';
     // As tall as the whole list would need, up to a few rows, so choices elsewhere never resize the panel.
-    return `${search}<div class="proj-list" data-still style="--rows:${Math.min(options.length, 5.5)}">${matching.map((o) => option('project', o)).join('')}${matching.length ? '' : '<p class="small">No project matches your other filters.</p>'}<p class="small none" role="status" hidden>No project here matches that.</p></div>`;
+    return `${search}<div class="proj-list" data-still style="--rows:${Math.min(options.length, 5.5)}">${matching.map((o) => option('project', o)).join('')}${matching.length ? '' : '<p class="small">No project matches your other filters.</p>'}<p class="small none" role="status" hidden></p></div>`;
   };
 
   return `<div id="filters" class="fpanel" popover role="dialog" aria-label="Filters">

@@ -4,4 +4,4 @@ import { renderQueueHead } from '@client/screens/shared.ts';
 interface Props { model: QueueHeadModel; briefs?: Record<string, boolean> }
 const { model, briefs = {} } = Astro.props;
 ---
-<Fragment set:html={renderQueueHead(model.active, model.running, briefs)} />
+<Fragment set:html={renderQueueHead(model.active, model.running, briefs, model.next)} />

@@ -1,9 +1,0 @@
----
-interface Props { what: string; clear: string }
-const { what, clear } = Astro.props;
----
-<div class="empty">
-  <h2>No {what} match these filters</h2>
-  <p class="note">Try removing one, or start again from everything.</p>
-  <a class="btn" href={clear}>Clear filters</a>
-</div>

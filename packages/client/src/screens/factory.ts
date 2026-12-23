@@ -1,4 +1,5 @@
 import { queueAvailability, usageCoverage } from './coverage.ts';
+import { NO_USAGE, noModelCalls } from './empty.ts';
 /**
  * Factory screen renderer (/factory, /factory?period=day|week|month, #jobs, #models)
  * rendered synchronously from ViewerIndex with exact SSR parity.
@@ -143,8 +144,8 @@ export function renderFactoryScreen(
 
     <div class="cols">
       <section class="sec" id="models" aria-labelledby="h-models">
-        ${usage.measured ? `<div class="sec-h"><h2 id="h-models">Tokens by model</h2><span class="small">${sum.byModel.length} models · in · out</span></div>
-        <table class="models">
+        ${usage.measured ? `<div class="sec-h"><h2 id="h-models">Tokens by model</h2>${sum.byModel.length ? `<span class="small">${sum.byModel.length} models · in · out</span>` : ''}</div>
+        ${sum.byModel.length ? `<table class="models">
           <caption class="sr-only">Tokens in and out by model</caption>
           <thead class="sr-only"><tr><th>Model</th><th>Share of tokens in</th><th>Tokens in</th><th>Tokens out</th></tr></thead>
           <tbody>${sum.byModel
@@ -157,8 +158,8 @@ export function renderFactoryScreen(
               </tr>`,
             )
             .join('')}</tbody>
-        </table>
-        ${sum.apportionedTokensIn > 0 && sum.tokensIn > 0 ? `<p class="small muted est">Estimated in part: a session that ran more than one model reports one total, so ${pct(sum.apportionedTokensIn / sum.tokensIn)} of tokens in are split between models by their share of model calls.</p>` : ''}` : '<h2 id="h-models">Metrics pending</h2>'}
+        </table>` : noModelCalls(period, sum.window)}
+        ${sum.apportionedTokensIn > 0 && sum.tokensIn > 0 ? `<p class="small muted est">Estimated in part: a session that ran more than one model reports one total, so ${pct(sum.apportionedTokensIn / sum.tokensIn)} of tokens in are split between models by their share of model calls.</p>` : ''}` : `<div class="sec-h"><h2 id="h-models">Tokens by model</h2></div><p class="note">${NO_USAGE}.</p>`}
       </section>
 
       <section class="sec" aria-labelledby="h-around">

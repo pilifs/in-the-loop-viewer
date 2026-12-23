@@ -5,6 +5,7 @@
 import type { BrowseChange, Period, PeriodWindow, QueueDoc, RecentDoc, TrendsDoc } from '@loop/contract';
 import { BOARD_ORDER, boardRows, claimPath, PITCH, SQUARE } from '../claim-grid.ts';
 import { PENDING_BRIEF } from './coverage.ts';
+import { NO_JOBS, NO_TURN } from './empty.ts';
 import { renderFilterPanel } from './filters.ts';
 import { href } from '@loop/contract/canonical';
 import {
@@ -198,10 +199,6 @@ export function renderLegend(totals: Record<string, number>, t: (k: string, f?: 
     .join('')}</div>`;
 }
 
-export function renderEmpty(what: string, clear: string): string {
-  return `<div class="empty"><h2>No ${escHtml(what)} match these filters</h2><p class="note">Try removing one, or start again from everything.</p><a class="btn" href="${escHtml(clear)}">Clear filters</a></div>`;
-}
-
 export function renderChangeSummary(r: BrowseChange): string {
   const paragraphs = r.summary?.split(/\n{2,}/) ?? [];
   const n = r.assessments.length;
@@ -226,7 +223,7 @@ export function renderJobsList(
             : `Last known from snapshot · ${escHtml(dayMonth(opts.asOf))}, <time datetime="${escHtml(opts.asOf)}">${hhmm(opts.asOf)}</time> UTC`
         }</p>`
       : '';
-  if (!jobs.length) return `${header}<p class="note">No jobs recorded in this window.</p>`;
+  if (!jobs.length) return `${header}${NO_JOBS}`;
   return `${header}<ul class="rows jobs">${jobs
     .map(
       (j) =>
@@ -235,10 +232,13 @@ export function renderJobsList(
     .join('')}</ul>`;
 }
 
-export function renderQueueHead(active: QueueDoc['active'], running: Record<string, string>, briefs: Record<string, boolean>): string {
-  if (!active) {
-    return '<div class="empty"><h2>No family has the turn</h2><p class="note">The next family starts when the dispatcher hands it the turn.</p></div>';
-  }
+export function renderQueueHead(
+  active: QueueDoc['active'],
+  running: Record<string, string>,
+  briefs: Record<string, boolean>,
+  next?: { id: string; title: string | null } | null,
+): string {
+  if (!active) return NO_TURN(next);
   const names = ['generate', 'setup', 'domain', 'land'] as const;
   const short: Record<string, string> = { generate: 'gen', setup: 'setup', domain: 'domain', land: 'land' };
   const word: Record<string, string> = { done: 'done', running: 'running now', next: 'next', waiting: 'waiting', skipped: 'skipped' };
@@ -328,7 +328,7 @@ export function renderProofsHeader(opts: {
   const issueProjects = all.issues.projects;
   const issueWhere =
     issueProjects.length === 0
-      ? 'none yet'
+      ? 'in this snapshot'
       : issueProjects.length === 1
         ? `all in ${issueProjects[0]}`
         : `in ${issueProjects.slice(0, -1).join(', ')} and ${issueProjects.at(-1)}`;

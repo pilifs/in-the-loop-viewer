@@ -31,8 +31,8 @@ const home = (period: Period) => renderHomeScreen({ kind: 'home', canonical: '/'
 
 describe('motion', () => {
   it('keeps the home page the same shape in every period, even an empty one', () => {
-    // Nothing can move when only text and attribute values differ.
-    const shape = (html: string) => [...html.matchAll(/<(\/?[a-z][a-z0-9]*)/gi)].map((m) => m[1]).join(' ');
+    // Nothing can move when only text and attribute values differ. The note over an empty board takes no room of its own.
+    const shape = (html: string) => [...html.replace(/(<p class="plot-note[^>]*>).*?<\/p>/s, '$1</p>').matchAll(/<(\/?[a-z][a-z0-9]*)/gi)].map((m) => m[1]).join(' ');
     const board = (html: string) => html.match(/<svg class="claim-matrix" viewBox="[^"]+"/)?.[0];
     for (const period of ['day', 'week', 'month'] as const) {
       expect(shape(home(period))).toBe(shape(home('all')));

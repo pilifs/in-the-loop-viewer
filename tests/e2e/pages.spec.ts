@@ -93,7 +93,7 @@ test('brief search, filters and completed history work across direct and warm na
   await page.getByRole('link', { name: 'All briefs' }).click();
   await search.getByLabel('Search briefs').fill('definitely-no-matching-brief');
   await search.getByRole('button', { name: 'Apply' }).click();
-  await expect(page.getByText('No matching entries.')).toBeVisible();
+  await expect(page.getByText('NoSuchBriefException.')).toBeVisible();
   await search.getByRole('link', { name: 'Reset' }).click();
   await page.getByRole('link', { name: 'Throughput', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Completions over time' })).toBeVisible();

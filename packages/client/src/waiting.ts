@@ -19,7 +19,7 @@ const line = (width: number) => `<span class="sk" style="width:${width}%"></span
 /** The panel before its content: the title if it is known, and placeholders the size of what is coming. */
 export function waitingBody(kind: 'list' | 'projects' | 'change' | 'step', title: string): string {
   const heading = `<h2 id="ed-title">${escHtml(title) || `<span class="sr-only">Loading</span>${line(62)}`}</h2>`;
-  const status = '<p class="sk-slow" role="status"><span class="sr-only">Loading. </span><span class="sk-late">Still loading. This is taking longer than usual.</span></p>';
+  const status = '<p class="sk-slow" role="status"><span class="sr-only">Loading. </span><brew-wait then="Still loading."></brew-wait></p>';
   if (kind === 'list' || kind === 'projects') {
     const row = `<div class="sk-row">${line(46)}${line(88)}</div>`;
     return `${heading}<div class="sk-text">${line(82)}</div><div class="sk sk-field"></div>${status}${row.repeat(6)}`;

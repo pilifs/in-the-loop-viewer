@@ -28,7 +28,7 @@ export class DrawerMotion {
     return this.dialog.classList.contains('peek') || matchMedia('(max-width: 759px)').matches;
   }
 
-  open(): void {
+  open(instant = false): void {
     let from = this.offstage();
     if (this.afterLeaving) {
       // Reopened while sliding away: turn round from here, and keep the new content.
@@ -37,8 +37,9 @@ export class DrawerMotion {
     }
     this.settle();
     this.dialog.showModal();
+    this.scrim.style.transition = instant ? 'none' : '';
     this.scrim.classList.add('on');
-    this.play(from, HOME, MOTION.enter);
+    if (!instant) this.play(from, HOME, MOTION.enter);
   }
 
   /** Close now and slide away; `done` runs once the panel is out of sight. */
@@ -47,6 +48,7 @@ export class DrawerMotion {
     const from = this.position();
     const scroll = dialog.scrollTop;
     this.settle();
+    this.scrim.style.transition = '';
     this.scrim.classList.remove('on');
     if (instant || reducedMotion()) {
       dialog.close();

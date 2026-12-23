@@ -24,6 +24,13 @@ export const isList = (r: ViewerRoute | null) => r?.kind === 'proofs' || r?.kind
 /** The brief catalogue and its throughput figures, which share one heading and filter form. */
 export const isPortfolio = (r: ViewerRoute | null) => r?.kind === 'catalogue' || r?.kind === 'throughput';
 
+/** The same page seen another way: a period, filter, sort or tab. It replaces the last view, so Back leaves the page. */
+export function adjusts(from: ViewerRoute | null, to: ViewerRoute): boolean {
+  const path = (r: ViewerRoute) => r.canonical.split('?')[0];
+  if (!from || path(from) !== path(to)) return false;
+  return from.kind !== 'live' || to.kind !== 'live' || from.agent === to.agent;
+}
+
 /** Screens with the same frame change in place: a dashboard's periods, and views that share a heading and filters. */
 export function sharesFrame(from: ViewerRoute | null, to: ViewerRoute): boolean {
   if (isList(from)) return isList(to);

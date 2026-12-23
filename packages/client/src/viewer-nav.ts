@@ -9,6 +9,10 @@
  *    and same-URL full-page promotion. Never registers a parallel History API router.
  *  - Synchronously commit destinations from memory on every warmed navigation, updating <main>,
  *    metadata, active links, focus, scroll, and Live polling cadence.
+ *
+ * The address is always the page in <main>. It changes path only when the reader leaves that page: a
+ * drawer or preview is kept in its history entry instead, so a refresh stays on the page and puts it
+ * back. A period, filter or sort replaces the current entry, so Back never steps through them.
  */
 import { canonicalPath } from '@loop/contract/canonical';
 import { dayMonthYear, escHtml, hhmm } from '@loop/contract/format';
@@ -19,7 +23,7 @@ import {
 import { arrive, slideMarkers } from './motion.ts';
 import { setLivePollingMode, store, type SnapshotVersion } from './store.ts';
 import { toast } from './toast.ts';
-import { direction, isList, isPortfolio, sharesFrame } from './travel.ts';
+import { adjusts, direction, isList, isPortfolio, sharesFrame } from './travel.ts';
 import { updateInPlace } from './update-in-place.ts';
 import { GIVE_UP_MS, nextStep, PageWaiting } from './waiting.ts';
 import type { DrawerController, PeekPayload, ScreenRenderContext, ScreenRegistry, ViewerEntryState } from './screens/types.ts';
@@ -78,6 +82,7 @@ interface NavigationLike extends EventTarget {
 }
 
 const STATE_KEY = '__loopViewer';
+const PLACE_KEY = 'loop:place';
 
 const REQUIRED_FONTS = [
   '400 16px "Lora"',
@@ -100,10 +105,8 @@ function getNavigationApi(): NavigationLike | null {
 function readViewerState(raw: unknown): ViewerEntryState | null {
   if (!raw || typeof raw !== 'object') return null;
   const s = (raw as Record<string, unknown>)[STATE_KEY] as Partial<ViewerEntryState> | undefined;
-  if (s && s.v === 1 && (s.presentation === 'page' || s.presentation === 'drawer' || s.presentation === 'peek')) {
-    return s as ViewerEntryState;
-  }
-  return null;
+  const whole = s?.presentation === 'page' || (s?.presentation === 'drawer' && s.panel) || (s?.presentation === 'peek' && s.peek);
+  return s?.v === 2 && whole ? (s as ViewerEntryState) : null;
 }
 
 function mergeRawState(existing: unknown, next: ViewerEntryState): Record<string, unknown> {
@@ -137,11 +140,14 @@ function parseBootstrapMaps(): {
   };
 }
 
+const PAGE: ViewerEntryState = { v: 2, presentation: 'page' };
+
 /** A choice made before the app was ready, kept until it can be shown. */
 interface HeldNavigation {
   url: string;
   state: ViewerEntryState;
-  history: 'push' | 'replace';
+  /** `none` when the address and history already say so, as after a refresh. */
+  history: 'push' | 'replace' | 'none';
   title: string;
 }
 
@@ -178,19 +184,13 @@ class ViewerNavigationController {
 
     if (this.spaEnabled && this.nav) {
       // Seed initial page state while preserving any unrelated state already attached to the entry.
-      const cur = this.nav.currentEntry;
-      if (cur && !readViewerState(cur.getState())) {
-        try {
-          this.nav.updateCurrentEntry({
-            state: mergeRawState(cur.getState(), { v: 1, presentation: 'page' }),
-          });
-        } catch {
-          // ignore if entry cannot be updated
-        }
-      }
+      if (!readViewerState(this.nav.currentEntry?.getState())) this.saveEntry(PAGE);
       this.nav.addEventListener('navigate', this.onNavigate);
       window.addEventListener('scroll', this.onWindowScroll, { passive: true });
+      window.addEventListener('pagehide', this.leavePlace);
       document.addEventListener('submit', this.onSubmit);
+      this.returnToPlace();
+      this.reopen();
     }
 
     // Schedule parallel warmup after first paint (never blocking initial render).
@@ -199,6 +199,26 @@ class ViewerNavigationController {
 
   registerDrawer(drawer: DrawerController) {
     this.drawer = drawer;
+    this.reopen();
+  }
+
+  /** After a refresh, or on coming back from another site: put back what was open over the page. */
+  private reopen(): void {
+    const state = this.getCurrentState();
+    if (!this.started || !this.spaEnabled || !this.drawer || this.drawer.isOpen() || state.presentation === 'page') return;
+    const route = this.page();
+    if (!route || (state.presentation === 'peek' && document.documentElement.dataset.guarded === '1')) return this.saveEntry(PAGE);
+    this.resume(route, state, { instant: true });
+  }
+
+  /** The page in the address, whether or not a drawer is open over it. */
+  private page(): ViewerRoute | null {
+    return parseViewerRoute(new URL(location.href));
+  }
+
+  /** What a drawer shows, if there is one. */
+  private panel(state = this.getCurrentState()): ViewerRoute | null {
+    return state.presentation === 'drawer' ? parseViewerRoute(state.panel!, location.origin) : null;
   }
 
   isSpaActive(): boolean {
@@ -223,15 +243,14 @@ class ViewerNavigationController {
 
   /** True when the reader is viewing an individual proof or issue (page or drawer) and should not be replaced mid-scroll. */
   isReadingProof(): boolean {
-    if (this.drawer?.isReadingProof?.()) return true;
-    const route = parseViewerRoute(new URL(location.href));
-    return Boolean(route && (route.kind === 'change' || route.kind === 'issue'));
+    const route = this.panel() ?? this.page();
+    return route?.kind === 'change' || route?.kind === 'issue';
   }
 
   /** A confirmed withdrawal takes effect even when the screen bundle cannot load. */
   clearWithdrawals(version: SnapshotVersion, nextIndex: ViewerIndex): boolean {
-    const route = parseViewerRoute(new URL(location.href));
-    if ((route?.kind === 'issue' || route?.kind === 'brief' || route?.kind === 'change') && !routeExistsInIndex(route, nextIndex)) {
+    const route = this.page();
+    if ([route, this.panel()].some((shown) => shown && !routeExistsInIndex(shown, nextIndex))) {
       this.applySnapshotUpdate(version, nextIndex, { force: true });
       return true;
     }
@@ -258,7 +277,7 @@ class ViewerNavigationController {
     nextIndex: ViewerIndex,
     opts: { force?: boolean } = {},
   ): 'applied' | 'deferred' {
-    const curRoute = parseViewerRoute(new URL(location.href));
+    const curRoute = this.page();
     const removed = new Set<string>();
     for (const id of getViewerIndex()?.regressionsById.keys() ?? []) {
       if (!nextIndex.regressionsById.has(id)) removed.add(id);
@@ -320,28 +339,13 @@ class ViewerNavigationController {
           ? 'Brief pending publication' : 'Brief unavailable';
         document.title = `Brief unavailable · ${nextIndex.doc.meta.tenant.name}`;
       } else if (this.screens) {
-        if (this.drawer?.isOpen()) {
-          const wantBase = this.getCurrentState().baseUrl || this.mountedMainUrl || '/';
-          const baseRoute = parseViewerRoute(wantBase, location.origin);
-          if (baseRoute && routeExistsInIndex(baseRoute, nextIndex)) {
-            this.commitMainScreen(nextIndex, baseRoute, false, quietly);
-          } else if (guarded) {
-            this.drawer.closeSilent();
-            this.commitMainScreen(nextIndex, curRoute, true);
-            return 'applied';
-          }
-          if (routeExistsInIndex(curRoute, nextIndex)) {
-            this.drawer.refreshWithIndex?.(nextIndex);
-          } else {
-            this.drawer.closeSilent();
-          }
-        } else if (routeExistsInIndex(curRoute, nextIndex)) {
-          this.commitMainScreen(nextIndex, curRoute, true, quietly);
-          if (guarded) window.scrollTo(0, prevScroll);
-          if (prevFocus && document.activeElement === document.body) this.restoreFocus(prevFocus);
-        }
+        this.commitMainScreen(nextIndex, curRoute, quietly);
+        if (guarded) window.scrollTo(0, prevScroll);
+        if (prevFocus && document.activeElement === document.body) this.restoreFocus(prevFocus);
       }
     }
+    // The drawer is checked in its own right: a proof withdrawn while it is open there says so at once.
+    this.drawer?.refreshWithIndex?.(nextIndex);
 
     return 'applied';
   }
@@ -449,17 +453,19 @@ class ViewerNavigationController {
 
   getCurrentState(): ViewerEntryState {
     const cur = this.nav?.currentEntry;
-    return readViewerState(cur?.getState()) ?? { v: 1, presentation: 'page' };
+    return readViewerState(cur?.getState()) ?? PAGE;
   }
 
   /** Persist transient fields (search query, pagination, scroll, focus, disclosures) on current entry. */
   patchCurrentEntry(patch: Partial<ViewerEntryState>): void {
-    if (!this.nav?.currentEntry) return;
-    const cur = this.nav.currentEntry;
-    const existing = readViewerState(cur.getState()) ?? { v: 1, presentation: 'page' };
-    const merged: ViewerEntryState = { ...existing, ...patch, v: 1 };
+    this.saveEntry({ ...this.getCurrentState(), ...patch });
+  }
+
+  private saveEntry(state: ViewerEntryState): void {
+    const cur = this.nav?.currentEntry;
+    if (!cur) return;
     try {
-      this.nav.updateCurrentEntry({ state: mergeRawState(cur.getState(), merged) });
+      this.nav!.updateCurrentEntry({ state: mergeRawState(cur.getState(), state) });
     } catch {
       // ignore if browser disallows updating during transition
     }
@@ -468,12 +474,34 @@ class ViewerNavigationController {
   private onWindowScroll = () => {
     if (!this.nav?.currentEntry || this.drawer?.isOpen()) return;
     clearTimeout(this.scrollTimer);
-    this.scrollTimer = window.setTimeout(() => {
-      if (!this.drawer?.isOpen()) {
-        this.patchCurrentEntry({ scrollMain: window.scrollY });
-      }
-    }, 120);
+    this.scrollTimer = window.setTimeout(this.notePlace, 120);
   };
+
+  private notePlace = () => {
+    if (!this.drawer?.isOpen()) this.patchCurrentEntry({ scrollMain: window.scrollY });
+  };
+
+  /** Firefox drops a note made in the history entry this late, so the last one goes in this tab's storage. */
+  private leavePlace = () => {
+    try {
+      sessionStorage.setItem(PLACE_KEY, JSON.stringify([this.nav!.currentEntry!.key, window.scrollY]));
+    } catch {
+      // storage is blocked: the note in the entry will do
+    }
+  };
+
+  /** After a refresh, go to where the reader was. Safari's own idea of that is often out of date. */
+  private returnToPlace(): void {
+    history.scrollRestoration = 'manual';
+    let y = this.getCurrentState().scrollMain;
+    try {
+      const [key, last] = JSON.parse(sessionStorage.getItem(PLACE_KEY)!) ?? [];
+      if (key === this.nav!.currentEntry!.key) y = last;
+    } catch {
+      // as above
+    }
+    if (typeof y === 'number') window.scrollTo(0, y);
+  }
 
   /** Open or drill into the contextual proof drawer via Navigation API. */
   openDrawer(
@@ -504,13 +532,12 @@ class ViewerNavigationController {
     this.patchCurrentEntry(departingPatch);
 
     const originKey = curState.presentation === 'page' ? cur.key : curState.originKey;
-    const baseUrl = curState.presentation === 'page' ? this.mountedMainUrl : (curState.baseUrl ?? this.mountedMainUrl);
     const historyMode: 'push' | 'replace' = curState.presentation === 'peek' ? 'replace' : 'push';
 
     const nextState: ViewerEntryState = {
-      v: 1,
+      v: 2,
       presentation: 'drawer',
-      baseUrl,
+      panel: canonicalPath(new URL(url, location.origin)),
       originKey,
       drawerKind: opts.drawerKind,
       drawerMode: opts.drawerMode,
@@ -519,10 +546,12 @@ class ViewerNavigationController {
       q: '',
       limit: 20,
       scrollPanel: 0,
+      scrollMain: window.scrollY,
     };
-    const next = { url: new URL(url, location.origin).href, state: nextState, history: historyMode };
-    if (this.isReady()) this.go(next, { source: 'drawer' });
-    else this.hold({ ...next, title: opts.title || 'Loading' });
+    // Exactly the same address: a change of its #row alone would count as a jump within the page.
+    const next = { url: location.href, state: nextState, history: historyMode };
+    if (this.isReady()) this.go(next);
+    else this.hold({ ...next, title: opts.title ?? '' });
     return true;
   }
 
@@ -539,13 +568,12 @@ class ViewerNavigationController {
       });
     }
     const originKey = curState.presentation === 'page' ? cur.key : curState.originKey;
-    const baseUrl = curState.presentation === 'page' ? this.mountedMainUrl : (curState.baseUrl ?? this.mountedMainUrl);
     const nextState: ViewerEntryState = {
-      v: 1,
+      v: 2,
       presentation: 'peek',
-      baseUrl,
       originKey,
       peek,
+      scrollMain: window.scrollY,
     };
     begin(this.nav.navigate(location.href, {
       state: mergeRawState(null, nextState),
@@ -555,16 +583,15 @@ class ViewerNavigationController {
     return true;
   }
 
-  /** Promote a drawer or peek resource to a full standalone page (even at the same URL). */
+  /** Leave for the full page of what a drawer or preview shows. */
   promoteToPage(url: string): boolean {
     if (!this.spaEnabled || !this.nav) return false;
     const curState = this.getCurrentState();
     if (curState.presentation === 'drawer' && this.drawer) {
       this.patchCurrentEntry(this.drawer.captureState());
     }
-    const nextState: ViewerEntryState = { v: 1, presentation: 'page' };
-    const next = { url: new URL(url, location.origin).href, state: nextState, history: curState.presentation === 'peek' ? 'replace' : 'push' } as const;
-    if (this.isReady()) this.go(next, { promote: true });
+    const next = { url: new URL(url, location.origin).href, state: PAGE, history: curState.presentation === 'peek' ? 'replace' : 'push' } as const;
+    if (this.isReady()) this.go(next);
     else this.hold({ ...next, title: '' });
     return true;
   }
@@ -607,7 +634,8 @@ class ViewerNavigationController {
         return;
       }
     }
-    // Direct landing or unverifiable origin: never traverse over unknown browser history.
+    // Nothing of ours to go back to, so this entry becomes the page it stands on.
+    this.saveEntry(PAGE);
     this.drawer?.leave();
   }
 
@@ -626,9 +654,10 @@ class ViewerNavigationController {
     if (!e.canIntercept || e.hashChange || e.downloadRequest || e.formData) return;
     if (e.navigationType === 'reload') return;
 
-    const info = e.info as { liveShowOnly?: boolean; promote?: boolean } | undefined;
+    const info = e.info as { liveShowOnly?: boolean; row?: string } | undefined;
     if (info?.liveShowOnly) {
       // <agent-log> already toggled data-io in place; accept URL replacement without re-rendering <main>.
+      this.mountedMainUrl = canonicalPath(new URL(e.destination.url));
       e.intercept({ focusReset: 'manual', scroll: 'manual', handler() {} });
       return;
     }
@@ -640,11 +669,16 @@ class ViewerNavigationController {
 
     const route = parseViewerRoute(destUrl);
     if (!route) return;
+    if (info?.row) route.hash = info.row;
+
+    let destState = this.destinationState(e.destination) ?? PAGE;
+    if (destState.presentation === 'peek' && document.documentElement.dataset.guarded === '1') destState = PAGE;
 
     // If a newer snapshot was deferred while reading a proof and the user navigates away, adopt it atomically now.
     const pending = store.pendingUpdate;
-    const currentCanonical = canonicalPath(new URL(location.href));
-    if (pending && route.canonical !== currentCanonical && route.kind !== 'change' && route.kind !== 'issue') {
+    const next = this.panel(destState) ?? route;
+    const adopt = pending && next.canonical !== (this.panel() ?? this.page())?.canonical && next.kind !== 'change' && next.kind !== 'issue';
+    if (adopt) {
       adoptViewerVersion(pending.version, pending.index);
       store.setActiveVersion(pending.version);
       this.updateFooterProvenance(pending.index);
@@ -654,13 +688,15 @@ class ViewerNavigationController {
     if (!routeExistsInIndex(route, idx)) return;
 
     // Non-canonical push/replace (e.g. unknown query params): let edge redirect or normalize cleanly.
-    let destState = this.destinationState(e.destination) ?? { v: 1, presentation: 'page' };
-    if (destState.presentation === 'peek' && document.documentElement.dataset.guarded === '1') {
-      destState = { v: 1, presentation: 'page' };
-    }
     if (destState.presentation === 'page' && e.navigationType !== 'traverse' && destUrl.pathname + destUrl.search !== route.canonical) {
       return;
     }
+    if (this.isAdjustment(e, route)) {
+      e.preventDefault();
+      queueMicrotask(() => this.go({ url: destUrl.href, state: PAGE, history: 'replace' }));
+      return;
+    }
+    const stale = adopt && route.canonical === this.mountedMainUrl;
 
     const navId = ++this.navSeq;
     const isTraverse = e.navigationType === 'traverse';
@@ -682,7 +718,8 @@ class ViewerNavigationController {
       handler: () => {
         if (navId !== this.navSeq || e.signal.aborted) return;
         try {
-          this.commit(idx, route, destState, { navId, isTraverse, wasDrawerOpen, destUrl, animated, back });
+          this.commit(idx, route, destState, { navId, isTraverse, wasDrawerOpen, animated, back });
+          if (stale) this.commitMainScreen(idx, route, { news: true, settle: this.holdPlace() });
         } catch {
           // Recover once via native document navigation without creating an interception loop.
           this.bypassOnce = true;
@@ -692,6 +729,11 @@ class ViewerNavigationController {
     });
   };
 
+  /** A link to another view of this same page. */
+  private isAdjustment(e: NavigateEventLike, to: ViewerRoute): boolean {
+    return e.navigationType === 'push' && e.cancelable && !this.destinationState(e.destination) && this.getCurrentState().presentation === 'page' && adjusts(this.page(), to);
+  }
+
   /** The Briefs filters are a plain form. Without its empty fields the address is one the app knows, so the list changes in place. */
   private onSubmit = (e: SubmitEvent) => {
     const form = e.target as HTMLFormElement;
@@ -699,33 +741,40 @@ class ViewerNavigationController {
     const url = new URL(form.action);
     for (const [name, value] of new FormData(form)) if (typeof value === 'string' && value.trim()) url.searchParams.set(name, value.trim());
     e.preventDefault();
-    begin(this.nav!.navigate(canonicalPath(url)));
+    begin(this.nav!.navigate(canonicalPath(url), { history: 'replace' }));
   };
 
   /** Navigation before the app is ready: previews work already, and everything else is held. */
   private beforeReady(e: NavigateEventLike, url: URL): void {
     const route = parseViewerRoute(url);
     if (!route) return;
-    const state = this.destinationState(e.destination) ?? { v: 1, presentation: 'page' };
+    const state = this.destinationState(e.destination) ?? PAGE;
     const isTraverse = e.navigationType === 'traverse';
-    if (state.presentation === 'peek' || (isTraverse && e.destination.sameDocument)) {
-      e.intercept({
-        focusReset: 'manual',
-        scroll: 'manual',
-        handler: () => {
-          if (state.presentation === 'peek') this.drawer?.renderEntry(null, route, state, { showBack: false, isTraverse, navId: ++this.navSeq, travel: 'none' });
-          else {
-            this.drawer?.leave(e.hasUAVisualTransition);
-            this.restoreFocus(state.focusKey);
-          }
-        },
-      });
+    if (isTraverse ? e.destination.sameDocument : state.presentation === 'peek') {
+      e.intercept({ focusReset: 'manual', scroll: 'manual', handler: () => this.resume(route, state, { animated: e.hasUAVisualTransition }) });
       return;
     }
     if (isTraverse || url.pathname + url.search !== route.canonical) return;
     if (!this.canHold() || !e.cancelable) return this.showPageWaiting(route); // an ordinary page load, acknowledged
     e.preventDefault();
-    this.hold({ url: url.href, state, history: e.navigationType === 'replace' ? 'replace' : 'push', title: '' });
+    const replace = e.navigationType === 'replace' || this.isAdjustment(e, route);
+    this.hold({ url: url.href, state, history: replace ? 'replace' : 'push', title: '' });
+  }
+
+  /** The address and history are already right: show what they say, waiting for the data only if it is needed. */
+  private resume(route: ViewerRoute, state: ViewerEntryState, how: { instant?: boolean; animated?: boolean }): void {
+    this.held = null;
+    const mounted = route.canonical === this.mountedMainUrl;
+    if (mounted && state.presentation === 'peek') {
+      this.drawer?.renderEntry(null, route, state, { showBack: false, isTraverse: false, navId: ++this.navSeq, travel: 'none', instant: how.instant });
+      this.saveEntry(state);
+    } else if (mounted && state.presentation === 'page') {
+      this.waiting.cancel();
+      this.drawer?.leave(how.animated);
+      this.restoreFocus(state.focusKey);
+    } else {
+      this.hold({ url: new URL(route.canonical + route.hash, location.origin).href, state, history: 'none', title: '' }, how.instant);
+    }
   }
 
   /** On a data-saving connection, load just the next page unless the download is already under way. */
@@ -734,11 +783,11 @@ class ViewerNavigationController {
   }
 
   /** Show where the reader is going now, and take them there when the data arrives. */
-  private hold(next: HeldNavigation): void {
+  private hold(next: HeldNavigation, instant = false): void {
     this.waiting.cancel();
     this.closeOverlays();
     this.held = next;
-    if (next.state.presentation === 'drawer') this.drawer?.showWaiting(next.state, next.title);
+    if (next.state.presentation === 'drawer') this.drawer?.showWaiting(next.state, next.title, { instant });
     else {
       this.drawer?.leave();
       this.showPageWaiting(parseViewerRoute(next.url, location.origin)!);
@@ -753,16 +802,22 @@ class ViewerNavigationController {
     ]);
     if (this.held !== next) return; // closed, or replaced by a newer choice
     const step = nextStep(arrived, navigator.onLine);
+    const inDrawer = next.state.presentation === 'drawer';
+    const here = next.history === 'none';
     if (step === 'show') {
       this.held = null;
       this.go(next);
-    } else if (step === 'load') {
+    } else if (inDrawer && step === 'explain') {
+      this.drawer?.showWaiting(next.state, next.title, { offline: true });
+      addEventListener('online', () => this.retryHeld(next), { once: true });
+    } else if (inDrawer && here) {
+      this.closeDrawer();
+      toast("That panel couldn't be reopened. Try opening it again.", 5000);
+    } else if (here || step === 'load') {
       this.held = null;
       this.bypassOnce = true;
-      location.assign(next.url);
-    } else if (next.state.presentation === 'drawer') {
-      this.drawer?.showWaiting(next.state, next.title, true);
-      addEventListener('online', () => this.retryHeld(next), { once: true });
+      if (here) location.reload();
+      else location.assign(next.state.panel ?? next.url);
     } else {
       this.held = null;
       this.waiting.cancel();
@@ -774,8 +829,17 @@ class ViewerNavigationController {
     if (held && held === this.held) this.hold(held);
   }
 
-  private go(next: Omit<HeldNavigation, 'title'>, info?: unknown): void {
-    begin(this.nav!.navigate(next.url, { state: mergeRawState(null, next.state), history: next.history, info }));
+  private go({ url, state, history }: Omit<HeldNavigation, 'title'>): void {
+    if (history === 'none') {
+      const route = parseViewerRoute(url, location.origin)!;
+      this.commit(getViewerIndex()!, route, state, { navId: ++this.navSeq, isTraverse: true, wasDrawerOpen: false, animated: false, back: false });
+      return;
+    }
+    const to = new URL(url);
+    const info = { row: to.hash };
+    // "Show more" goes to its first new row once. Left in the address, Safari would jump there on every refresh.
+    if (history === 'replace' && state.presentation === 'page') to.hash = '';
+    begin(this.nav!.navigate(to.href, { state: mergeRawState(null, state), history, info }));
   }
 
   private showPageWaiting(route: ViewerRoute): void {
@@ -804,37 +868,26 @@ class ViewerNavigationController {
     idx: ViewerIndex,
     route: ViewerRoute,
     state: ViewerEntryState,
-    meta: { navId: number; isTraverse: boolean; wasDrawerOpen: boolean; destUrl: URL; animated: boolean; back: boolean },
+    meta: { navId: number; isTraverse: boolean; wasDrawerOpen: boolean; animated: boolean; back: boolean },
   ) {
     this.held = null;
     this.waiting.arrive();
     this.drawer?.hideHint();
     this.closeOverlays();
 
-    if (state.presentation === 'drawer' || state.presentation === 'peek') {
-      // Ensure underlying <main> matches baseUrl; if already mounted, keep it untouched.
-      const wantBase = state.baseUrl || this.mountedMainUrl || '/';
-      if (wantBase !== this.mountedMainUrl) {
-        const baseRoute = parseViewerRoute(wantBase, location.origin);
-        if (baseRoute && routeExistsInIndex(baseRoute, idx)) {
-          this.commitMainScreen(idx, baseRoute, false);
-        }
-      }
-
-      const showBack = this.canGoBackInsideDrawer(state);
-      this.drawer?.renderEntry(idx, route, state, {
-        showBack,
+    if (state.presentation !== 'page') {
+      const mounted = route.canonical === this.mountedMainUrl;
+      const y = mounted ? window.scrollY : (state.scrollMain ?? 0);
+      if (!mounted) this.commitMainScreen(idx, route);
+      this.scrollBack(y, route, meta.navId);
+      this.drawer?.renderEntry(idx, this.panel(state) ?? route, state, {
+        showBack: this.canGoBackInsideDrawer(state),
         isTraverse: meta.isTraverse,
         navId: meta.navId,
         travel: meta.animated ? 'none' : meta.back ? 'back' : 'deeper',
       });
-
-      if (state.presentation === 'drawer') {
-        const screenMeta = this.renderScreenMeta(idx, route);
-        if (screenMeta) {
-          this.applyHeadMeta(screenMeta.fullTitle, screenMeta.title, screenMeta.description, route.canonical, screenMeta.ogKey, screenMeta.section);
-        }
-      }
+      // Firefox forgets what navigate() was given when the page is refreshed, but keeps this.
+      this.patchCurrentEntry({});
       return;
     }
 
@@ -851,20 +904,13 @@ class ViewerNavigationController {
     const hadFocus = main.contains(document.activeElement);
 
     if (inPlace) {
-      this.commitMainScreen(idx, route, true, { direction: toward, settle: () => list && this.settleList(route, state, meta) });
+      this.commitMainScreen(idx, route, { direction: toward, settle: () => list && this.settleList(route, state, meta) });
       for (const form of main.querySelectorAll('form')) form.reset(); // back to the choices this address names
     }
     else if (!mainAlreadyMounted) {
-      this.commitMainScreen(idx, route, true);
+      this.commitMainScreen(idx, route);
       if (!meta.animated) for (const el of main.children) arrive(el, toward);
     }
-    const screenRes = mainAlreadyMounted ? this.renderScreenMeta(idx, route) : null;
-    if (screenRes) {
-      // Restore full page metadata & shell state after closing the drawer.
-      this.applyHeadMeta(screenRes.fullTitle, screenRes.title, screenRes.description, route.canonical, screenRes.ogKey, screenRes.section);
-      this.applyShellChrome(screenRes.section, Boolean(screenRes.fastPoll), Boolean(screenRes.fabAboveFooter));
-    }
-
     // Focus and scroll management
     if (inPlace) {
       // "Show more" links to the first new row. Otherwise focus stays put, unless its control has gone.
@@ -876,6 +922,7 @@ class ViewerNavigationController {
     }
     if (mainAlreadyMounted) {
       // Returning from drawer to mounted page behind it: restore opening trigger focus if known.
+      this.scrollBack(window.scrollY, route, meta.navId);
       this.restoreFocus(state.focusKey);
       return;
     }
@@ -934,28 +981,20 @@ class ViewerNavigationController {
     return Boolean(prevState && prevState.presentation === 'drawer');
   }
 
-  private renderScreenMeta(idx: ViewerIndex, route: ViewerRoute) {
-    if (!this.screens) return null;
+  private commitMainScreen(idx: ViewerIndex, route: ViewerRoute, inPlace?: Parameters<typeof updateInPlace>[2]) {
     const ctx: ScreenRenderContext = {
       dataBase: this.bootstrap.dataBase,
       summaryHashes: this.bootstrap.summaryHashes,
     };
-    return this.screens(route, idx, ctx);
-  }
-
-  private commitMainScreen(idx: ViewerIndex, route: ViewerRoute, applyMeta: boolean, inPlace?: Parameters<typeof updateInPlace>[2]) {
-    const res = this.renderScreenMeta(idx, route);
+    const res = this.screens?.(route, idx, ctx);
     if (!res) throw new Error(`No screen rendered for ${route.canonical}`);
     const main = document.getElementById('main');
     if (!main) throw new Error('Missing #main');
     if (inPlace) updateInPlace(main, res.html, inPlace);
     else main.innerHTML = res.html;
     this.mountedMainUrl = route.canonical;
-    if (applyMeta) {
-      this.applyHeadMeta(res.fullTitle, res.title, res.description, route.canonical, res.ogKey, res.section);
-      this.applyShellChrome(res.section, Boolean(res.fastPoll), Boolean(res.fabAboveFooter));
-    }
-    return res;
+    this.applyHeadMeta(res.fullTitle, res.title, res.description, route.canonical, res.ogKey, res.section);
+    this.applyShellChrome(res.section, Boolean(res.fastPoll), Boolean(res.fabAboveFooter));
   }
 
   private applyHeadMeta(

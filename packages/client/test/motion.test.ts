@@ -7,7 +7,7 @@ import { EASE, MOTION } from '../src/motion.ts';
 import { renderHomeScreen } from '../src/screens/home.ts';
 import { renderProofsAllScreen } from '../src/screens/proofs.ts';
 import { renderJobsList } from '../src/screens/shared.ts';
-import { direction, sharesFrame } from '../src/travel.ts';
+import { adjusts, direction, sharesFrame } from '../src/travel.ts';
 import { nextStep, waitingBody } from '../src/waiting.ts';
 
 const at = '2026-12-09T13:00:00.000Z';
@@ -93,5 +93,17 @@ describe('motion', () => {
     const css = readFileSync(new URL('../../../apps/site/src/styles/site.css', import.meta.url), 'utf8');
     for (const name of ['press', 'quick', 'base', 'enter', 'exit'] as const) expect(css).toContain(`--t-${name}: ${MOTION[name]}ms;`);
     expect(css).toContain(`--ease: ${EASE};`);
+  });
+
+  it('gives Back a step for each page, never for a period, filter, sort or amount shown', () => {
+    const at = (url: string) => parseViewerRoute(url);
+    const same = (from: string, to: string) => adjusts(at(from), at(to)!);
+    expect(same('/', '/?period=week')).toBe(true);
+    expect(same('/proofs', '/proofs?outcome=refuted&show=40')).toBe(true);
+    expect(same('/proofs/projects?sort=az', '/proofs/projects')).toBe(true);
+    expect(same('/live?agent=a1', '/live?agent=a1&tab=family')).toBe(true);
+    expect(same('/live?agent=a1', '/live?agent=b2')).toBe(false);
+    expect(same('/proofs', '/proofs/projects')).toBe(false);
+    expect(same('/proofs/changes/a', '/proofs/changes/b')).toBe(false);
   });
 });

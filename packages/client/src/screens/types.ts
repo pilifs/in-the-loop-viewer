@@ -17,10 +17,11 @@ export interface PeekPayload {
 }
 
 export interface ViewerEntryState {
-  v: 1;
+  /** In version 1 the address was the drawer's own. Those entries now open as the page they name. */
+  v: 2;
   presentation: 'page' | 'drawer' | 'peek';
-  /** Canonical pathname + search of the underlying page mounted in <main> behind a drawer/peek. */
-  baseUrl?: string;
+  /** What the drawer shows, as the address of its full page. The entry's own address stays the page behind it. */
+  panel?: string;
   /** Verified opening entry key in navigation.entries() for this drawer session. */
   originKey?: string;
   /** Drawer sub-view metadata */
@@ -63,6 +64,8 @@ export interface DrawerEntryOptions {
   navId: number;
   /** Direction of travel for content already on screen; `none` updates it in place. */
   travel: 'deeper' | 'back' | 'none';
+  /** Open without movement, as after a refresh. */
+  instant?: boolean;
 }
 
 export interface DrawerController {
@@ -73,14 +76,13 @@ export interface DrawerController {
     state: ViewerEntryState,
     opts: DrawerEntryOptions,
   ): void;
-  /** Open or grow the panel at once, with the real title, before its content is ready. */
-  showWaiting(state: ViewerEntryState, title: string, offline?: boolean): void;
+  /** Open or grow the panel at once, with the real title if it is known, before its content is ready. */
+  showWaiting(state: ViewerEntryState, title: string, how?: { offline?: boolean; instant?: boolean }): void;
   /** Remove the panel and its content at once, as when its proof is withdrawn. */
   closeSilent(): void;
   /** Close for the reader: the page is usable immediately while the panel slides away. */
   leave(instant?: boolean): void;
   isOpen(): boolean;
-  isReadingProof?(): boolean;
   refreshWithIndex?(idx: ViewerIndex): void;
   captureState(): Partial<ViewerEntryState>;
   hideHint(): void;

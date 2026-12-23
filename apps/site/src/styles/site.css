@@ -461,6 +461,7 @@
   dialog.explorer-dialog.peek .ed-body { padding: 16px 20px max(22px, env(safe-area-inset-bottom)); }
   dialog.explorer-dialog.peek .ed-actions .btn { width: 100%; min-height: 48px; }
   dialog.explorer-dialog.peek h2 { font-size: 24px; }
+  dialog.explorer-dialog.peek share-button { display: none; }
 }
 
 @layer utilities {

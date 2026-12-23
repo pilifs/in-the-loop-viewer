@@ -161,7 +161,9 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     if (!this.dialog || this.bodyEl) return;
     const closeIcon =
       '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-    this.dialog.innerHTML = `<div class="ed-top"><div class="ed-crumbs"><span class="label">in-the-loop</span></div><button type="button" class="icon-btn" data-ed-action="close" data-ed-close aria-label="Close panel">${closeIcon}</button></div><div class="ed-body"></div>`;
+    const shareIcon =
+      '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/></svg>';
+    this.dialog.innerHTML = `<div class="ed-top"><div class="ed-crumbs"><span class="label">in-the-loop</span></div><share-button><button type="button" class="icon-btn" aria-label="Share">${shareIcon}</button></share-button><button type="button" class="icon-btn" data-ed-action="close" data-ed-close aria-label="Close panel">${closeIcon}</button></div><div class="ed-body"></div>`;
     this.topEl = this.dialog.querySelector('.ed-top');
     this.crumbsEl = this.dialog.querySelector('.ed-crumbs');
     this.bodyEl = this.dialog.querySelector('.ed-body');
@@ -470,15 +472,13 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     return Boolean(this.dialog?.open);
   }
 
-  isReadingProof(): boolean {
-    if (!this.dialog?.open || !this.activeRoute) return false;
-    return this.activeRoute.kind === 'change' || this.activeRoute.kind === 'issue';
-  }
-
   refreshWithIndex(idx: ViewerIndex): void {
     if (!this.dialog?.open || !this.activeRoute || !this.activeState) return;
     const captured = this.captureState();
-    const merged: ViewerEntryState = { ...this.activeState, ...captured, v: 1 };
+    const merged: ViewerEntryState = { ...this.activeState, ...captured };
+    // Nothing of the old version stays behind, even content that is still fading out.
+    this.dialog.querySelectorAll('.ed-ghost').forEach((el) => el.remove());
+    this.hint?.replaceChildren();
     const showBack = Boolean(this.dialog.querySelector('.ed-back'));
     this.renderEntry(idx, this.activeRoute, merged, { showBack, isTraverse: true, navId: 0, travel: 'none' });
   }
@@ -567,6 +567,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
       back: !isPeek && opts.showBack,
       scroll: isPeek ? 0 : (state.scrollPanel ?? 0),
       travel: filling ? 'none' : opts.travel,
+      instant: opts.instant,
     });
     if (filling) {
       // The title was right all along, so only what it was waiting for appears.
@@ -607,7 +608,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     }
   }
 
-  showWaiting(state: ViewerEntryState, title: string, offline = false): void {
+  showWaiting(state: ViewerEntryState, title: string, how: { offline?: boolean; instant?: boolean } = {}): void {
     if (!this.dialog) return;
     this.ensureDialogChrome();
     this.activeIndex = null;
@@ -615,12 +616,13 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     this.activeState = { ...state };
     const again = this.waiting && this.dialog.open;
     this.waiting = true;
-    this.present(offline ? offlineBody(title) : waitingBody(state.drawerKind ?? 'list', title), { peek: false, back: false, scroll: 0, travel: again ? 'none' : 'deeper' });
+    const body = how.offline ? offlineBody(title || 'Waiting for a connection') : waitingBody(state.drawerKind ?? 'list', title);
+    this.present(body, { peek: false, back: false, scroll: 0, travel: again ? 'none' : 'deeper', instant: how.instant });
     this.dialog.querySelector<HTMLElement>('[data-ed-close]')?.focus({ preventScroll: true });
   }
 
   /** Put content in the panel, opening it, growing it, or moving the old content out as needed. */
-  private present(html: string, view: { peek: boolean; back: boolean; scroll: number; travel: DrawerEntryOptions['travel'] }): void {
+  private present(html: string, view: { peek: boolean; back: boolean; scroll: number; travel: DrawerEntryOptions['travel']; instant?: boolean }): void {
     const dialog = this.dialog!;
     const body = this.bodyEl!;
     const motion = this.motion!;
@@ -641,7 +643,10 @@ class ProofExplorer extends HTMLElement implements DrawerController {
     // The old content keeps its nodes, to fade out.
     if (oldBody.length) body.replaceChildren();
     body.innerHTML = html;
-    if (!wasOpen) motion.open();
+    if (!wasOpen) motion.open(view.instant);
+    const share = dialog.querySelector<HTMLElement>('share-button')!;
+    share.dataset.url = this.activeState!.panel ?? '';
+    share.dataset.title = body.querySelector('#ed-title')?.textContent?.trim() ?? '';
     dialog.scrollTop = view.scroll;
     if (wasOpen && resized) motion.growFrom(oldTop);
     motion.swap(body, oldBody, oldScroll, resized ? 0 : view.travel === 'back' ? -1 : 1);
@@ -967,7 +972,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
   private renderChangeBody(idx: ViewerIndex, key: string, outcomeParam: string | undefined, statementsOpen: boolean): string {
     const ch = idx.byKey.get(key);
     if (!ch) {
-      return `<h2 id="ed-title">Record not found</h2><p>This record is not in the current snapshot.</p><div class="ed-actions"><a class="btn" href="/proofs" data-ed-promote="true">Browse all proofs</a></div>`;
+      return `<h2 id="ed-title">Proof unavailable</h2><p>This proof isn't in the current snapshot.</p><div class="ed-actions"><a class="btn" href="/proofs" data-ed-promote="true">Browse all proofs</a></div>`;
     }
     const isFeatured = idx.doc.home.featured?.changeKey === ch.key;
     const featured = isFeatured ? idx.doc.home.featured : null;
@@ -1072,7 +1077,7 @@ class ProofExplorer extends HTMLElement implements DrawerController {
   private renderStepBody(idx: ViewerIndex, changeKey: string, stepIndex: number): string {
     const f = idx.doc.home.featured;
     const step = f?.steps[stepIndex];
-    if (!f || !step) return this.renderChangeBody(idx, changeKey, undefined, false);
+    if (!step || f?.changeKey !== changeKey) return this.renderChangeBody(idx, changeKey, undefined, false);
     const next = stepIndex + 1 < f.steps.length ? stepIndex + 1 : null;
     const canonical = `/proofs/changes/${f.changeKey}`;
     return `

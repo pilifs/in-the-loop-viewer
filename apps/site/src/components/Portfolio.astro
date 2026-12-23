@@ -14,3 +14,6 @@ Astro.locals.tags = [`s:${c.snap.id}`, 'p:briefs'];
 <Base c={c} section="briefs" title={title} description={title} og="factory">
   <Fragment set:html={renderPortfolio(Astro.url, c.meta, portfolio ?? undefined)} />
 </Base>
+<script>
+  import '@client/brief-search.ts';
+</script>

@@ -27,3 +27,8 @@ export function toast(text: string, ms = 3000): void {
   clearTimeout(timer);
   timer = window.setTimeout(() => t.hidePopover(), ms);
 }
+
+/** Take the message away early, when it is no longer true. */
+export function hideToast(): void {
+  document.getElementById('toast')?.hidePopover();
+}

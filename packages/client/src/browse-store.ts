@@ -268,7 +268,11 @@ export function warmViewer(deliberate = false): Promise<ViewerIndex | null> {
     priority: deliberate ? 'high' : 'low',
   };
   const keyAtStart = state.cacheKey;
-  state.inflight = fetch(targetUrl, init)
+  // A request with no answer at all is dropped, so that it can be made again. A slow download is left to finish.
+  const stalled = new AbortController();
+  const patience = setTimeout(() => stalled.abort(), deliberate ? 30_000 : 6_000);
+  state.inflight = fetch(targetUrl, { ...init, signal: stalled.signal })
+    .finally(() => clearTimeout(patience))
     .then(async (res) => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const parsed = await res.json();

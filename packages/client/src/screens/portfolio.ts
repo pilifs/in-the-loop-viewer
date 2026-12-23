@@ -73,19 +73,36 @@ function values(r: BriefHistory, field: (typeof facets)[number]) {
   return v ? [v] : [];
 }
 
+/** Spaces and dashes count alike, so "jackson core" finds pr-jackson-core-1693. */
+const plain = (s: string) => s.toLowerCase().replace(/[-_\s]+/g, ' ').trim();
+const wordsOf = (url: URL) => plain(url.searchParams.get('q') ?? '').split(' ').filter(Boolean);
+
+/** Escapes text and marks what the search matched in it. A single letter counts only at the start of a word, or a row would be mostly marks. */
+function marker(words: string[]): (text: string) => string {
+  if (!words.length) return h;
+  const longestFirst = [...words].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const match = new RegExp(longestFirst.join('|'), 'gi');
+  return (text) => {
+    let html = '';
+    let at = 0;
+    for (const { 0: found, index } of text.matchAll(match)) {
+      if (found.length === 1 && /[\p{L}\p{N}]/u.test(text[index - 1] ?? '')) continue;
+      html += `${h(text.slice(at, index))}<mark>${h(found)}</mark>`;
+      at = index + found.length;
+    }
+    return html + h(text.slice(at));
+  };
+}
+
+/** Every word of the search has to appear somewhere in the brief, in any order. */
 export function filterPortfolio(entries: BriefHistory[], url: URL) {
   const p = url.searchParams;
-  const term = p.get('q')?.trim().toLowerCase();
+  const search = wordsOf(url);
   const from = p.get('from'),
     to = p.get('to');
   return entries.filter((r) => {
-    if (
-      term &&
-      ![r.name, r.title, r.family, r.lifecycle?.project, ...r.models, ...r.jobs.map((j) => j.id)].some((v) =>
-        v?.toLowerCase().includes(term),
-      )
-    )
-      return false;
+    const about = plain([r.name, r.title, r.family, r.lifecycle?.project, ...r.models, ...r.jobs.map((j) => j.id)].join('\n'));
+    if (!search.every((word) => about.includes(word))) return false;
     const day = utcDate(url.pathname === '/throughput' ? r.ended : r.added);
     if ((from && (!day || day < from)) || (to && (!day || day > to))) return false;
     return facets.every((key) => {
@@ -118,24 +135,31 @@ function form(entries: BriefHistory[], url: URL) {
     .join('');
   const selected = [...facets, 'from', 'to'].filter((key) => p.get(key)).length;
   const dateLabel = url.pathname === '/throughput' ? 'Ended' : 'Admitted';
-  return `<form action="${h(url.pathname)}" method="get" role="search" class="pf-filter">
-    <label class="pf-find">Search briefs<input name="q" type="search" maxlength="150" placeholder="Title, name or job ID" value="${h(p.get('q'))}"></label>
+  return `<brief-search><form action="${h(url.pathname)}" method="get" role="search" class="pf-filter">
+    <label class="pf-find">Search briefs<input name="q" type="search" maxlength="150" autocomplete="off" enterkeyhint="search" placeholder="Title, name or job ID" value="${h(p.get('q'))}"></label>
     <details${selected ? ' open' : ''}><summary>Filters${selected ? ' · ' + selected : ''}</summary>
       <div class="pf-facets">${options}
         <label>${dateLabel} from<input name="from" type="date" value="${h(p.get('from'))}"></label>
         <label>${dateLabel} to<input name="to" type="date" value="${h(p.get('to'))}"></label>
       </div>
     </details>
-    <button class="btn" type="submit">Apply</button><a href="${h(url.pathname)}">Reset</a></form>`;
+    <button class="btn" type="submit">Apply</button><a href="${h(url.pathname)}">Reset</a></form></brief-search>`;
 }
 
 function catalogue(filtered: BriefHistory[], url: URL, meta: MetaDoc) {
   const show = url.searchParams.get('show');
   const limit = show === 'all' ? filtered.length : Math.max(20, Number(show) || 20);
   const health = queueAvailability(meta);
+  const words = wordsOf(url);
+  const lit = marker(words);
   const items = filtered.slice(0, limit).map((r) => {
     const lc = r.lifecycle;
-    const detail = [lc?.project, r.workflow, ...r.models].filter(Boolean).map(h).join(' · ');
+    // A job ID isn't normally listed, so one that was searched for is shown.
+    const listed = plain([r.name, r.title, lc?.project, ...r.models].join(' '));
+    const unseen = words.filter((w) => !listed.includes(w));
+    const job = unseen.length ? r.jobs.find((j) => unseen.some((w) => plain(j.id).includes(w))) : undefined;
+    const detail = [job && `job ${lit(job.id)}`, lc?.project && lit(lc.project), r.workflow && h(r.workflow), ...r.models.map(lit)].filter(Boolean).join(' · ');
+    const about = [r.title !== r.name && `<span class="pf-id">${lit(r.name)}</span>`, !r.document && PENDING_BRIEF].filter(Boolean).join(' · ');
     const latest = lc?.preparations?.at(-1);
     const active =
       latest?.draining || (latest && ['reserved', 'running', 'waiting', 'ready', 'stopped', 'blocked'].includes(latest.state));
@@ -144,21 +168,21 @@ function catalogue(filtered: BriefHistory[], url: URL, meta: MetaDoc) {
       latest || optedIn(r)
         ? `<p class="pf-early"${until}>Early setup · ${active && !health.current ? 'see recorded history' : latest?.draining ? 'stopping' : h(preparationLabel(latest?.state))}</p>`
         : '';
-    const title = canRoute(r.name) ? `<a href="${entryUrl(r.name)}">${h(r.title)}</a>` : h(r.title);
-    return `<li data-row="${h(r.name)}">
+    const name = `<span class="t">${lit(r.title)}</span>`;
+    const title = canRoute(r.name) ? `<a href="${entryUrl(r.name)}">${name}</a>` : name;
+    // Every row has the same lines, blank or not, so that the text stays level when the list changes.
+    return `<li data-row="${h(r.name)}"><div class="pf-row">
       <div class="pf-date">${r.added ? dayMonthYear(r.added) : 'Date unknown'}<br> ${hhmm(r.added)}</div>
       <div class="pf-title"><h2>${title}</h2>
-        ${r.title === r.name ? '' : `<span class="pf-id">${h(r.name)}</span>`}
-        ${detail ? `<p>${detail}</p>` : ''}
-        ${early}
-        ${!r.document ? `<span class="note">${PENDING_BRIEF}</span>` : ''}
+        <div class="pf-sub">${about}</div>
+        <div class="pf-sub">${detail}</div>
       </div>
-      <div>${badge(r, meta)}<p class="small">${lc?.outcome ? label(lc.outcome) : 'Outcome unknown'}</p></div>
+      <div>${badge(r, meta)}<p class="small">${lc?.outcome ? label(lc.outcome) : 'Outcome unknown'}</p>${early}</div>
       <div class="pf-duration">${span(elapsed(r.added, r.ended))}</div>
-    </li>`;
+    </div></li>`;
   });
   return `<div class="pf-colheads"><span>Admitted</span><span>Brief · project and models</span><span>Status · outcome</span><span>Elapsed</span></div>
-    <ol class="pf-list">${items.join('')}</ol>
+    <ol class="pf-list" data-ledger>${items.join('') || '<li class="pf-none"><div class="pf-row"><p class="pf-title">No matching entries.</p></div></li>'}</ol>
     ${limit < filtered.length ? `<a class="link-row" href="${h(href('/briefs', params(url), { show: 'all' }))}">Show all ${int(filtered.length)} entries ›</a>` : ''}`;
 }
 
@@ -231,15 +255,15 @@ export function throughput(rows: BriefHistory[]) {
   });
   const max = Math.max(1, ...days.map(([, rs]) => rs.length));
   return `<div class="pf-stats">
-    <div><b>${int(done.length)}</b>Completed<span>${int(done.filter((r) => !r.ended).length)} without a recorded end</span></div>
-    <div><b>${span(median(completedTimes))}</b>Median elapsed<span>${units(completedTimes.length, 'dated completion')}</span></div>
-    <div><b>${setup.length ? int(repeats.length) : missing}</b>Repeated setup<span>Multiple legs in ${repeats.length} of ${setup.length} observed setups</span></div>
-    <div><b>${sum(interventions) ?? missing}</b>Watcher interventions<span>${units(interventions.length, 'brief')} with counts</span></div>
+    <div><b data-n="${done.length}" data-ms="320">${int(done.length)}</b><div>Completed</div><span>${int(done.filter((r) => !r.ended).length)} without a recorded end</span></div>
+    <div><b>${span(median(completedTimes))}</b><div>Median elapsed</div><span>${units(completedTimes.length, 'dated completion')}</span></div>
+    <div><b>${setup.length ? int(repeats.length) : missing}</b><div>Repeated setup</div><span>Multiple legs in ${repeats.length} of ${setup.length} observed setups</span></div>
+    <div><b>${sum(interventions) ?? missing}</b><div>Watcher interventions</div><span>${units(interventions.length, 'brief')} with counts</span></div>
   </div>
   ${preparationSummary(rows)}
   <section><h2>Completions over time</h2>
     <p>UTC end dates. Days without dated completions are omitted.</p>
-    ${days.length ? `<ol class="pf-bars" tabindex="0" aria-label="Daily completions">${days.map(([day, rs]) => `<li><time>${dayMonthYear(day)}</time><meter min="0" max="${max}" value="${rs.length}" aria-label="Completions"></meter><strong>${int(rs.length)}</strong></li>`).join('')}</ol>` : '<p>No dated completions.</p>'}
+    ${days.length ? `<ol class="pf-bars" data-ledger tabindex="0" aria-label="Daily completions">${days.map(([day, rs]) => `<li data-row="${day}"><div><time>${dayMonthYear(day)}</time><meter min="0" max="${max}" value="${rs.length}" aria-label="Completions"></meter><strong data-n="${rs.length}" data-ms="320">${int(rs.length)}</strong></div></li>`).join('')}</ol>` : '<p>No dated completions.</p>'}
   </section>
   <section><h2>Stage timing</h2><p>Each execution leg counts once. Elapsed includes pauses. The split covers only legs with both timestamps and a measured wait. Concurrent legs can overlap.</p>
     ${table('Stage timing', ['Phase', 'Legs', 'Timed', 'Median elapsed', 'Split known', 'Waiting', 'Outside waits'], phases)}</section>
@@ -255,6 +279,9 @@ export function renderPortfolio(url: URL, meta: MetaDoc, portfolio?: PortfolioDo
   const filtered = filterPortfolio(entries, url);
   const count = filtered.filter((r) => r.lifecycle?.history === 'complete').length;
   const q = queueAvailability(meta);
+  // Shown with figures that roll, and said once with plain ones.
+  const summary = (figure: (n: number) => string) =>
+    `${figure(filtered.length)} ${q.partial ? 'observed ' : ''}${filtered.length === 1 ? 'entry' : 'entries'} · ${figure(count)} with complete execution history · times in UTC`;
   const nav = `<nav class="pf-nav" data-marker aria-label="Brief views">
     <a href="${h(href('/briefs', params(url), { show: null }))}"${mode ? '' : ' aria-current="page"'}>Catalogue</a>
     <a href="${h(href('/throughput', params(url), { show: null }))}"${mode ? ' aria-current="page"' : ''}>Throughput</a>
@@ -268,9 +295,9 @@ export function renderPortfolio(url: URL, meta: MetaDoc, portfolio?: PortfolioDo
         ? '<p class="note">Brief inventory unavailable in this snapshot.</p>'
         : `
       ${form(entries, url)}
-      <p class="pf-count">${int(filtered.length)} ${q.partial ? 'observed ' : ''}${filtered.length === 1 ? 'entry' : 'entries'} · ${int(count)} with complete execution history · times in UTC</p>
+      <p class="pf-count"><span aria-hidden="true">${summary((n) => `<span data-n="${n}" data-ms="320">${int(n)}</span>`)}</span><span class="sr-only" role="status">${summary(int)}</span></p>
       ${q.notice ? `<p class="note">${q.notice}. Showing the recorded history as of ${stamp(meta.asOf)}.</p>` : ''}
-      ${filtered.length ? (mode ? throughput(filtered) : catalogue(filtered, url, meta)) : '<p>No matching entries.</p>'}
+      ${!mode ? catalogue(filtered, url, meta) : filtered.length ? throughput(filtered) : '<p>No matching entries.</p>'}
     `
     }
   </div>`;

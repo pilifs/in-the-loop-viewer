@@ -188,7 +188,6 @@ class ViewerNavigationController {
       this.nav.addEventListener('navigate', this.onNavigate);
       window.addEventListener('scroll', this.onWindowScroll, { passive: true });
       window.addEventListener('pagehide', this.leavePlace);
-      document.addEventListener('submit', this.onSubmit);
       this.returnToPlace();
       this.reopen();
     }
@@ -656,7 +655,7 @@ class ViewerNavigationController {
     if (!e.canIntercept || jump || e.downloadRequest || e.formData) return;
     if (e.navigationType === 'reload') return;
 
-    const info = e.info as { liveShowOnly?: boolean; row?: string } | undefined;
+    const info = e.info as { liveShowOnly?: boolean; row?: string; typing?: boolean } | undefined;
     if (info?.liveShowOnly) {
       // <agent-log> already toggled data-io in place; accept URL replacement without re-rendering <main>.
       this.mountedMainUrl = canonicalPath(new URL(e.destination.url));
@@ -720,7 +719,7 @@ class ViewerNavigationController {
       handler: () => {
         if (navId !== this.navSeq || e.signal.aborted) return;
         try {
-          this.commit(idx, route, destState, { navId, isTraverse, wasDrawerOpen, animated, back });
+          this.commit(idx, route, destState, { navId, isTraverse, wasDrawerOpen, animated, back, typing: info?.typing });
           if (stale) this.commitMainScreen(idx, route, { news: true, settle: this.holdPlace() });
         } catch {
           // Recover once via native document navigation without creating an interception loop.
@@ -735,16 +734,6 @@ class ViewerNavigationController {
   private isAdjustment(e: NavigateEventLike, to: ViewerRoute): boolean {
     return e.navigationType === 'push' && e.cancelable && !this.destinationState(e.destination) && this.getCurrentState().presentation === 'page' && adjusts(this.page(), to);
   }
-
-  /** The Briefs filters are a plain form. Without its empty fields the address is one the app knows, so the list changes in place. */
-  private onSubmit = (e: SubmitEvent) => {
-    const form = e.target as HTMLFormElement;
-    if (e.defaultPrevented || !form.matches('.pf-filter')) return;
-    const url = new URL(form.action);
-    for (const [name, value] of new FormData(form)) if (typeof value === 'string' && value.trim()) url.searchParams.set(name, value.trim());
-    e.preventDefault();
-    this.adjust(canonicalPath(url));
-  };
 
   /** Navigation before the app is ready: previews work already, and everything else is held. */
   private beforeReady(e: NavigateEventLike, url: URL): void {
@@ -789,9 +778,17 @@ class ViewerNavigationController {
     return this.spaEnabled && (this.isReady() || this.canHold());
   }
 
-  /** Show another view of this page, such as different filters. */
-  adjust(url: string): void {
-    begin(this.nav!.navigate(url, { history: 'replace' }));
+  /** For someone typing in a list: marks it as waiting, and never loads a page, which would take the box away mid-word. */
+  async waitForData(): Promise<boolean> {
+    this.showPageWaiting(this.mountedRoute()!);
+    const arrived = (await this.ensureWarm(true)) || (await this.ensureWarm(true)); // once more, in case a request was dropped
+    if (!arrived && !this.held) this.waiting.cancel();
+    return arrived;
+  }
+
+  /** Show another view of this page, such as different filters. While `typing`, the form is left alone. */
+  adjust(url: string, info: { typing?: boolean } = {}): void {
+    begin(this.nav!.navigate(url, { history: 'replace', info }));
   }
 
   /** Show where the reader is going now, and take them there when the data arrives. */
@@ -857,7 +854,7 @@ class ViewerNavigationController {
   private showPageWaiting(route: ViewerRoute): void {
     const inPlace = sharesFrame(this.mountedRoute(), route);
     const dashboard = route.kind === 'home' || route.kind === 'factory';
-    this.waiting.start(!inPlace ? 'page' : isList(route) ? 'list' : dashboard ? 'dashboard' : 'page', () => (inPlace ? this.markChoice(route.canonical) : this.markSection(route.section)));
+    this.waiting.start(!inPlace ? 'page' : isList(route) || isPortfolio(route) ? 'list' : dashboard ? 'dashboard' : 'page', () => (inPlace ? this.markChoice(route.canonical) : this.markSection(route.section)));
   }
 
   /** Move the marker to a choice on this screen (a period, tab or sort), returning how to move it back. */
@@ -880,7 +877,7 @@ class ViewerNavigationController {
     idx: ViewerIndex,
     route: ViewerRoute,
     state: ViewerEntryState,
-    meta: { navId: number; isTraverse: boolean; wasDrawerOpen: boolean; animated: boolean; back: boolean },
+    meta: { navId: number; isTraverse: boolean; wasDrawerOpen: boolean; animated: boolean; back: boolean; typing?: boolean },
   ) {
     this.held = null;
     this.waiting.arrive();
@@ -916,8 +913,10 @@ class ViewerNavigationController {
     const hadFocus = main.contains(document.activeElement);
 
     if (inPlace) {
-      this.commitMainScreen(idx, route, { direction: toward, settle: () => list && this.settleList(route, state, meta) });
-      for (const form of main.querySelectorAll('form')) form.reset(); // back to the choices this address names
+      const y = window.scrollY;
+      const footerBelow = isPortfolio(route) && main.getBoundingClientRect().bottom > innerHeight - 1;
+      this.commitMainScreen(idx, route, { direction: toward, settle: () => list && this.settleList(route, state, meta, y, footerBelow) });
+      if (!meta.typing) for (const form of main.querySelectorAll('form')) form.reset(); // back to the choices this address names
     }
     else if (!mainAlreadyMounted) {
       this.commitMainScreen(idx, route);
@@ -976,11 +975,20 @@ class ViewerNavigationController {
   }
 
   /** A changed list stays where it is while its toolbar is in view. Back returns to where the reader was. */
-  private settleList(route: ViewerRoute, state: ViewerEntryState, meta: { isTraverse: boolean; navId: number }): void {
+  private settleList(route: ViewerRoute, state: ViewerEntryState, meta: { isTraverse: boolean; navId: number }, y: number, footerBelow: boolean): void {
+    const main = document.getElementById('main')!;
+    main.style.minHeight = '';
     if (meta.isTraverse) return this.scrollBack(state.scrollMain ?? 0, route, meta.navId);
     const toolbar = document.querySelector('.ph-head .toolbar')?.getBoundingClientRect();
     const inView = !toolbar || (toolbar.bottom > 64 && toolbar.top < innerHeight);
-    if (!route.hash && !inView) window.scrollTo(0, 0);
+    if (!route.hash && !inView) return window.scrollTo(0, 0);
+    // A much shorter list would pull the page down under the reader's hands, so it keeps the room it needs to stay put.
+    // While searching, the footer stays out of sight too, instead of jumping in and out as the list grows and shrinks.
+    // Measured from the page itself: its scroll height still counts copies of old rows that are fading out (ledger.ts).
+    const end = (footerBelow ? main : document.body).getBoundingClientRect().bottom + window.scrollY;
+    const short = y + innerHeight - end;
+    if (short > 0) main.style.minHeight = `${main.offsetHeight + short}px`;
+    window.scrollTo(0, y);
   }
 
   private canGoBackInsideDrawer(state: ViewerEntryState): boolean {
@@ -1003,7 +1011,10 @@ class ViewerNavigationController {
     const main = document.getElementById('main');
     if (!main) throw new Error('Missing #main');
     if (inPlace) updateInPlace(main, res.html, inPlace);
-    else main.innerHTML = res.html;
+    else {
+      main.style.minHeight = '';
+      main.innerHTML = res.html;
+    }
     this.mountedMainUrl = route.canonical;
     this.applyHeadMeta(res.fullTitle, res.title, res.description, route.canonical, res.ogKey, res.section);
     this.applyShellChrome(res.section, Boolean(res.fastPoll), Boolean(res.fabAboveFooter));

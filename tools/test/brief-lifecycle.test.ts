@@ -336,8 +336,8 @@ describe('public brief history', () => {
     } = fixture();
     const report = throughput(entries);
     expect(report).toContain('15 Dec 2026');
-    expect(report).toContain('<b>1</b>Repeated setup');
-    expect(report).toContain('<b>0</b>Watcher interventions');
+    expect(report).toContain('<b>1</b><div>Repeated setup</div>');
+    expect(report).toContain('<b>0</b><div>Watcher interventions</div>');
     expect(report).toContain('<td>1</td><td>3 s</td><td>2 min</td>');
     expect(report).toContain('$0.75');
     expect(report).not.toContain('$2.25');

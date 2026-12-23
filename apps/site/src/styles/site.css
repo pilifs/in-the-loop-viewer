@@ -28,6 +28,7 @@
     --wash: #f2f2e9;
     --hover: #eaf0e6;
     --schematic: #ebf1e7;
+    --lit: #d3e6d9;
     --schematic-border: #c6d3c7;
     --schematic-ink: #36594f;
     --accent: #096853;
@@ -200,6 +201,14 @@
   .kicker-accent { font-family: var(--mono); font-size: 12px; color: var(--accent); letter-spacing: 0.045em; text-transform: uppercase; }
   .small { font-size: 12.5px; color: var(--muted); }
   .note { font-size: 13.5px; color: var(--muted); line-height: 1.55; }
+  /* What a search matched. It is drawn from left to right (ledger.ts), and takes no room of its own. */
+  mark { color: inherit; border-radius: 2px; background: linear-gradient(var(--lit), var(--lit)) no-repeat 0 0 / 100% 100%; }
+  div.ledger-out { position: absolute; z-index: -1; overflow: hidden; margin: 0; padding: 0; pointer-events: none; }
+  div.ledger-out li { position: absolute; left: 0; right: 0; }
+  /* The rule is drawn over the entries, so that it stays put while they pass under it. */
+  [data-ledger] > li { position: relative; }
+  [data-ledger] > li > :first-child { background: var(--paper); }
+  [data-ledger] > li::after { content: ''; position: absolute; inset: auto 0 0; z-index: 1; height: 1px; background: var(--rule); }
   h1.title { font-family: var(--display); font-size: clamp(2rem, 3.6vw, 2.9rem); font-weight: 400; letter-spacing: -0.04em; line-height: 1.1; }
   @media (max-width: 759px) { h1.title { font-size: 2rem; } }
 
@@ -417,7 +426,7 @@
   [data-n], .claim-matrix .cm-lit { transition: opacity var(--t-base) var(--ease); }
   [data-waiting='dashboard'] :is([data-n], .cm-lit) { opacity: 0.3; transition-delay: 80ms; }
   .ph-head ~ * { transition: opacity var(--t-base) var(--ease); }
-  [data-waiting='list'] .ph-head ~ * { opacity: 0.4; transition-delay: 80ms; }
+  [data-waiting='list'] :is(.ph-head, .pf-count) ~ * { opacity: 0.4; transition-delay: 80ms; }
   .wait-bar { position: fixed; inset: 0 0 auto; height: 3px; z-index: 90; background: var(--accent); opacity: 0; transform: scaleX(0); transform-origin: 0 50%; pointer-events: none; }
   [data-waiting] .wait-bar { opacity: 1; animation: wait-bar 7s cubic-bezier(0.1, 0.7, 0.2, 1) 120ms both; }
   @keyframes wait-bar { from { transform: scaleX(0); } to { transform: scaleX(0.94); } }

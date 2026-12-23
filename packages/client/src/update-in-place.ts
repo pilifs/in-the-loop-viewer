@@ -4,7 +4,8 @@
  * survive, and figures, squares, rows and markers can move from where they are.
  */
 import { BOARD_ORDER } from './claim-grid.ts';
-import { arrive, countTo, fadeIn, lightTo, markReturn, MOTION, riseIn, slideFrom, slideMarkers, track } from './motion.ts';
+import { ledger } from './ledger.ts';
+import { arrive, countTo, fadeIn, fillTo, lightTo, markReturn, MOTION, riseIn, slideFrom, slideMarkers, track } from './motion.ts';
 import type { Direction } from './travel.ts';
 
 interface Changes {
@@ -30,13 +31,16 @@ export function updateInPlace(main: HTMLElement, html: string, { direction = 0, 
   next.innerHTML = html;
   const figures = new Map([...main.querySelectorAll<HTMLElement>('[data-n]')].map((el) => [el, Number(el.dataset.n)]));
   const squares = new Map([...main.querySelectorAll<SVGElement>('[data-lit]')].map((el) => [el, Number(el.dataset.lit)]));
-  const rows = track(main.querySelectorAll('[data-row]'));
+  const meters = new Map([...main.querySelectorAll('meter')].map((el) => [el, el.value / el.max]));
+  const ledgers = [...main.querySelectorAll<HTMLElement>('[data-ledger]')].map(ledger);
+  const rows = track(main.querySelectorAll('[data-row]:not([data-ledger] > *)'));
   const changes: Changes = { text: new Set(), added: new Set() };
 
   slideMarkers(main, () => {
     patchChildren(main, next.content, changes);
     settle?.();
   });
+  for (const play of ledgers) play();
 
   // Outcomes ripple across the board in order; each figure counts in step with its squares.
   const delay = (key: string | undefined) => Math.max(0, (BOARD_ORDER as readonly string[]).indexOf(key ?? '')) * MOTION.stagger;
@@ -44,13 +48,14 @@ export function updateInPlace(main: HTMLElement, html: string, { direction = 0, 
   for (const [el, from] of figures) {
     if (el.isConnected) countTo(el, from, delay(el.closest<HTMLElement>('[data-outcome-key]')?.dataset.outcomeKey));
   }
-  // A long list of choices just changes; a hundred small movements would say nothing.
-  const still = (el: Element) => el.closest('[data-still]') !== null;
+  for (const [el, from] of meters) if (el.isConnected) fillTo(el, from);
+  // A long list of choices just changes; a hundred small movements would say nothing. A ledger has moved its own entries.
+  const still = (el: Element) => el.closest('[data-still], [data-ledger]') !== null;
   if (!quiet) for (const el of changes.text) if (el.isConnected && !figures.has(el as HTMLElement) && !still(el)) fadeIn(el);
   for (const el of changes.added) if (!el.hasAttribute('data-row') && !still(el)) arrive(el, direction);
   const added = [...changes.added].filter((el) => el.hasAttribute('data-row'));
-  moveRows(rows(), added);
-  if (news) added.forEach(markReturn);
+  moveRows(rows(), added.filter((el) => !still(el)));
+  if (news) for (const row of added) markReturn(row.matches('[data-ledger] > *') ? row.firstElementChild! : row);
 }
 
 /** Rows that stay close up the gaps, and new ones ease in. A new order fades in as a whole, since crossing rows can't be read. */
@@ -111,7 +116,10 @@ function patchNode(mine: ChildNode, node: ChildNode, changes: Changes): void {
   const to = node as Element;
   if (from.matches(SELF_KEEPING)) return;
   patchAttributes(from, to);
-  if (words(from) !== words(to) && (isProse(from) || isProse(to))) {
+  if (hasMarks(from) || hasMarks(to)) {
+    // The same words marked differently. Matched piece by piece, the spaces between marks would be lost.
+    if (from.innerHTML !== to.innerHTML) from.replaceChildren(...[...to.childNodes].map((n) => document.importNode(n, true)));
+  } else if (words(from) !== words(to) && (isProse(from) || isProse(to))) {
     from.replaceChildren(...[...to.childNodes].map((n) => document.importNode(n, true)));
     changes.text.add(from);
   } else patchChildren(from, to, changes);
@@ -119,6 +127,8 @@ function patchNode(mine: ChildNode, node: ChildNode, changes: Changes): void {
 
 /** A sentence with some of its words in tags reads as one thing, so it changes as one thing. */
 const isProse = (el: Element) => el.childElementCount > 0 && content(el).some((n) => n.nodeType === 3) && !el.querySelector('[data-n]');
+
+const hasMarks = (el: Element) => el.querySelector(':scope > mark') !== null;
 
 function patchAttributes(from: Element, to: Element): void {
   for (const { name } of [...from.attributes]) {

@@ -16,24 +16,25 @@ export const MOTION = { press: 220, quick: 140, base: 220, enter: 280, exit: 200
 export const EASE = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
 
 const easeOut = (p: number) => 1 - (1 - p) ** 3;
-const running = new WeakMap<Element, { value: number; raf: number }>();
+const running = new WeakMap<Element, { value: number; to: number; raf: number }>();
 
 /** Step an integer from what is on screen now to its new value, drawing once per frame. */
-export function tween(key: Element, from: number, to: number, draw: (value: number) => void, delay = 0): void {
+export function tween(key: Element, from: number, to: number, draw: (value: number) => void, delay = 0, duration: number = MOTION.count): void {
   const current = running.get(key);
+  if (current?.to === to) return draw(current.value); // already on its way there
   if (current) {
     cancelAnimationFrame(current.raf);
     running.delete(key);
     from = current.value;
   }
   if (from === to || document.hidden || reducedMotion()) return draw(to);
-  const state = { value: from, raf: 0 };
+  const state = { value: from, to, raf: 0 };
   running.set(key, state);
   draw(from);
   let start = 0;
   const frame = (now: number) => {
     start ||= now;
-    const p = Math.min(1, Math.max(0, (now - start - delay) / MOTION.count));
+    const p = Math.min(1, Math.max(0, (now - start - delay) / duration));
     const next = Math.round(from + (to - from) * easeOut(p));
     if (next !== state.value) draw((state.value = next));
     if (p < 1) state.raf = requestAnimationFrame(frame);
@@ -42,10 +43,18 @@ export function tween(key: Element, from: number, to: number, draw: (value: numb
   state.raf = requestAnimationFrame(frame);
 }
 
-/** Count a figure marked `data-n` (its exact value) towards its new value. */
+/** Count a figure marked `data-n` (its exact value) towards its new value, in `data-ms` if it has its own pace. */
 export function countTo(el: HTMLElement, from: number, delay = 0): void {
   const format = el.dataset.fmt === 'compact' ? compact : int;
-  tween(el, from, Number(el.dataset.n), (v) => (el.textContent = format(v)), delay);
+  tween(el, from, Number(el.dataset.n), (v) => (el.textContent = format(v)), delay, Number(el.dataset.ms) || undefined);
+}
+
+/** Move a bar from how full it was to how full it is now. */
+export function fillTo(el: HTMLMeterElement, from: number): void {
+  const { value, max } = el;
+  const parts = 1000;
+  const to = Math.round((value / max) * parts);
+  tween(el, Math.round(from * parts), to, (v) => (el.value = v === to ? value : (v / parts) * max), 0, 320);
 }
 
 /** Light one outcome's squares on the claim board, in step with its figure. */
